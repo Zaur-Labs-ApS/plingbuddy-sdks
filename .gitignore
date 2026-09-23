@@ -1,0 +1,22 @@
+# OS / editor
+.DS_Store
+.idea/
+
+# Environment files
+.env
+.env.*
+
+# Push notification credentials (APNs keys, certificates, provisioning profiles)
+*.p8
+*.p12
+*.cer
+*.mobileprovision
+
+# Firebase config (per-app, keep out of a public repo)
+google-services.json
+GoogleService-Info.plist
+
+# Android signing
+*.jks
+*.keystore
+key.properties
