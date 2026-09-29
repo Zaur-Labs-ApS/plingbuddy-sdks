@@ -21,17 +21,8 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
-    case "getPlatformVersion":
-      result("iOS " + UIDevice.current.systemVersion)
     case "askForPermission":
-      let args = call.arguments as? [String: Any] ?? [:]
-      let settingsPrompt = SettingsPrompt(
-        title: args["settingsTitle"] as? String ?? "Notifications are turned off",
-        message: args["settingsMessage"] as? String
-          ?? "To receive notifications, open Settings and allow notifications for this app.",
-        openSettingsButton: args["settingsOpenButton"] as? String ?? "Open Settings",
-        cancelButton: args["settingsCancelButton"] as? String ?? "Not now"
-      )
+      let settingsPrompt = SettingsPrompt(arguments: call.arguments)
       Task { @MainActor in
         result(await self.askForPermission(settingsPrompt: settingsPrompt))
       }
@@ -143,6 +134,11 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
     }
   }
 
+  /// APNs hands over the token as raw bytes; backends expect it hex-encoded.
+  static func tokenString(from deviceToken: Data) -> String {
+    deviceToken.map { String(format: "%02x", $0) }.joined()
+  }
+
   private func completeTokenRequests(with token: String?) {
     let requests = pendingTokenRequests
     pendingTokenRequests.removeAll()
@@ -155,8 +151,7 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
     _ application: UIApplication,
     didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
   ) {
-    let token = deviceToken.map { String(format: "%02x", $0) }.joined()
-    completeTokenRequests(with: token)
+    completeTokenRequests(with: Self.tokenString(from: deviceToken))
   }
 
   public func application(
@@ -169,9 +164,19 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
 }
 
 /// Text for the alert shown when notifications were previously denied.
-private struct SettingsPrompt {
+struct SettingsPrompt {
   let title: String
   let message: String
   let openSettingsButton: String
   let cancelButton: String
+
+  /// Reads the texts sent from Dart, falling back to the defaults for any left out.
+  init(arguments: Any?) {
+    let args = arguments as? [String: Any] ?? [:]
+    title = args["settingsTitle"] as? String ?? "Notifications are turned off"
+    message = args["settingsMessage"] as? String
+      ?? "To receive notifications, open Settings and allow notifications for this app."
+    openSettingsButton = args["settingsOpenButton"] as? String ?? "Open Settings"
+    cancelButton = args["settingsCancelButton"] as? String ?? "Not now"
+  }
 }

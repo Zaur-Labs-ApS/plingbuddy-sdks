@@ -6,19 +6,43 @@
 // For more information about Flutter integration tests, please see
 // https://flutter.dev/to/integration-testing
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
-import 'package:notification_backend/notification_backend.dart';
+import 'package:notification_backend/notification_backend_platform_interface.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('getPlatformVersion test', (WidgetTester tester) async {
-    final NotificationBackend plugin = NotificationBackend();
-    final String? version = await plugin.getPlatformVersion();
-    // The version string depends on the host platform running the test, so
-    // just assert that some non-empty string is returned.
-    expect(version?.isNotEmpty, true);
+  // askForPermission isn't covered here: it shows the system prompt, which a test can't answer.
+
+  testWidgets('getToken is handled by the native plugin', (WidgetTester tester) async {
+    // Throws MissingPluginException if the native side isn't registered.
+    final token = await NotificationBackendPlatform.instance.getToken().timeout(const Duration(seconds: 20));
+
+    // Null until the user grants permission (and, on Android, until Firebase is configured).
+    if (token != null) {
+      expect(token, isNotEmpty);
+    }
+  });
+
+  testWidgets('getToken never prompts', (WidgetTester tester) async {
+    // Two calls in a row must both complete; a prompt would leave them waiting.
+    final tokens = await Future.wait([
+      NotificationBackendPlatform.instance.getToken(),
+      NotificationBackendPlatform.instance.getToken(),
+    ]).timeout(const Duration(seconds: 20));
+
+    expect(tokens.first, tokens.last);
+  });
+
+  testWidgets('unknown methods are not implemented', (WidgetTester tester) async {
+    const channel = MethodChannel('notification_backend');
+
+    await expectLater(
+      channel.invokeMethod<void>('getPlatformVersion'),
+      throwsA(isA<MissingPluginException>()),
+    );
   });
 }

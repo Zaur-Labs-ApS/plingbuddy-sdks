@@ -20,3 +20,6 @@ GoogleService-Info.plist
 *.jks
 *.keystore
 key.properties
+
+# ACT
+.actrc

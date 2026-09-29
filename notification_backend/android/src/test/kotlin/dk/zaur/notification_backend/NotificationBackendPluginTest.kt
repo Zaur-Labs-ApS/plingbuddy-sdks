@@ -1,27 +1,325 @@
 package dk.zaur.notification_backend
 
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.Application
+import android.app.NotificationManager
+import android.content.Context
+import android.content.DialogInterface
+import android.content.pm.PackageManager
+import android.os.Looper
+import android.provider.Settings
+import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
+import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
 import org.mockito.Mockito
-import kotlin.test.Test
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlertDialog
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 /*
- * This demonstrates a simple unit test of the Kotlin portion of this plugin's implementation.
+ * Runs the Kotlin side of the plugin against Robolectric's Android framework, so permission
+ * requests and dialogs behave like on a device. Firebase is never initialized here, so every
+ * token fetch resolves to null; these tests cover when the plugin asks for a token, not FCM.
  *
- * Once you have built the plugin's example app, you can run these tests from the command
- * line by running `./gradlew testDebugUnitTest` in the `example/android/` directory, or
- * you can run them directly from IDEs that support JUnit such as Android Studio.
+ * Run from `example/android/` with `./gradlew :notification_backend:testDebugUnitTest`.
  */
-
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 internal class NotificationBackendPluginTest {
-    @Test
-    fun onMethodCall_getPlatformVersion_returnsExpectedValue() {
-        val plugin = NotificationBackendPlugin()
+    private lateinit var application: Application
+    private lateinit var activity: Activity
+    private lateinit var activityBinding: ActivityPluginBinding
+    private lateinit var plugin: NotificationBackendPlugin
 
-        val call = MethodCall("getPlatformVersion", null)
-        val mockResult: MethodChannel.Result = Mockito.mock(MethodChannel.Result::class.java)
-        plugin.onMethodCall(call, mockResult)
+    @Before
+    fun setUp() {
+        application = RuntimeEnvironment.getApplication()
+        activity = Robolectric.buildActivity(Activity::class.java).setup().get()
 
-        Mockito.verify(mockResult).success("Android " + android.os.Build.VERSION.RELEASE)
+        val flutterBinding = Mockito.mock(FlutterPlugin.FlutterPluginBinding::class.java)
+        Mockito.`when`(flutterBinding.applicationContext).thenReturn(application)
+        Mockito.`when`(flutterBinding.binaryMessenger).thenReturn(Mockito.mock(BinaryMessenger::class.java))
+
+        activityBinding = Mockito.mock(ActivityPluginBinding::class.java)
+        Mockito.`when`(activityBinding.activity).thenReturn(activity)
+
+        plugin = NotificationBackendPlugin()
+        plugin.onAttachedToEngine(flutterBinding)
+        plugin.onAttachedToActivity(activityBinding)
+
+        setNotificationsEnabled(false)
     }
+
+    // MARK: - Method calls
+
+    @Test
+    fun unknownMethod_isNotImplemented() {
+        val result = call("getPlatformVersion")
+
+        Mockito.verify(result).notImplemented()
+    }
+
+    // MARK: - getToken
+
+    @Test
+    fun getToken_returnsNullWhenNotificationsAreDisabled() {
+        val result = call("getToken")
+
+        Mockito.verify(result).success(null)
+        assertNull(shadowOf(activity).lastRequestedPermission)
+        assertNull(ShadowAlertDialog.getLatestAlertDialog())
+    }
+
+    @Test
+    fun getToken_returnsNullWhenFirebaseIsNotConfigured() {
+        setNotificationsEnabled(true)
+
+        val result = call("getToken")
+
+        Mockito.verify(result).success(null)
+    }
+
+    // MARK: - askForPermission
+
+    @Test
+    fun askForPermission_skipsPromptsWhenAlreadyEnabled() {
+        setNotificationsEnabled(true)
+
+        val result = call("askForPermission")
+
+        Mockito.verify(result).success(null)
+        assertNull(shadowOf(activity).lastRequestedPermission)
+        assertNull(ShadowAlertDialog.getLatestAlertDialog())
+    }
+
+    @Test
+    fun askForPermission_returnsNullWithoutAnActivity() {
+        plugin.onDetachedFromActivity()
+
+        val result = call("askForPermission")
+
+        Mockito.verify(result).success(null)
+        assertNull(ShadowAlertDialog.getLatestAlertDialog())
+    }
+
+    @Test
+    fun askForPermission_requestsPermissionTheFirstTime() {
+        val result = call("askForPermission")
+
+        val request = shadowOf(activity).lastRequestedPermission
+        assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS), request.requestedPermissions.toList())
+        // Dart keeps waiting until the user answers the system dialog.
+        Mockito.verifyNoInteractions(result)
+
+        answerPermissionRequest(granted = true)
+
+        Mockito.verify(result).success(null)
+    }
+
+    @Test
+    fun askForPermission_returnsNullWhenDenied() {
+        val result = call("askForPermission")
+
+        answerPermissionRequest(granted = false)
+
+        Mockito.verify(result).success(null)
+        assertNull(ShadowAlertDialog.getLatestAlertDialog())
+    }
+
+    @Test
+    fun askForPermission_sharesOneSystemDialogBetweenConcurrentCalls() {
+        val first = call("askForPermission")
+        val request = shadowOf(activity).lastRequestedPermission
+        val second = call("askForPermission")
+
+        assertSame(request, shadowOf(activity).lastRequestedPermission)
+
+        answerPermissionRequest(granted = false)
+
+        Mockito.verify(first).success(null)
+        Mockito.verify(second).success(null)
+    }
+
+    @Test
+    fun askForPermission_asksAgainAfterTheFirstDenial() {
+        call("askForPermission")
+        answerPermissionRequest(granted = false)
+        val firstRequest = shadowOf(activity).lastRequestedPermission
+        // Android offers a second chance after one denial.
+        setShouldShowRationale(true)
+
+        call("askForPermission")
+
+        val secondRequest = shadowOf(activity).lastRequestedPermission
+        assertNotSame(firstRequest, secondRequest)
+        assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS), secondRequest.requestedPermissions.toList())
+        assertNull(ShadowAlertDialog.getLatestAlertDialog())
+    }
+
+    @Test
+    fun askForPermission_showsSettingsDialogOncePermanentlyDenied() {
+        denyPermanently()
+        val deniedRequest = shadowOf(activity).lastRequestedPermission
+
+        val result = call("askForPermission")
+
+        assertSame(deniedRequest, shadowOf(activity).lastRequestedPermission)
+        val dialog = latestDialog()
+        assertEquals("Notifications are turned off", shadowOf(dialog).title)
+        assertEquals(
+            "To receive notifications, open Settings and allow notifications for this app.",
+            shadowOf(dialog).message,
+        )
+        assertEquals("Open Settings", dialog.getButton(DialogInterface.BUTTON_POSITIVE).text)
+        assertEquals("Not now", dialog.getButton(DialogInterface.BUTTON_NEGATIVE).text)
+        // Dart keeps waiting until the dialog is dismissed.
+        Mockito.verifyNoInteractions(result)
+    }
+
+    @Test
+    fun askForPermission_usesTheCustomDialogTexts() {
+        denyPermanently()
+
+        call(
+            "askForPermission",
+            mapOf(
+                "settingsTitle" to "Notifikationer er slået fra",
+                "settingsMessage" to "Åbn indstillinger",
+                "settingsOpenButton" to "Åbn",
+                "settingsCancelButton" to "Ikke nu",
+            ),
+        )
+
+        val dialog = latestDialog()
+        assertEquals("Notifikationer er slået fra", shadowOf(dialog).title)
+        assertEquals("Åbn indstillinger", shadowOf(dialog).message)
+        assertEquals("Åbn", dialog.getButton(DialogInterface.BUTTON_POSITIVE).text)
+        assertEquals("Ikke nu", dialog.getButton(DialogInterface.BUTTON_NEGATIVE).text)
+    }
+
+    @Test
+    fun settingsDialog_opensNotificationSettings() {
+        denyPermanently()
+        val result = call("askForPermission")
+
+        latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val intent = generateSequence { shadowOf(activity).nextStartedActivity }
+            .single { it.action == Settings.ACTION_APP_NOTIFICATION_SETTINGS }
+        assertEquals(activity.packageName, intent.getStringExtra(Settings.EXTRA_APP_PACKAGE))
+        Mockito.verify(result).success(null)
+    }
+
+    @Test
+    fun settingsDialog_cancelDoesNotOpenSettings() {
+        denyPermanently()
+        val result = call("askForPermission")
+
+        latestDialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue(startedActions().none { it == Settings.ACTION_APP_NOTIFICATION_SETTINGS })
+        Mockito.verify(result).success(null)
+    }
+
+    @Test
+    @Config(sdk = [32])
+    fun askForPermission_showsSettingsDialogBeforeAndroid13() {
+        // There's no runtime permission before Android 13, so disabled means turned off in Settings.
+        val result = call("askForPermission")
+
+        assertNull(shadowOf(activity).lastRequestedPermission)
+        assertTrue(latestDialog().isShowing)
+        Mockito.verifyNoInteractions(result)
+    }
+
+    // MARK: - Lifecycle
+
+    @Test
+    fun permissionResult_ignoresOtherRequestCodes() {
+        val result = call("askForPermission")
+
+        val handled = plugin.onRequestPermissionsResult(
+            1,
+            arrayOf(Manifest.permission.CAMERA),
+            intArrayOf(PackageManager.PERMISSION_GRANTED),
+        )
+
+        assertFalse(handled)
+        Mockito.verifyNoInteractions(result)
+    }
+
+    @Test
+    fun detachingFromActivity_resolvesPendingRequests() {
+        val result = call("askForPermission")
+
+        plugin.onDetachedFromActivity()
+
+        Mockito.verify(result).success(null)
+        Mockito.verify(activityBinding).removeRequestPermissionsResultListener(plugin)
+    }
+
+    @Test
+    fun attachingToActivity_listensForPermissionResults() {
+        Mockito.verify(activityBinding).addRequestPermissionsResultListener(plugin)
+    }
+
+    // MARK: - Helpers
+
+    private fun call(method: String, arguments: Map<String, String>? = null): MethodChannel.Result {
+        val result = Mockito.mock(MethodChannel.Result::class.java)
+        plugin.onMethodCall(MethodCall(method, arguments), result)
+        return result
+    }
+
+    /// Answers the last permission request the way the system would after the user taps.
+    private fun answerPermissionRequest(granted: Boolean) {
+        val request = shadowOf(activity).lastRequestedPermission
+        val grant = if (granted) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
+        plugin.onRequestPermissionsResult(
+            request.requestCode,
+            request.requestedPermissions,
+            IntArray(request.requestedPermissions.size) { grant },
+        )
+    }
+
+    /// Asks and denies once; with no rationale, Android won't show its prompt again.
+    private fun denyPermanently() {
+        call("askForPermission")
+        answerPermissionRequest(granted = false)
+        setShouldShowRationale(false)
+    }
+
+    private fun setNotificationsEnabled(enabled: Boolean) {
+        val manager = application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        shadowOf(manager).setNotificationsEnabled(enabled)
+    }
+
+    private fun setShouldShowRationale(show: Boolean) {
+        shadowOf(application.packageManager)
+            .setShouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS, show)
+    }
+
+    /// Robolectric records permission requests as started activities too, so look at all of them.
+    private fun startedActions(): List<String?> =
+        generateSequence { shadowOf(activity).nextStartedActivity }.map { it.action }.toList()
+
+    private fun latestDialog(): AlertDialog = ShadowAlertDialog.getLatestAlertDialog() as AlertDialog
 }

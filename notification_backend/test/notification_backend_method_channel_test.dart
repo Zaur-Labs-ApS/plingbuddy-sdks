@@ -8,10 +8,16 @@ void main() {
   MethodChannelNotificationBackend platform = MethodChannelNotificationBackend();
   const MethodChannel channel = MethodChannel('notification_backend');
 
+  final List<MethodCall> calls = [];
+  Object? nativeResult;
+
   setUp(() {
+    calls.clear();
+    nativeResult = '42';
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (MethodCall methodCall) async {
-          return '42';
+          calls.add(methodCall);
+          return nativeResult;
         });
   });
 
@@ -20,7 +26,55 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
-  test('getPlatformVersion', () async {
-    expect(await platform.getPlatformVersion(), '42');
+  group('askForPermission', () {
+    test('returns the token from the native side', () async {
+      expect(await platform.askForPermission(), '42');
+    });
+
+    test('returns null when permission is not granted', () async {
+      nativeResult = null;
+      expect(await platform.askForPermission(), isNull);
+    });
+
+    test('sends null settings texts by default', () async {
+      await platform.askForPermission();
+
+      expect(calls.single.method, 'askForPermission');
+      expect(calls.single.arguments, {
+        'settingsTitle': null,
+        'settingsMessage': null,
+        'settingsOpenButton': null,
+        'settingsCancelButton': null,
+      });
+    });
+
+    test('sends the settings texts', () async {
+      await platform.askForPermission(
+        settingsTitle: 'Title',
+        settingsMessage: 'Message',
+        settingsOpenButton: 'Open',
+        settingsCancelButton: 'Cancel',
+      );
+
+      expect(calls.single.arguments, {
+        'settingsTitle': 'Title',
+        'settingsMessage': 'Message',
+        'settingsOpenButton': 'Open',
+        'settingsCancelButton': 'Cancel',
+      });
+    });
+  });
+
+  group('getToken', () {
+    test('returns the token from the native side', () async {
+      expect(await platform.getToken(), '42');
+      expect(calls.single.method, 'getToken');
+      expect(calls.single.arguments, isNull);
+    });
+
+    test('returns null when not authorized', () async {
+      nativeResult = null;
+      expect(await platform.getToken(), isNull);
+    });
   });
 }

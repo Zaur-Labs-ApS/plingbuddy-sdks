@@ -1,0 +1,164 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:notification_backend/subscriptions.dart';
+import 'package:notification_backend/token_store.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers/fake_backend.dart';
+
+const applicationId = 'app-id';
+final baseUrl = Uri.parse('https://notifications.example.com');
+final packageInfo = PackageInfo(
+  appName: 'Example',
+  packageName: 'dk.zaur.example',
+  version: '1.2.3',
+  buildNumber: '45',
+);
+
+void main() {
+  group('SubscriptionData', () {
+    test('payload is empty when nothing is set', () {
+      expect(SubscriptionData().getPayload(), isEmpty);
+    });
+
+    test('payload includes the device properties', () {
+      final data = SubscriptionData(deviceProperties: {'model': 'Pixel 9'});
+      expect(data.getPayload(), {'device_properties': {'model': 'Pixel 9'}});
+    });
+  });
+
+  group('SubscriptionService', () {
+    late FakeBackend backend;
+    late TokenStore tokenStore;
+    late SubscriptionService service;
+
+    Future<void> setUpService([Map<String, String> storedTokens = const {}]) async {
+      useInMemoryPreferences(storedTokens);
+      backend = FakeBackend();
+      tokenStore = TokenStore();
+      await tokenStore.load();
+      service = await backend.run(() async => SubscriptionService(
+            tokenStore: tokenStore,
+            applicationId: applicationId,
+            baseUrl: baseUrl,
+            packageInfo: packageInfo,
+          ));
+    }
+
+    test('provider is unknown when not running on a phone', () async {
+      await setUpService();
+      // Tests run on the host OS, so neither the iOS nor Android branch applies.
+      expect(service.getProviderByPlatform(), 'unknown');
+    });
+
+    test('getLastSeenToken returns the stored device token', () async {
+      await setUpService({lastSeenDeviceTokenSPKey: 'device-token'});
+
+      expect(await service.getLastSeenToken(), 'device-token');
+    });
+
+    test('getLastSeenToken is null before subscribing', () async {
+      await setUpService();
+
+      expect(await service.getLastSeenToken(), isNull);
+    });
+
+    group('getPayload', () {
+      setUp(setUpService);
+
+      test('describes the device and token', () {
+        expect(service.getPayload(recipientId: 'recipient', token: 'device-token'), {
+          'application_id': applicationId,
+          'recipient_id': 'recipient',
+          'provider': service.getProviderByPlatform(),
+          'provider_token': 'device-token',
+          'is_subscribed': true,
+          'app_version': '1.2.3',
+          'operating_system': Platform.operatingSystem,
+          'operating_system_version': Platform.operatingSystemVersion,
+        });
+      });
+
+      test('is unsubscribed without a token', () {
+        final payload = service.getPayload(recipientId: 'recipient');
+
+        expect(payload['provider_token'], isNull);
+        expect(payload['is_subscribed'], isFalse);
+      });
+
+      test('merges in the subscription data', () {
+        final payload = service.getPayload(
+          recipientId: 'recipient',
+          subscriptionData: SubscriptionData(deviceProperties: {'model': 'Pixel 9'}),
+        );
+
+        expect(payload['device_properties'], {'model': 'Pixel 9'});
+      });
+    });
+
+    group('createUpdateSubscription', () {
+      test('registers a new subscription when none is stored', () async {
+        await setUpService();
+
+        await service.createUpdateSubscription(recipientId: 'recipient', token: 'device-token');
+
+        final register = backend.requestsTo('POST', '/sdk/v1/subscriptions/register/');
+        expect(register, hasLength(1));
+        expect(register.single.url.host, 'notifications.example.com');
+        expect(register.single.headers['content-type'], startsWith('application/json'));
+        expect(register.single.body['recipient_id'], 'recipient');
+        expect(register.single.body['provider_token'], 'device-token');
+        expect(backend.requestsTo('PUT', ''), isEmpty);
+      });
+
+      test('stores the subscription id and last seen token', () async {
+        await setUpService();
+
+        await service.createUpdateSubscription(recipientId: 'recipient', token: 'device-token');
+
+        expect(await service.getSubscriptionId(), 'subscription-uuid');
+        expect(await tokenStore.getToken(key: lastSeenDeviceTokenSPKey), 'device-token');
+        expect(await SharedPreferencesAsync().getString(subscriptionSPKey), 'subscription-uuid');
+      });
+
+      test('updates the stored subscription instead of registering', () async {
+        await setUpService({subscriptionSPKey: 'existing-subscription'});
+
+        await service.createUpdateSubscription(recipientId: 'recipient', token: 'new-token');
+
+        final update = backend.requestsTo('PUT', '/sdk/v1/subscriptions/existing-subscription/update_info/');
+        expect(update, hasLength(1));
+        expect(update.single.body['provider_token'], 'new-token');
+        expect(update.single.body['is_subscribed'], isTrue);
+        expect(backend.requestsTo('POST', ''), isEmpty);
+        expect(await tokenStore.getToken(key: lastSeenDeviceTokenSPKey), 'new-token');
+      });
+
+      test('clears the last seen token when unsubscribing', () async {
+        await setUpService({
+          subscriptionSPKey: 'existing-subscription',
+          lastSeenDeviceTokenSPKey: 'old-token',
+        });
+
+        await service.createUpdateSubscription(recipientId: 'recipient', token: null);
+
+        expect(backend.requestsTo('PUT', '').single.body['is_subscribed'], isFalse);
+        expect(await tokenStore.getToken(key: lastSeenDeviceTokenSPKey), isNull);
+        expect(await SharedPreferencesAsync().containsKey(lastSeenDeviceTokenSPKey), isFalse);
+      });
+    });
+
+    group('createSubscription', () {
+      test('stores no subscription id when the backend returns no uuid', () async {
+        await setUpService();
+        backend.subscriptionUuid = null;
+
+        final payload = service.getPayload(recipientId: 'recipient', token: 'device-token');
+        expect(await service.createSubscription(payload: payload), isNull);
+        expect(await service.getSubscriptionId(), isNull);
+      });
+    });
+  });
+}

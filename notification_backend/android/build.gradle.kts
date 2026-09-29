@@ -71,6 +71,13 @@ android {
 }
 
 dependencies {
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("com.google.firebase:firebase-messaging:25.0.1")
+
     testImplementation("org.jetbrains.kotlin:kotlin-test")
-    testImplementation("org.mockito:mockito-core:5.0.0")
+    testImplementation("org.mockito:mockito-core:5.20.0")
+    // Robolectric runs on JUnit 4, so the vintage engine lets it run on the JUnit Platform.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16")
+    testRuntimeOnly("org.junit.vintage:junit-vintage-engine:5.13.4")
 }

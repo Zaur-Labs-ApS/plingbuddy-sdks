@@ -23,10 +23,6 @@ abstract class NotificationBackendPlatform extends PlatformInterface {
     _instance = instance;
   }
 
-  Future<String?> getPlatformVersion() {
-    throw UnimplementedError('platformVersion() has not been implemented.');
-  }
-
   /// Asks for notification permission and returns the push token, or null if
   /// not authorized. If permission was denied before, shows an alert offering
   /// to open Settings; the optional texts override that alert's defaults.

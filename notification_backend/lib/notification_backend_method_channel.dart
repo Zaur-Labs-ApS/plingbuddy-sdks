@@ -10,14 +10,6 @@ class MethodChannelNotificationBackend extends NotificationBackendPlatform {
   final methodChannel = const MethodChannel('notification_backend');
 
   @override
-  Future<String?> getPlatformVersion() async {
-    final version = await methodChannel.invokeMethod<String>(
-      'getPlatformVersion',
-    );
-    return version;
-  }
-
-  @override
   Future<String?> askForPermission({
     String? settingsTitle,
     String? settingsMessage,

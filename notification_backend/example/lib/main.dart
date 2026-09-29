@@ -30,12 +30,12 @@ class _MyAppState extends State<MyApp> {
   void initalizeBackend() async {
     await _notificationBackend.init(
       applicationId: "01a0a9ec-5b1a-7f2c-8d01-60c6dc1fbf6e",
-      externalId: "this-is-a-test-user",
       baseUrl: backendUrl,
     );
+    await getToken();
   }
 
-  void getToken() async {
+  Future<void> getToken() async {
     final token = await _notificationBackend.getToken();
     setState(() {
       _token = token;
