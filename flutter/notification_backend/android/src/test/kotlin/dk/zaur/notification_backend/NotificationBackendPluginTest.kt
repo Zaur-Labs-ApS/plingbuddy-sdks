@@ -26,6 +26,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowBuild
+import java.io.File
+import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
@@ -35,8 +37,8 @@ import kotlin.test.assertTrue
 
 /*
  * Runs the Kotlin side of the plugin against Robolectric's Android framework, so permission
- * requests and dialogs behave like on a device. Firebase is never initialized here, so every
- * token fetch resolves to null; these tests cover when the plugin asks for a token, not FCM.
+ * requests and dialogs behave like on a device. FCM is replaced by a [FakeTokenSource]; Firebase
+ * itself is never initialized here.
  *
  * Run from `example/android/` with `./gradlew :notification_backend:testDebugUnitTest`.
  */
@@ -46,6 +48,8 @@ internal class NotificationBackendPluginTest {
     private lateinit var application: Application
     private lateinit var activity: Activity
     private lateinit var activityBinding: ActivityPluginBinding
+    private lateinit var flutterBinding: FlutterPlugin.FlutterPluginBinding
+    private lateinit var tokenSource: FakeTokenSource
     private lateinit var plugin: NotificationBackendPlugin
 
     @Before
@@ -53,16 +57,13 @@ internal class NotificationBackendPluginTest {
         application = RuntimeEnvironment.getApplication()
         activity = Robolectric.buildActivity(Activity::class.java).setup().get()
 
-        val flutterBinding = Mockito.mock(FlutterPlugin.FlutterPluginBinding::class.java)
+        flutterBinding = Mockito.mock(FlutterPlugin.FlutterPluginBinding::class.java)
         Mockito.`when`(flutterBinding.applicationContext).thenReturn(application)
         Mockito.`when`(flutterBinding.binaryMessenger).thenReturn(Mockito.mock(BinaryMessenger::class.java))
 
-        activityBinding = Mockito.mock(ActivityPluginBinding::class.java)
-        Mockito.`when`(activityBinding.activity).thenReturn(activity)
-
-        plugin = NotificationBackendPlugin()
-        plugin.onAttachedToEngine(flutterBinding)
-        plugin.onAttachedToActivity(activityBinding)
+        activityBinding = bindingFor(activity)
+        tokenSource = FakeTokenSource()
+        plugin = attachedPlugin()
 
         setNotificationsEnabled(false)
     }
@@ -90,10 +91,83 @@ internal class NotificationBackendPluginTest {
     @Test
     fun getToken_returnsNullWhenFirebaseIsNotConfigured() {
         setNotificationsEnabled(true)
+        plugin = NotificationBackendPlugin()
+        plugin.onAttachedToEngine(flutterBinding)
 
         val result = call("getToken")
 
         Mockito.verify(result).success(null)
+    }
+
+    @Test
+    fun getToken_returnsTheTokenFromTheSource() {
+        setNotificationsEnabled(true)
+        tokenSource.token = "fcm-token"
+
+        val result = call("getToken")
+
+        Mockito.verify(result).success("fcm-token")
+    }
+
+    @Test
+    fun getToken_givesUpWhenTheSourceDoesNotAnswer() {
+        setNotificationsEnabled(true)
+        tokenSource.answersRightAway = false
+
+        val result = call("getToken")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(14))
+        Mockito.verifyNoInteractions(result)
+
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        Mockito.verify(result).success(null)
+    }
+
+    @Test
+    fun getToken_ignoresATokenArrivingAfterTheTimeout() {
+        setNotificationsEnabled(true)
+        tokenSource.answersRightAway = false
+        val timedOut = call("getToken")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(15))
+        val later = call("getToken")
+
+        tokenSource.answer(0, "late-token")
+
+        Mockito.verify(timedOut).success(null)
+        Mockito.verifyNoMoreInteractions(timedOut)
+        // The late answer belongs to the first request, not the one in flight now.
+        Mockito.verifyNoInteractions(later)
+        tokenSource.answer(1, "fresh-token")
+        Mockito.verify(later).success("fresh-token")
+    }
+
+    @Test
+    fun getToken_sharesOneRequestBetweenConcurrentCalls() {
+        setNotificationsEnabled(true)
+        tokenSource.answersRightAway = false
+
+        val first = call("getToken")
+        val second = call("askForPermission")
+        assertEquals(1, tokenSource.callbacks.size)
+
+        tokenSource.answer(0, "fcm-token")
+
+        Mockito.verify(first).success("fcm-token")
+        Mockito.verify(second).success("fcm-token")
+        // The answer cancelled the timeout, so nothing is answered twice.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(15))
+        Mockito.verifyNoMoreInteractions(first, second)
+    }
+
+    @Test
+    fun detachingFromEngine_cancelsTheTokenTimeout() {
+        setNotificationsEnabled(true)
+        tokenSource.answersRightAway = false
+        val result = call("getToken")
+
+        plugin.onDetachedFromEngine(flutterBinding)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(15))
+
+        Mockito.verifyNoInteractions(result)
     }
 
     // MARK: - getOperatingSystemVersion
@@ -181,6 +255,46 @@ internal class NotificationBackendPluginTest {
         val secondRequest = shadowOf(activity).lastRequestedPermission
         assertNotSame(firstRequest, secondRequest)
         assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS), secondRequest.requestedPermissions.toList())
+        assertNull(ShadowAlertDialog.getLatestAlertDialog())
+    }
+
+    @Test
+    fun askForPermission_asksAgainAfterACancelledRequest() {
+        val cancelled = call("askForPermission")
+        val firstRequest = shadowOf(activity).lastRequestedPermission
+        plugin.onRequestPermissionsResult(firstRequest.requestCode, arrayOf(), intArrayOf())
+        Mockito.verify(cancelled).success(null)
+
+        call("askForPermission")
+
+        // A cancelled request isn't an answer, so Android may still show its prompt.
+        assertNotSame(firstRequest, shadowOf(activity).lastRequestedPermission)
+        assertNull(ShadowAlertDialog.getLatestAlertDialog())
+    }
+
+    @Test
+    fun askForPermission_remembersTheAnswerAcrossPluginInstances() {
+        denyPermanently()
+        // Kept out of Auto Backup, so a reinstall starts from "never asked".
+        assertTrue(File(application.noBackupFilesDir, "notification_backend_permission_requested").exists())
+
+        plugin = attachedPlugin()
+        call("askForPermission")
+
+        assertTrue(latestDialog().isShowing)
+    }
+
+    @Test
+    fun askForPermission_asksAgainAfterARestartWithoutAnAnswer() {
+        call("askForPermission")
+        val unanswered = shadowOf(activity).lastRequestedPermission
+        setShouldShowRationale(false)
+
+        // The app was killed while the prompt was showing.
+        plugin = attachedPlugin()
+        call("askForPermission")
+
+        assertNotSame(unanswered, shadowOf(activity).lastRequestedPermission)
         assertNull(ShadowAlertDialog.getLatestAlertDialog())
     }
 
@@ -279,6 +393,28 @@ internal class NotificationBackendPluginTest {
     }
 
     @Test
+    fun configChange_keepsWaitingForThePermissionAnswer() {
+        tokenSource.token = "fcm-token"
+        val result = call("askForPermission")
+        val request = shadowOf(activity).lastRequestedPermission
+
+        plugin.onDetachedFromActivityForConfigChanges()
+        Mockito.verifyNoInteractions(result)
+        Mockito.verify(activityBinding).removeRequestPermissionsResultListener(plugin)
+
+        val recreatedBinding = bindingFor(activity)
+        plugin.onReattachedToActivityForConfigChanges(recreatedBinding)
+        Mockito.verify(recreatedBinding).addRequestPermissionsResultListener(plugin)
+        plugin.onRequestPermissionsResult(
+            request.requestCode,
+            request.requestedPermissions,
+            intArrayOf(PackageManager.PERMISSION_GRANTED),
+        )
+
+        Mockito.verify(result).success("fcm-token")
+    }
+
+    @Test
     fun detachingFromActivity_resolvesPendingRequests() {
         val result = call("askForPermission")
 
@@ -294,6 +430,20 @@ internal class NotificationBackendPluginTest {
     }
 
     // MARK: - Helpers
+
+    /** A plugin attached to the engine and the activity, using [tokenSource] for tokens. */
+    private fun attachedPlugin(): NotificationBackendPlugin {
+        val newPlugin = NotificationBackendPlugin(tokenSource)
+        newPlugin.onAttachedToEngine(flutterBinding)
+        newPlugin.onAttachedToActivity(activityBinding)
+        return newPlugin
+    }
+
+    private fun bindingFor(activity: Activity): ActivityPluginBinding {
+        val binding = Mockito.mock(ActivityPluginBinding::class.java)
+        Mockito.`when`(binding.activity).thenReturn(activity)
+        return binding
+    }
 
     private fun call(method: String, arguments: Map<String, String>? = null): MethodChannel.Result {
         val result = Mockito.mock(MethodChannel.Result::class.java)
@@ -334,4 +484,22 @@ internal class NotificationBackendPluginTest {
         generateSequence { shadowOf(activity).nextStartedActivity }.map { it.action }.toList()
 
     private fun latestDialog(): AlertDialog = ShadowAlertDialog.getLatestAlertDialog() as AlertDialog
+}
+
+/**
+ * Stands in for FCM: answers every fetch with [token] right away, or, with
+ * [answersRightAway] off, keeps the callbacks for the test to [answer].
+ */
+private class FakeTokenSource : TokenSource {
+    var token: String? = null
+    var answersRightAway = true
+    val callbacks = mutableListOf<(String?) -> Unit>()
+
+    override fun fetchToken(callback: (String?) -> Unit) {
+        callbacks.add(callback)
+        if (answersRightAway) callback(token)
+    }
+
+    /** Answers the fetch at [index], in the order they were made, with [token]. */
+    fun answer(index: Int, token: String?) = callbacks[index](token)
 }

@@ -24,13 +24,21 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler
 import io.flutter.plugin.common.MethodChannel.Result
 import io.flutter.plugin.common.PluginRegistry
+import java.io.File
+import java.io.IOException
 
 /** NotificationBackendPlugin */
-class NotificationBackendPlugin :
+class NotificationBackendPlugin internal constructor(
+    private val tokenSource: TokenSource,
+) :
     FlutterPlugin,
     MethodCallHandler,
     ActivityAware,
     PluginRegistry.RequestPermissionsResultListener {
+
+    /** Creates the plugin with FCM as its token source; Flutter registers it this way. */
+    constructor() : this(FirebaseTokenSource)
+
     private lateinit var channel: MethodChannel
     private lateinit var context: Context
 
@@ -42,6 +50,15 @@ class NotificationBackendPlugin :
     /// Callers waiting for the system permission dialog to be answered.
     private val pendingPermissionRequests = mutableListOf<(Boolean) -> Unit>()
 
+    /** Callers waiting for the token from the FCM request in flight. */
+    private val pendingTokenRequests = mutableListOf<(String?) -> Unit>()
+
+    /**
+     * Identifies the FCM request in flight, so an answer arriving after its
+     * timeout, when its callers were already answered, is ignored.
+     */
+    private var activeTokenFetch: Any? = null
+
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         context = flutterPluginBinding.applicationContext
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "notification_backend")
@@ -50,6 +67,9 @@ class NotificationBackendPlugin :
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        mainHandler.removeCallbacksAndMessages(null)
+        pendingTokenRequests.clear()
+        activeTokenFetch = null
     }
 
     override fun onMethodCall(
@@ -117,8 +137,7 @@ class NotificationBackendPlugin :
     /// Android silently denies requests once the user has declined twice, so only ask
     /// when we never have, or when Android says a rationale is appropriate (declined once).
     private fun canRequestPermission(activity: Activity): Boolean {
-        val hasAskedBefore = preferences().getBoolean(HAS_REQUESTED_PERMISSION_KEY, false)
-        return !hasAskedBefore ||
+        return !permissionRequestedMarker().exists() ||
             ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
     }
 
@@ -127,7 +146,6 @@ class NotificationBackendPlugin :
         // A dialog is already up; its answer resolves this request too.
         if (pendingPermissionRequests.size > 1) return
 
-        preferences().edit().putBoolean(HAS_REQUESTED_PERMISSION_KEY, true).apply()
         ActivityCompat.requestPermissions(
             activity,
             arrayOf(Manifest.permission.POST_NOTIFICATIONS),
@@ -142,6 +160,9 @@ class NotificationBackendPlugin :
     ): Boolean {
         if (requestCode != PERMISSION_REQUEST_CODE) return false
 
+        // Empty results mean the request was cancelled, e.g. by another
+        // request, so the user hasn't answered and may still be asked.
+        if (grantResults.isNotEmpty()) rememberPermissionRequested()
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         completePermissionRequests(granted)
         return true
@@ -153,41 +174,39 @@ class NotificationBackendPlugin :
         requests.forEach { it(granted) }
     }
 
+    /**
+     * Calls back with the push token from [tokenSource], or null if it fails or
+     * doesn't answer within [TOKEN_REQUEST_TIMEOUT_MS]. Calls made while a
+     * request is in flight wait for that request instead of starting another.
+     */
     private fun fetchToken(callback: (String?) -> Unit) {
-        val messaging = try {
-            FirebaseMessaging.getInstance()
-        } catch (e: IllegalStateException) {
-            Log.e(TAG, "Firebase is not initialized; add google-services.json to the app", e)
-            callback(null)
-            return
-        }
+        pendingTokenRequests.add(callback)
+        if (pendingTokenRequests.size > 1) return
 
-        // Only the first of the token or the timeout gets to answer.
-        var completed = false
-        val complete = { token: String? ->
-            if (!completed) {
-                completed = true
-                callback(token)
-            }
-        }
+        val fetch = Any()
+        activeTokenFetch = fetch
 
         // FCM neither succeeds nor fails while it can't reach Google's servers
         // (offline device, no Play Services), so give up after a while.
         val timeout = Runnable {
-            if (!completed) Log.w(TAG, "Timed out waiting for an FCM token")
-            complete(null)
+            if (activeTokenFetch !== fetch) return@Runnable
+            Log.w(TAG, "Timed out waiting for an FCM token")
+            completeTokenRequests(null)
         }
         mainHandler.postDelayed(timeout, TOKEN_REQUEST_TIMEOUT_MS)
 
-        messaging.token.addOnCompleteListener { task ->
+        tokenSource.fetchToken { token ->
+            if (activeTokenFetch !== fetch) return@fetchToken
             mainHandler.removeCallbacks(timeout)
-            if (task.isSuccessful) {
-                complete(task.result)
-            } else {
-                Log.e(TAG, "Failed to fetch FCM token", task.exception)
-                complete(null)
-            }
+            completeTokenRequests(token)
         }
+    }
+
+    private fun completeTokenRequests(token: String?) {
+        activeTokenFetch = null
+        val requests = pendingTokenRequests.toList()
+        pendingTokenRequests.clear()
+        requests.forEach { it(token) }
     }
 
     /// Shows a dialog explaining that notifications are off, and opens Settings
@@ -213,8 +232,21 @@ class NotificationBackendPlugin :
         activity.startActivity(intent)
     }
 
-    private fun preferences() =
-        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    /**
+     * Marks that the user answered the permission prompt at least once, which
+     * tells "never asked" from "permanently denied" on Android 13+. It's a file
+     * in the no-backup directory because Auto Backup would restore a
+     * SharedPreferences flag after a reinstall, when the prompt can show again.
+     */
+    private fun permissionRequestedMarker() = File(context.noBackupFilesDir, PERMISSION_REQUESTED_MARKER)
+
+    private fun rememberPermissionRequested() {
+        try {
+            permissionRequestedMarker().createNewFile()
+        } catch (error: IOException) {
+            Log.w(TAG, "Could not record that notification permission was requested", error)
+        }
+    }
 
     // MARK: - ActivityAware
 
@@ -223,14 +255,21 @@ class NotificationBackendPlugin :
         binding.addRequestPermissionsResultListener(this)
     }
 
-    override fun onDetachedFromActivityForConfigChanges() = onDetachedFromActivity()
+    /**
+     * The activity is being recreated, e.g. on rotation. A system permission
+     * dialog survives that and answers the new activity, so pending requests
+     * keep waiting.
+     */
+    override fun onDetachedFromActivityForConfigChanges() {
+        activityBinding?.removeRequestPermissionsResultListener(this)
+        activityBinding = null
+    }
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) =
         onAttachedToActivity(binding)
 
     override fun onDetachedFromActivity() {
-        activityBinding?.removeRequestPermissionsResultListener(this)
-        activityBinding = null
+        onDetachedFromActivityForConfigChanges()
         // The dialog's answer will never reach us, so don't leave Dart waiting.
         completePermissionRequests(false)
     }
@@ -239,9 +278,39 @@ class NotificationBackendPlugin :
         const val TAG = "notification_backend"
         const val PERMISSION_REQUEST_CODE = 0x4E42
         const val TOKEN_REQUEST_TIMEOUT_MS = 15_000L
-        const val PREFERENCES_NAME = "notification_backend"
-        const val HAS_REQUESTED_PERMISSION_KEY = "has_requested_notification_permission"
+        const val PERMISSION_REQUESTED_MARKER = "notification_backend_permission_requested"
     }
+}
+
+/**
+ * Fetches this device's push token. Calls back once with the token, or with
+ * null if fetching failed, though it may also never call back (FCM doesn't
+ * while offline), which the plugin handles with a timeout.
+ */
+internal fun interface TokenSource {
+    fun fetchToken(callback: (String?) -> Unit)
+}
+
+/** Fetches the FCM token from Firebase Cloud Messaging. */
+internal object FirebaseTokenSource : TokenSource {
+    override fun fetchToken(callback: (String?) -> Unit) {
+        try {
+            FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                if (task.isSuccessful) {
+                    callback(task.result)
+                } else {
+                    Log.e(TAG, "Failed to fetch FCM token", task.exception)
+                    callback(null)
+                }
+            }
+        } catch (error: Exception) {
+            // Typically an IllegalStateException when Firebase isn't initialized.
+            Log.e(TAG, "Could not ask Firebase for a token; is google-services.json set up in the app?", error)
+            callback(null)
+        }
+    }
+
+    private const val TAG = "notification_backend"
 }
 
 /// Text for the dialog shown when notifications were previously denied.
