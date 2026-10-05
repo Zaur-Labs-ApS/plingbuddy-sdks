@@ -14,7 +14,7 @@ env:
 
 defaults:
   run:
-    working-directory: notification_backend
+    working-directory: flutter/notification_backend
 
 jobs:
   flutter:
@@ -43,7 +43,7 @@ jobs:
         run: flutter test
 
       - name: Test example app
-        working-directory: notification_backend/example
+        working-directory: flutter/notification_backend/example
         run: flutter test
 
   android:
@@ -71,11 +71,11 @@ jobs:
 
       # Writes local.properties and the plugin registrant that Gradle needs.
       - name: Generate Android project config
-        working-directory: notification_backend/example
+        working-directory: flutter/notification_backend/example
         run: flutter build apk --config-only --debug
 
       - name: Test plugin
-        working-directory: notification_backend/example/android
+        working-directory: flutter/notification_backend/example/android
         run: ./gradlew :notification_backend:testDebugUnitTest
 
       - name: Upload test report
@@ -83,7 +83,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: android-test-report
-          path: notification_backend/example/build/notification_backend/reports/tests/
+          path: flutter/notification_backend/example/build/notification_backend/reports/tests/
 
   ios:
     name: iOS
@@ -99,7 +99,7 @@ jobs:
 
       # Runs pod install and generates the Flutter config Xcode needs.
       - name: Generate iOS project config
-        working-directory: notification_backend/example
+        working-directory: flutter/notification_backend/example
         run: flutter build ios --config-only --simulator
 
       # Simulator names change with each Xcode release, so use whichever iPhone the runner has.
@@ -116,7 +116,7 @@ jobs:
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
       - name: Test plugin
-        working-directory: notification_backend/example/ios
+        working-directory: flutter/notification_backend/example/ios
         run: |
           xcodebuild test \
             -workspace Runner.xcworkspace \
