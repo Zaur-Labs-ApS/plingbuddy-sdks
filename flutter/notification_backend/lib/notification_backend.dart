@@ -51,6 +51,9 @@ class NotificationBackend {
   PackageInfo? _packageInfo;
   String? _operatingSystemVersion;
   String? _apnsEnvironment;
+
+  /// The user the latest [init] with an external id named, kept until
+  /// [logout] so a later [init] without one can't drop an unfinished switch.
   String? _externalId;
   RecipientData? _recipientData;
   SubscriptionData? _subscriptionData;
@@ -76,8 +79,12 @@ class NotificationBackend {
   /// [externalId] identifies the user in the app. When it differs from the
   /// one the stored recipient was registered with (another user signed in),
   /// the device is moved to that user's recipient instead of renaming the
-  /// stored one. A null [externalId] keeps the current recipient, whoever it
-  /// belongs to; use [logout] to detach the device from a user.
+  /// stored one. A null [externalId] keeps the user an earlier call on this
+  /// instance named, until [logout], or else the current recipient, whoever
+  /// it belongs to; use [logout] to detach the device from a user. If moving
+  /// the device fails, it stays with the stored recipient, and [askForPermission],
+  /// the sync on resume and later [init] calls, with or without [externalId],
+  /// try the move again before writing anything.
   ///
   /// Ids stored for another [applicationId] or
   /// backend are discarded. If the backend no longer knows the stored
@@ -98,7 +105,7 @@ class NotificationBackend {
     // MissingPluginException that doesn't say what's wrong.
     currentPlatformNames();
     final backendUrl = normalizedBaseUrl(baseUrl);
-    _externalId = externalId;
+    if (externalId != null) _externalId = externalId;
     _recipientData = recipientData;
     _subscriptionData = subscriptionData;
 
@@ -110,13 +117,8 @@ class NotificationBackend {
     _lifecycleListener ??= AppLifecycleListener(onResume: _syncOnResume);
 
     await _enqueue(() async {
-      final userChanged = externalId != null &&
-          await _recipients.getRecipientId() != null &&
-          externalId != await _recipients.getExternalId();
-      if (userChanged) {
-        await _moveToNewRecipient(_recipients.getPayload(externalId: externalId, recipientData: recipientData));
-      } else {
-        await _recipients.createUpdateRecipient(externalId: externalId, recipientData: recipientData);
+      if (!await _finishRecipientChange()) {
+        await _recipients.createUpdateRecipient(externalId: _externalId, recipientData: recipientData);
       }
       await _syncToken();
     });
@@ -132,15 +134,24 @@ class NotificationBackend {
   /// previous user, unsubscribed, and a new one is registered. Pass an
   /// external id to a later [init] to attach the device to a user again.
   ///
+  /// If [init] couldn't move the device to the user it named, that move is
+  /// dropped and the device leaves the recipient it's stored with.
+  ///
   /// Throws a [StateError] if [init] was never called, and a
   /// [NotificationBackendException] if the backend refuses a request or
-  /// can't be reached; the device then stays with the previous recipient.
+  /// can't be reached. The device then stays with the previous recipient,
+  /// but the logout is remembered, also across launches: [init],
+  /// [askForPermission] and the sync on resume finish it before writing
+  /// anything, and throw if that fails again. An [init] with an external id
+  /// replaces it, since moving to that user also leaves the previous one.
   Future<void> logout() async {
     await _whenReady();
     await _enqueue(() async {
       _externalId = null;
       _recipientData = null;
+      await _recipients.setPendingLogoutRecipientId(await _recipients.getRecipientId());
       await _moveToNewRecipient(_recipients.getPayload());
+      await _recipients.setPendingLogoutRecipientId(null);
       await _syncToken();
     });
   }
@@ -154,7 +165,8 @@ class NotificationBackend {
   /// replace its English default texts.
   ///
   /// Waits for a running [init] to finish, and registers the recipient first
-  /// if [init] couldn't.
+  /// if [init] couldn't. A user switch or [logout] that failed is finished
+  /// first, and nothing is sent if it fails again.
   ///
   /// Throws a [StateError] if [init] was never called, the error [init] failed
   /// with if its setup failed, and a [NotificationBackendException] if the
@@ -174,6 +186,7 @@ class NotificationBackend {
     );
 
     return _enqueue(() async {
+      await _finishRecipientChange();
       await _subscriptions.createUpdateSubscription(
         recipientId: await _ensureRecipient(),
         token: token,
@@ -242,6 +255,51 @@ class NotificationBackend {
     return result;
   }
 
+  /// Finishes a user switch or [logout] that failed earlier, so that nothing
+  /// is written under the recipient the device was meant to leave. Returns
+  /// whether the device moved to the user [init] named. Throws, without
+  /// writing anything else, if the move fails again.
+  ///
+  /// A user named since the logout replaces it: the device either moves to
+  /// that user, which leaves the previous one too, or already belongs to them.
+  Future<bool> _finishRecipientChange() async {
+    if (_externalId != null) {
+      final moved = await _finishUserSwitch();
+      await _recipients.setPendingLogoutRecipientId(null);
+      return moved;
+    }
+
+    final loggedOutRecipientId = await _recipients.getPendingLogoutRecipientId();
+    if (loggedOutRecipientId == null) return false;
+    // Once another recipient is stored, the logout got as far as a failed
+    // subscription move, which the next write's register finishes.
+    if (loggedOutRecipientId == await _recipients.getRecipientId()) {
+      await _moveToNewRecipient(_recipients.getPayload());
+    }
+    await _recipients.setPendingLogoutRecipientId(null);
+    return false;
+  }
+
+  /// Moves the device to the recipient of the user the latest [init] named,
+  /// if it's still stored with another recipient because that move failed.
+  /// Returns whether it moved. Runs before every write (see
+  /// [_finishRecipientChange]), so nothing is written under the previous user
+  /// while the app has switched.
+  ///
+  /// The switch is finished once the new recipient is stored: the move clears
+  /// the subscription id first, so if moving the subscription fails, the next
+  /// write registers it under the new recipient, which moves it if it has a token.
+  Future<bool> _finishUserSwitch() async {
+    final externalId = _externalId;
+    final switchPending = externalId != null &&
+        await _recipients.getRecipientId() != null &&
+        externalId != await _recipients.getExternalId();
+    if (!switchPending) return false;
+
+    await _moveToNewRecipient(_recipients.getPayload(externalId: externalId, recipientData: _recipientData));
+    return true;
+  }
+
   /// Registers a recipient with [payload] and moves this device's
   /// subscription, if it has one, from the stored recipient to it.
   Future<void> _moveToNewRecipient(Map<String, Object?> payload) async {
@@ -293,7 +351,10 @@ class NotificationBackend {
   /// unreachable backend is expected (the device is offline), so it's marked
   /// silent and only printed in debug builds.
   void _syncOnResume() {
-    unawaited(_whenReady().then((_) => _enqueue(_syncToken)).catchError((Object error, StackTrace stackTrace) {
+    unawaited(_whenReady().then((_) => _enqueue(() async {
+          await _finishRecipientChange();
+          await _syncToken();
+        })).catchError((Object error, StackTrace stackTrace) {
       FlutterError.reportError(FlutterErrorDetails(
         exception: error,
         stack: stackTrace,

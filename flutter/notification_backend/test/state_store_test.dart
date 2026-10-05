@@ -10,6 +10,7 @@ const _allKeys = [
   lastSeenDeviceTokenSPKey,
   recipientExternalIdSPKey,
   lastSentDeviceSPKey,
+  pendingLogoutRecipientSPKey,
 ];
 
 Future<List<String?>> _allValues(StateStore store) async =>
@@ -28,7 +29,7 @@ void main() {
       await store.load();
       await SharedPreferencesAsync().setString(recipientSPKey, 'changed elsewhere');
 
-      expect(await _allValues(store), ['recipient', 'subscription', 'device-token', null, null]);
+      expect(await _allValues(store), ['recipient', 'subscription', 'device-token', null, null, null]);
     });
 
     test('load leaves missing values as null', () async {
@@ -47,6 +48,7 @@ void main() {
         recipientSPKey: 'recipient',
         subscriptionSPKey: 'subscription',
         lastSeenDeviceTokenSPKey: 'device-token',
+        pendingLogoutRecipientSPKey: 'recipient',
       };
 
       test('keeps the ids stored for the same application and backend', () async {
@@ -103,13 +105,14 @@ void main() {
       expect(await SharedPreferencesAsync().getString(recipientSPKey), 'recipient');
     });
 
-    test('clear forgets the ids, external id and what was last sent', () async {
+    test('clear forgets the ids, external id, what was last sent and a pending logout', () async {
       useInMemoryPreferences({
         recipientSPKey: 'recipient',
         subscriptionSPKey: 'subscription',
         lastSeenDeviceTokenSPKey: 'device-token',
         recipientExternalIdSPKey: 'user-1',
         lastSentDeviceSPKey: '{}',
+        pendingLogoutRecipientSPKey: 'recipient',
       });
 
       final store = StateStore();

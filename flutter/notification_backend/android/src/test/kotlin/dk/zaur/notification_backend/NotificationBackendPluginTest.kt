@@ -552,6 +552,31 @@ internal class NotificationBackendPluginTest {
     }
 
     @Test
+    fun detachingFromEngine_dropsPendingPermissionRequests() {
+        val result = call("askForPermission")
+
+        plugin.onDetachedFromEngine(flutterBinding)
+        answerPermissionRequest(granted = true)
+        plugin.onDetachedFromActivity()
+
+        Mockito.verifyNoInteractions(result)
+    }
+
+    @Test
+    fun detachingFromEngine_closesTheSettingsDialogWithoutAnswering() {
+        denyPermanently()
+        val result = call("askForPermission")
+        val dialog = latestDialog()
+
+        plugin.onDetachedFromEngine(flutterBinding)
+        shadowOf(Looper.getMainLooper()).idle()
+        plugin.onDetachedFromActivity()
+
+        assertFalse(dialog.isShowing)
+        Mockito.verifyNoInteractions(result)
+    }
+
+    @Test
     fun attachingToActivity_listensForPermissionResults() {
         Mockito.verify(activityBinding).addRequestPermissionsResultListener(plugin)
     }

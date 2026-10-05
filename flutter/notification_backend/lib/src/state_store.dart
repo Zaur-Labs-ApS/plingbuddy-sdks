@@ -12,12 +12,18 @@ const String recipientExternalIdSPKey = "notification_backend_recipient_external
 /// change such as a new app version is sent even when the token is the same.
 const String lastSentDeviceSPKey = "notification_backend_last_sent_device";
 
+/// The id of the recipient an unfinished logout is moving the device away
+/// from. Cleared with the ids, since it only means something for the stored
+/// recipient.
+const String pendingLogoutRecipientSPKey = "notification_backend_pending_logout_recipient_id";
+
 const List<String> _idKeys = [
   recipientSPKey,
   subscriptionSPKey,
   lastSeenDeviceTokenSPKey,
   recipientExternalIdSPKey,
   lastSentDeviceSPKey,
+  pendingLogoutRecipientSPKey,
 ];
 
 /// Which application and backend the stored ids belong to, see [StateStore.load].
@@ -79,7 +85,8 @@ class StateStore {
   }
 
   /// Forgets everything stored about the recipient and subscription: their
-  /// ids, the recipient's external id and what was last sent.
+  /// ids, the recipient's external id, what was last sent and an unfinished
+  /// logout.
   Future<void> clear() async {
     for (final key in _idKeys) {
       await setValue(key: key, value: null);

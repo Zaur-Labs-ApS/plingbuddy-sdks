@@ -4,7 +4,7 @@ A small app for trying the `notification_backend` plugin against the notificatio
 
 - It connects on start, without an external id.
 - It asks for notification permission and shows the push token.
-- An "External id" field with "Sign in" and "Log out" buttons tries moving the device between users.
+- An "External id" field with "Sign in" and "Log out" buttons tries moving the device between users. If signing in fails, it says so and offers "Retry sign-in"; the plugin also tries again before its next write. A failed logout is shown the same way; tap "Log out" to retry it.
 - Errors are shown on screen, with a "Retry" button if connecting fails.
 
 ## Run it
@@ -21,7 +21,7 @@ flutter run \
 ## Getting real tokens
 
 - **Android:** put your Firebase `google-services.json` in `android/app/`. The Google services Gradle plugin is applied only when that file exists, so the app also builds without it, but then gets no token. The file is gitignored; don't commit it.
-- **iOS:** run on a device, with a provisioning profile that has the Push Notifications capability. The simulator reports the `development` APNs environment.
+- **iOS:** run on a device, with a provisioning profile that has the Push Notifications capability. The project sets no development team, so first select your own for the Runner target under *Signing & Capabilities* in Xcode. The simulator reports the `development` APNs environment.
 
 ## Tests
 

@@ -161,4 +161,74 @@ void main() {
     expect(recipientRegistrations(), hasLength(3));
     expect(recipientRegistrations().last, isNot(contains('external_id')));
   });
+
+  testWidgets('shows a failed sign-in as unfinished until it is retried or logged out', (WidgetTester tester) async {
+    Future<void> tap(String label) => http.runWithClient(() async {
+          await tester.tap(button(label));
+          await tester.pumpAndSettle();
+        }, () => backend);
+
+    await startApp(tester);
+    await tester.enterText(find.byType(TextField), 'user-1');
+    failuresLeft = 1;
+    await tap('Sign in');
+
+    expect(find.textContaining("Signing in as user-1 didn't finish"), findsOneWidget);
+    expect(find.textContaining('Signed in as'), findsNothing);
+    expect(find.text('No user signed in this session.'), findsNothing);
+
+    await tap('Retry sign-in');
+
+    expect(find.text('Signed in as user-1'), findsOneWidget);
+    expect(button('Retry sign-in'), findsNothing);
+    expect(recipientRegistrations().last['external_id'], 'user-1');
+
+    await tester.enterText(find.byType(TextField), 'user-2');
+    failuresLeft = 1;
+    await tap('Sign in');
+    expect(find.textContaining("Signing in as user-2 didn't finish"), findsOneWidget);
+
+    await tap('Log out');
+
+    expect(find.textContaining("didn't finish"), findsNothing);
+    expect(find.text('No user signed in this session.'), findsOneWidget);
+  });
+
+  testWidgets('shows a failed logout as unfinished until it is retried', (WidgetTester tester) async {
+    Future<void> tap(String label) => http.runWithClient(() async {
+          await tester.tap(button(label));
+          await tester.pumpAndSettle();
+        }, () => backend);
+
+    await startApp(tester);
+    await tester.enterText(find.byType(TextField), 'user-1');
+    await tap('Sign in');
+    failuresLeft = 1;
+    await tap('Log out');
+
+    expect(find.textContaining("Logging out didn't finish"), findsOneWidget);
+    expect(find.textContaining('Signed in as'), findsNothing);
+    expect(find.text('No user signed in this session.'), findsNothing);
+
+    await tap('Ask for permission');
+
+    expect(find.textContaining("didn't finish"), findsNothing);
+    expect(find.text('No user signed in this session.'), findsOneWidget);
+    expect(recipientRegistrations().last, isNot(contains('external_id')));
+  });
+
+  testWidgets('shows the user signed in once asking for permission finished the sign-in', (WidgetTester tester) async {
+    await startApp(tester);
+    await tester.enterText(find.byType(TextField), 'user-1');
+    failuresLeft = 1;
+    await http.runWithClient(() async {
+      await tester.tap(button('Sign in'));
+      await tester.pumpAndSettle();
+      await tester.tap(button('Ask for permission'));
+      await tester.pumpAndSettle();
+    }, () => backend);
+
+    expect(find.text('Signed in as user-1'), findsOneWidget);
+    expect(recipientRegistrations().last['external_id'], 'user-1');
+  });
 }

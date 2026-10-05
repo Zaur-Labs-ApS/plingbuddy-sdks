@@ -77,6 +77,19 @@ class RecipientService {
     return await _stateStore.getValue(key: recipientExternalIdSPKey);
   }
 
+  /// Returns the id of the recipient an unfinished logout is moving the device
+  /// away from, or null if no logout is pending.
+  Future<String?> getPendingLogoutRecipientId() async {
+    return await _stateStore.getValue(key: pendingLogoutRecipientSPKey);
+  }
+
+  /// Stores [recipientId] as the recipient a logout is moving the device away
+  /// from, so the logout can be finished later, even after a relaunch, or
+  /// clears it when null.
+  Future<void> setPendingLogoutRecipientId(String? recipientId) async {
+    await _stateStore.setValue(key: pendingLogoutRecipientSPKey, value: recipientId);
+  }
+
   /// Builds the JSON body for the recipient endpoints from [externalId] and
   /// [recipientData], leaving out whatever is null.
   Map<String, Object?> getPayload({String? externalId, RecipientData? recipientData}) {

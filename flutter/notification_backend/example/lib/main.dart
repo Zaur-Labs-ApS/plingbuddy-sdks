@@ -36,6 +36,14 @@ class _MyAppState extends State<MyApp> {
   String? _token;
   String? _signedInAs;
 
+  /// The external id of a sign-in that failed, which the plugin tries again
+  /// before its next write.
+  String? _unfinishedSignIn;
+
+  /// Whether a logout failed, which the plugin remembers and finishes before
+  /// its next write, also after a restart.
+  bool _unfinishedLogout = false;
+
   @override
   void initState() {
     super.initState();
@@ -56,22 +64,46 @@ class _MyAppState extends State<MyApp> {
         _ready = true;
       });
 
-  Future<void> _signIn() async {
-    final externalId = _externalIdController.text.trim();
+  Future<void> _signIn([String? retriedExternalId]) async {
+    final externalId = retriedExternalId ?? _externalIdController.text.trim();
     if (externalId.isEmpty) return;
     await _run(() async {
-      await _notificationBackend.init(applicationId: applicationId, baseUrl: backendUrl, externalId: externalId);
+      // Moving to the new user also leaves the previous one, so a pending
+      // logout is replaced by this sign-in.
+      _unfinishedLogout = false;
+      try {
+        await _notificationBackend.init(applicationId: applicationId, baseUrl: backendUrl, externalId: externalId);
+      } on Object {
+        _signedInAs = null;
+        _unfinishedSignIn = externalId;
+        rethrow;
+      }
       _signedInAs = externalId;
+      _unfinishedSignIn = null;
     });
   }
 
   Future<void> _logout() => _run(() async {
-        await _notificationBackend.logout();
+        // The plugin drops an unfinished sign-in on logout, even if logout fails.
+        _unfinishedSignIn = null;
         _signedInAs = null;
+        try {
+          await _notificationBackend.logout();
+        } on Object {
+          _unfinishedLogout = true;
+          rethrow;
+        }
+        _unfinishedLogout = false;
       });
 
   Future<void> _askForPermission() => _run(() async {
         await _notificationBackend.askForPermission();
+        // It finishes an unfinished sign-in or logout first, or throws.
+        if (_unfinishedSignIn != null) {
+          _signedInAs = _unfinishedSignIn;
+          _unfinishedSignIn = null;
+        }
+        _unfinishedLogout = false;
       });
 
   /// Runs [action] and refreshes the token, showing any failure on screen
@@ -133,7 +165,22 @@ class _MyAppState extends State<MyApp> {
                 child: const Text('Ask for permission'),
               ),
             const SizedBox(height: 24),
-            Text(_signedInAs == null ? 'No user signed in this session.' : 'Signed in as $_signedInAs'),
+            if (_unfinishedSignIn != null) ...[
+              Text(
+                "Signing in as $_unfinishedSignIn didn't finish. The device stays with its previous user "
+                'until it does; the plugin tries again before it next writes.',
+              ),
+              TextButton(
+                onPressed: canAct ? () => _signIn(_unfinishedSignIn) : null,
+                child: const Text('Retry sign-in'),
+              ),
+            ] else if (_unfinishedLogout)
+              const Text(
+                "Logging out didn't finish. The device stays with its previous user until it does; "
+                'the plugin tries again before it next writes, also after a restart. Tap Log out to retry now.',
+              )
+            else
+              Text(_signedInAs == null ? 'No user signed in this session.' : 'Signed in as $_signedInAs'),
             TextField(
               controller: _externalIdController,
               decoration: const InputDecoration(labelText: 'External id'),

@@ -77,11 +77,23 @@ class NotificationBackendPlugin internal constructor(
         channel.setMethodCallHandler(this)
     }
 
+    /**
+     * Stops answering Dart: the channel is gone, so pending token, permission
+     * and Settings dialog callers are dropped without being called, and an open
+     * Settings dialog is closed.
+     */
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
         mainHandler.removeCallbacksAndMessages(null)
         pendingTokenRequests.clear()
         activeTokenFetch = null
+        pendingPermissionRequests.clear()
+        pendingSettingsPrompts.clear()
+        settingsDialog?.let { dialog ->
+            // Cleared first, so the dismiss listener doesn't answer anyone.
+            settingsDialog = null
+            dialog.dismiss()
+        }
     }
 
     override fun onMethodCall(
