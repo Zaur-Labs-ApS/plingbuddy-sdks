@@ -105,9 +105,6 @@ class NotificationBackend {
     // MissingPluginException that doesn't say what's wrong.
     currentPlatformNames();
     final backendUrl = normalizedBaseUrl(baseUrl);
-    if (externalId != null) _externalId = externalId;
-    _recipientData = recipientData;
-    _subscriptionData = subscriptionData;
 
     final ready = _enqueue(() => _setUp(applicationId: applicationId, baseUrl: backendUrl));
     _ready = ready;
@@ -117,6 +114,12 @@ class NotificationBackend {
     _lifecycleListener ??= AppLifecycleListener(onResume: _syncOnResume);
 
     await _enqueue(() async {
+      // Applied here rather than at the call, so a write queued before this
+      // one, such as a logout, runs with the values that were current then
+      // and can't undo the user this call names.
+      if (externalId != null) _externalId = externalId;
+      _recipientData = recipientData;
+      _subscriptionData = subscriptionData;
       if (!await _finishRecipientChange()) {
         await _recipients.createUpdateRecipient(externalId: _externalId, recipientData: recipientData);
       }

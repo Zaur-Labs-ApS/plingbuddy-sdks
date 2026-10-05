@@ -609,6 +609,54 @@ void main() {
       expect(backend.requests.map((request) => request.body['recipient_id']), isNot(contains(recipientId)));
     }
 
+    test('init applies its user in queue order, after a logout started before it', () async {
+      platform.token = 'device-token';
+      await init(storedTokens: signedInUser, externalId: 'user-1');
+      backend.requests.clear();
+      backend.answer('POST', '/recipients/register/', () => FakeBackend.json(201, {'uuid': 'anonymous-recipient'}), times: 1);
+      backend.recipientUuid = 'user-2-recipient';
+
+      final loggingOut = notificationBackend.logout();
+      await backend.run(() => notificationBackend.init(
+            applicationId: applicationId,
+            baseUrl: baseUrl,
+            externalId: 'user-2',
+            recipientData: RecipientData(email: 'jane@example.com'),
+            subscriptionData: SubscriptionData(deviceProperties: {'model': 'Pixel 10'}),
+          ));
+      await loggingOut;
+
+      final recipientRegister = backend.requestsTo('POST', '/recipients/register/');
+      expect(recipientRegister.map((request) => request.body['external_id']), [null, 'user-2']);
+      expect(recipientRegister.last.body['email'], 'jane@example.com');
+      final subscriptionRegister = backend.requestsTo('POST', '/subscriptions/register/');
+      expect(subscriptionRegister.last.body['recipient_id'], 'user-2-recipient');
+      expect(subscriptionRegister.last.body['device_properties'], {'model': 'Pixel 10'});
+      expect(await storedValue(recipientSPKey), 'user-2-recipient');
+      expect(await storedValue(recipientExternalIdSPKey), 'user-2');
+    });
+
+    test('init without an external id after a logout started before it stays anonymous', () async {
+      platform.token = 'device-token';
+      await init(storedTokens: returningUser);
+      backend.requests.clear();
+      backend.recipientUuid = 'anonymous-recipient';
+
+      final loggingOut = notificationBackend.logout();
+      await backend.run(() => notificationBackend.init(
+            applicationId: applicationId,
+            baseUrl: baseUrl,
+            recipientData: RecipientData(email: 'jane@example.com'),
+          ));
+      await loggingOut;
+
+      expect(backend.requestsTo('POST', '/recipients/register/').single.body, {'application_id': applicationId});
+      expect(backend.requestsTo('PUT', '/recipients/anonymous-recipient/update_info/').single.body['email'], 'jane@example.com');
+      expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['recipient_id'], 'anonymous-recipient');
+      expectNothingSentFor('existing-recipient');
+      expect(await storedValue(recipientExternalIdSPKey), isNull);
+    });
+
     group('after a failed switch', () {
       /// Lets init(externalId: 'user-2') fail on a device stored as [storedTokens],
       /// then makes the backend answer again for the user's recipient.

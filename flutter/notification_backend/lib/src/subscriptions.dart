@@ -30,8 +30,8 @@ class SubscriptionData {
 }
 
 // The backend stores app_version, operating_system and operating_system_version
-// with max_length=50 and rejects the whole subscription when one is longer.
-const int _maxDeviceFieldLength = 50;
+// with max_length=255 and rejects the whole subscription when one is longer.
+const int _maxDeviceFieldLength = 255;
 
 String _clampDeviceField(String value) =>
     value.length > _maxDeviceFieldLength ? value.substring(0, _maxDeviceFieldLength) : value;
@@ -106,7 +106,7 @@ class SubscriptionService {
   /// provider data (on iOS, the APNs environment) and any extra [subscriptionData].
   ///
   /// It has no recipient or provider, since the backend ignores both on
-  /// update. The version fields are cut to the backend's 50-character limit.
+  /// update. The version fields are cut to the backend's 255-character limit.
   /// Throws an [UnsupportedError] on platforms other than iOS and Android.
   Map<String, Object?> getUpdatePayload({String? token, SubscriptionData? subscriptionData}) {
     Map<String, Object?> payload = {

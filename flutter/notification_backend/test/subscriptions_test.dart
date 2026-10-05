@@ -135,19 +135,19 @@ void main() {
       }
 
       test('cuts the version fields to the backend limit', () {
-        final payload = serviceWithVersions(appVersion: '1' * 60, operatingSystemVersion: '2' * 60)
+        final payload = serviceWithVersions(appVersion: '1' * 256, operatingSystemVersion: '2' * 300)
             .getUpdatePayload();
 
-        expect(payload['app_version'], '1' * 50);
-        expect(payload['operating_system_version'], '2' * 50);
+        expect(payload['app_version'], '1' * 255);
+        expect(payload['operating_system_version'], '2' * 255);
       });
 
       test('keeps version fields at the limit unchanged', () {
-        final payload = serviceWithVersions(appVersion: '1' * 50, operatingSystemVersion: '2' * 50)
+        final payload = serviceWithVersions(appVersion: '1' * 255, operatingSystemVersion: '2' * 255)
             .getUpdatePayload();
 
-        expect(payload['app_version'], '1' * 50);
-        expect(payload['operating_system_version'], '2' * 50);
+        expect(payload['app_version'], '1' * 255);
+        expect(payload['operating_system_version'], '2' * 255);
       });
 
       test('is unsubscribed without a token', () {

@@ -74,6 +74,7 @@ Settings and conventions:
 - Permissions are `contents: read`, and each job has a `timeout-minutes`.
 - Flutter is pinned via `FLUTTER_VERSION` (3.41.7, matching the plugin's `flutter: '>=3.41.0'` constraint), and all paths are relative to `flutter/notification_backend`.
 - Actions are pinned by commit SHA with the version in a trailing comment; keep that style when bumping.
+- Every `actions/checkout` step sets `persist-credentials: false`, since no job runs authenticated git commands.
 
 The Flutter and Android jobs can run locally with [act](https://github.com/nektos/act). `.actrc` (gitignored, in the main checkout) sets the amd64 container architecture and a pinned `catthehacker/ubuntu` image; in a worktree, pass the same settings as flags. The iOS job can't run under act. `actionlint` checks the workflow file.
 
