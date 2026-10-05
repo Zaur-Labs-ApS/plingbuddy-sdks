@@ -16,7 +16,7 @@ The workflow can be run locally with [act](https://github.com/nektos/act); `.act
 
 ## Claude Code hooks
 
-`.claude/hooks/guard-git-push.sh` blocks `git push` everywhere except cloud sessions on a non-main branch without force. It matches any Bash command whose text contains `git` followed later by `push` as words, so even reading the hook by filename with `cat` (`guard-git-push.sh`) gets blocked; use the Read tool for it.
+`.claude/hooks/guard-git-push.sh` blocks `git push` everywhere except cloud sessions on a non-main branch without force. It matches any Bash command whose text contains `git` followed later by `push` as words, so even reading the hook by filename with `cat` (`guard-git-push.sh`) gets blocked; use the Read tool for it. The same goes for a commit message containing "push": write the message to a file and use `git commit -F <file>`.
 
 ## Secrets kept out of git
 
