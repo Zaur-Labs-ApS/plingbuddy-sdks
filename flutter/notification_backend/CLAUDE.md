@@ -1,0 +1,61 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Flutter plugin `notification_backend`: registers a device with the notification backend and keeps its push token in sync. Dart handles all HTTP and state; the native code only asks for permission and fetches the push token. See the repo-root `CLAUDE.md` for CI, hooks and the backend repo.
+
+## Commands
+
+All from this directory unless noted.
+
+```sh
+flutter pub get && (cd example && flutter pub get)
+flutter analyze                                   # lints: package:flutter_lints
+flutter test                                      # plugin Dart tests
+flutter test test/recipients_test.dart            # one file
+flutter test --plain-name 'part of test name'     # one test
+(cd example && flutter test)                      # example app widget test
+(cd example && flutter test integration_test)     # needs a device/simulator
+```
+
+Android native tests (Robolectric, JUnit 4 via the vintage engine). Generate the Gradle config once first:
+
+```sh
+(cd example && flutter build apk --config-only --debug)
+(cd example/android && ./gradlew :notification_backend:testDebugUnitTest)
+(cd example/android && ./gradlew :notification_backend:testDebugUnitTest --tests '*NotificationBackendPluginTest.someTestName')
+```
+
+iOS native tests (XCTest in `example/ios/RunnerTests`, which `@testable import`s the plugin):
+
+```sh
+(cd example && flutter build ios --config-only --simulator)
+(cd example/ios && xcodebuild test -workspace Runner.xcworkspace -scheme Runner \
+  -destination 'platform=iOS Simulator,name=<an installed iPhone>' CODE_SIGNING_ALLOWED=NO)
+# one test: add -only-testing:RunnerTests/RunnerTests/testName
+```
+
+Run the example against a backend: `cd example && flutter run --dart-define=BACKEND_URL=http://<host>:8000` (defaults to `http://localhost:8000`). Real tokens need `google-services.json` in `example/android/app/` for Android, and a device with push entitlements for iOS.
+
+## Architecture
+
+**Dart flow** (`lib/`):
+- `NotificationBackend` (`notification_backend.dart`) is the public entry point. `init()` loads the `TokenStore`, upserts the recipient, then syncs the token. `askForPermission()` calls native, then upserts the subscription with whatever token came back (null means unsubscribed). An `AppLifecycleListener` re-runs the sync on resume, which is how a user enabling notifications in system Settings gets picked up.
+- The sync only sends a subscription update when a recipient and subscription already exist and the native token differs from the last token sent (`lastSeenDeviceTokenSPKey`).
+- `RecipientService` and `SubscriptionService` share one pattern: if an id is stored, `PUT .../<id>/update_info/`, otherwise `POST .../register/` and store the `uuid` from the response (`common.dart`). Each owns a `RetryClient`.
+- Subscription payloads set `provider` from the platform: `apple` on iOS (raw APNs token, hex-encoded, no Firebase), `firebase` on Android (FCM token).
+- `TokenStore` wraps `SharedPreferencesAsync` with an in-memory cache. Setting a value to null removes the key.
+
+**Platform channel** `notification_backend` has two methods, implemented in `android/.../NotificationBackendPlugin.kt` and `ios/Classes/NotificationBackendPlugin.swift`:
+- `askForPermission`: prompts if the OS still allows it. If permission was permanently denied, it shows a dialog offering to open Settings and returns null. It takes optional `settingsTitle`/`settingsMessage`/`settingsOpenButton`/`settingsCancelButton`. The default texts are duplicated in Kotlin and Swift, so keep them in sync.
+- `getToken`: returns the token only if notifications are already enabled, never prompts.
+- Both sides give up on a token after 15 s and return null, because FCM/APNs hang without answering when offline. Several concurrent requests are all resolved by one answer.
+- Android uses its own SharedPreferences flag to tell "never asked" from "permanently denied" on API 33+. If Firebase isn't initialized (no `google-services.json`), it logs and returns null instead of crashing.
+- iOS registers the plugin as an application delegate to receive `didRegisterForRemoteNotificationsWithDeviceToken`.
+
+## Testing patterns
+
+- Dart tests never hit the network. `test/helpers/fake_backend.dart` provides `FakeBackend`, which records requests and answers `register/` with configurable UUIDs. It injects itself through `http.runWithClient`, and services create their `http.Client` when constructed, so `NotificationBackend.init()` or the service construction must run inside `backend.run(...)`.
+- Also in the helpers: `useInMemoryPreferences(...)` seeds stored ids, and `FakeNotificationBackendPlatform` replaces `NotificationBackendPlatform.instance`. Tests also call `PackageInfo.setMockInitialValues`.
+- Kotlin tests run under Robolectric at `sdk = [33]`. Firebase is never initialized there, so every token resolves to null. The tests check when a token is requested, not FCM itself.
+- iOS tests can't exercise real permission prompts or APNs. They cover method dispatch, `SettingsPrompt` parsing and token encoding.
