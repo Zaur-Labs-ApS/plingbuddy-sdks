@@ -14,4 +14,4 @@ Unreleased.
   * Failed requests throw `NotificationBackendException`.
   * Transient failures are retried when that can't create duplicates.
   * Records the backend no longer knows are registered again.
-* iOS reports the APNs environment, ships a privacy manifest, and builds with CocoaPods or Swift Package Manager.
+* iOS sends the APNs environment (`sandbox` or `production`) the service needs for Apple tokens, ships a privacy manifest, and builds with CocoaPods or Swift Package Manager.

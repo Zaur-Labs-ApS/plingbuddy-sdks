@@ -278,38 +278,66 @@ void main() {
       });
     });
 
-    group('provider data', () {
-      SubscriptionService serviceWith(Map<String, Object?>? providerData) => SubscriptionService(
+    group('environment', () {
+      SubscriptionService serviceWith(String? environment) => SubscriptionService(
             stateStore: stateStore,
             applicationId: applicationId,
             baseUrl: baseUrl,
             packageInfo: packageInfo,
             operatingSystemVersion: '17.5',
-            providerData: providerData,
+            environment: environment,
             client: backend.backendClient(),
           );
 
       test('is sent with both payloads when given', () async {
         await setUpService();
-        final service = serviceWith({'apns_environment': 'development'});
+        final service = serviceWith('sandbox');
 
-        expect(service.getUpdatePayload()['provider_data'], {'apns_environment': 'development'});
-        expect(service.getRegisterPayload(recipientId: 'recipient')['provider_data'], {'apns_environment': 'development'});
+        expect(service.getUpdatePayload()['environment'], 'sandbox');
+        expect(service.getRegisterPayload(recipientId: 'recipient')['environment'], 'sandbox');
       });
 
       test('is left out when there is none', () async {
         await setUpService();
+        final payload = serviceWith(null).getUpdatePayload();
 
-        expect(serviceWith(null).getUpdatePayload(), isNot(contains('provider_data')));
+        expect(payload, isNot(contains('environment')));
+        expect(payload, isNot(contains('provider_data')));
       });
 
       test('is part of what isUpToDate compares', () async {
         await setUpService();
-        await serviceWith({'apns_environment': 'development'})
-            .createUpdateSubscription(recipientId: 'recipient', token: 'device-token');
+        overridePlatform(TargetPlatform.iOS);
+        await serviceWith('sandbox').createUpdateSubscription(recipientId: 'recipient', token: 'device-token');
 
-        expect(await serviceWith({'apns_environment': 'development'}).isUpToDate(token: 'device-token'), isTrue);
-        expect(await serviceWith({'apns_environment': 'production'}).isUpToDate(token: 'device-token'), isFalse);
+        expect(await serviceWith('sandbox').isUpToDate(token: 'device-token'), isTrue);
+        expect(await serviceWith('production').isUpToDate(token: 'device-token'), isFalse);
+      });
+
+      test('an unsupported value is refused on register and nothing is stored', () async {
+        await setUpService();
+        overridePlatform(TargetPlatform.iOS);
+
+        await expectLater(
+          serviceWith('staging').createUpdateSubscription(recipientId: 'recipient', token: 'device-token'),
+          throwsA(isA<NotificationBackendException>().having((error) => error.hasErrorFor('environment'), 'environment error', isTrue)),
+        );
+        expect(await stateStore.getValue(key: subscriptionSPKey), isNull);
+      });
+    });
+
+    group('apnsEnvironmentFor', () {
+      test('maps the development entitlement to sandbox', () {
+        expect(apnsEnvironmentFor('development'), 'sandbox');
+      });
+
+      test('keeps production', () {
+        expect(apnsEnvironmentFor('production'), 'production');
+      });
+
+      test('falls back to production for a missing or unknown entitlement', () {
+        expect(apnsEnvironmentFor(null), 'production');
+        expect(apnsEnvironmentFor('staging'), 'production');
       });
     });
 

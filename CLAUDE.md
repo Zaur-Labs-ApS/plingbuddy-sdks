@@ -28,13 +28,13 @@ Data is nested as organization → application → recipient (a person) → subs
 
 ### SDK API contract
 
-This is the behaviour of the backend's current `main`. All SDK endpoints are under `/sdk/v1/subscriptions/` and take JSON:
+This is the behaviour of the backend's `main` plus the **Unreleased** entries in its `SDK_CHANGELOG.md`, which lists every SDK API change and what an SDK has to do about it; the SDKs already follow those entries. Read it before changing a payload. All SDK endpoints are under `/sdk/v1/subscriptions/` and take JSON:
 
 | Endpoint | Fields | Answer |
 |---|---|---|
 | `POST recipients/register/` | `application_id`, `external_id`, `email`, `country` (ISO code), `language`, `timezone`, `metadata` | 201 `{"uuid"}`, also when the `external_id` already exists |
 | `PUT recipients/<uuid>/update_info/` | same as register | 204, no body |
-| `POST register/` | `application_id`, `recipient_id`, `provider`, `provider_token`, `provider_data`, `is_subscribed`, `app_version`, `operating_system`, `operating_system_version`, `device_properties` | 201 `{"uuid"}` new, 200 `{"uuid"}` when the token already exists |
+| `POST register/` | `application_id`, `recipient_id`, `provider`, `provider_token`, `provider_data`, `environment`, `is_subscribed`, `app_version`, `operating_system`, `operating_system_version`, `device_properties` | 201 `{"uuid"}` new, 200 `{"uuid"}` when the token already exists |
 | `PUT <uuid>/update_info/` | register fields except `recipient_id` and `provider` | 204, no body |
 
 - **No authentication.** The `application_id` in the body plus the uuid in the path act as the credential.
@@ -46,17 +46,23 @@ This is the behaviour of the backend's current `main`. All SDK endpoints are und
   - So when a known user signs in on a new device, their `RecipientData` reaches the backend only with the next `init()`, which updates.
   - Without an `external_id`, every call creates a new recipient, so SDKs must store the returned uuid and update from then on.
   - The SDK also accepts 200 from both register endpoints.
-- **Subscription register** with a token already known in the application moves that subscription to the given `recipient_id`, updates it, and returns 200. That's the only way to move a device to another recipient. The update endpoint silently ignores `recipient_id` and `provider`, because DRF drops fields a serializer doesn't declare.
+- **Subscription register** with a token already known in the application moves that subscription to the given `recipient_id`, updates it, and returns 200, also when two registers of the token arrive at the same moment. Tokens are unique per application, enforced by the database. That's the only way to move a device to another recipient. The update endpoint silently ignores `recipient_id` and `provider`, because DRF drops fields a serializer doesn't declare.
+- **`environment`** is the APNs environment the token was issued in, `sandbox` or `production`.
+  - Register requires it for `apple` and refuses it for `firebase`; both, and any other value, are a 400 keyed `environment`.
+  - Update may leave it out to keep the stored value. If sent, the same rules apply, so an Apple subscription can't clear it.
+  - An Apple connection is set up for one environment, and subscriptions in the other are skipped when sending.
+  - Apple subscriptions from before the field existed were set to `sandbox`; the SDK's next update corrects them.
 - **Updates:**
   - Only `country` and `provider_token` accept `null`, which clears them.
   - Every other field, including the JSON fields `metadata`, `device_properties` and `provider_data`, rejects `null` with a 400. Strings clear with `""`.
   - A dict is merged into a JSON field, so keys can't be removed; any other value replaces the field.
 - **Subscription state:** `provider_token` may be `null`, which is what the SDKs send without permission. The backend sets `unsubscribed_at` when `is_subscribed` turns false and clears it when it turns true. Every subscription write also updates `last_seen_at`.
 - **Conflicts:**
-  - A token already used by another subscription in the application is refused on update with 400 `{"provider_token": "Provider token is invalid."}`.
-  - An `external_id` already used by another recipient is refused on update with 400 `{"error": ..., "error_code": "does_already_exist"}`.
+  - A token already used by another subscription in the application is refused on update with 400 `{"provider_token": "Provider token is invalid."}`, also when another request takes it at the same moment.
+  - An `external_id` already used by another recipient is refused on update with 400 `{"error": ..., "error_code": "does_already_exist"}`, also when another request takes it at the same moment.
+  - A blank `external_id` is never in use: `""` on update is accepted and clears it.
 - **`language`** must be one of `en`, `da`, `sv`, `no`, `fi`, `de`, matching the SDKs' `Languages` enum.
-- **No sending yet:** nothing on the backend sends notifications. The APNs and FCM provider classes exist, but they're only used to test a connection from the dashboard.
+- **Sending:** the backend only sends a test notification to a single subscription, from the dashboard. There's no API for apps to send yet.
 
 ## CI
 
@@ -78,11 +84,9 @@ Settings and conventions:
 
 The Flutter and Android jobs can run locally with [act](https://github.com/nektos/act). `.actrc` (gitignored, in the main checkout) sets the amd64 container architecture and a pinned `catthehacker/ubuntu` image; in a worktree, pass the same settings as flags. The iOS job can't run under act. `actionlint` checks the workflow file.
 
-## Claude Code hooks
+## Claude Code settings
 
-`.claude/hooks/guard-git-push.sh`, wired up in `.claude/settings.json` (which also enables the Bash sandbox), blocks `git push` everywhere except cloud sessions on a non-main branch without force.
-- It matches any Bash command whose text contains `git` followed later by `push` as words. Even reading the hook by filename with `cat` (`guard-git-push.sh`) gets blocked; use the Read tool for it.
-- The same goes for a commit message containing "push": write the message to a file and use `git commit -F <file>`.
+`.claude/settings.json` enables the Bash sandbox and has no hooks. Its network proxy refuses SSH to GitHub, so `git push` has to run outside the sandbox.
 
 ## Kept out of git
 
