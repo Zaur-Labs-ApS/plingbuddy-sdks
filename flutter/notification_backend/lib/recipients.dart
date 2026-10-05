@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:notification_backend/common.dart';
 import 'package:notification_backend/languages.dart';
+import 'package:notification_backend/notification_backend_exception.dart';
 import 'package:notification_backend/token_store.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/retry.dart';
@@ -72,6 +73,11 @@ class RecipientService {
     return payload;
   }
 
+  /// Updates the stored recipient, or registers one if none is stored yet,
+  /// with the [externalId] and [recipientData] given.
+  ///
+  /// Throws a [NotificationBackendException] if the backend refuses the
+  /// request or can't be reached.
   Future<void> createUpdateRecipient({String? externalId, RecipientData? recipientData}) async {
     String? recipientId = await getRecipientId();
     Map payload = getPayload(externalId: externalId, recipientData: recipientData);
@@ -83,33 +89,32 @@ class RecipientService {
     }
   }
 
-  Future<String?> createRecipient({required Map payload}) async {
-    final http.Response response = await _httpClient.post(
+  /// Registers a recipient with [payload], stores its id and returns it.
+  ///
+  /// Throws a [NotificationBackendException] if the backend refuses the
+  /// request, can't be reached or answers without a uuid; nothing is stored then.
+  Future<String> createRecipient({required Map payload}) async {
+    final response = await checkedResponse(_httpClient.post(
       _baseUrl.resolve("/sdk/v1/subscriptions/recipients/register/"),
-      headers: {
-        "content-type": "application/json"
-      },
+      headers: jsonHeaders,
       body: jsonEncode(payload)
-    );
+    ));
 
-    String? uuid = getUUIDFromResponse(response);
-
-    if (uuid != null) {
-      await _tokenStore.setToken(key: recipientSPKey, value: uuid);
-    }
+    final uuid = uuidFromResponse(response);
+    await _tokenStore.setToken(key: recipientSPKey, value: uuid);
     return uuid;
   }
 
-  Future<bool> updateRecipient({required Map payload, required String recipientId}) async {
-    await _httpClient.put(
+  /// Updates the recipient [recipientId] with [payload].
+  ///
+  /// Throws a [NotificationBackendException] if the backend refuses the
+  /// request or can't be reached.
+  Future<void> updateRecipient({required Map payload, required String recipientId}) async {
+    await checkedResponse(_httpClient.put(
       _baseUrl.resolve("/sdk/v1/subscriptions/recipients/$recipientId/update_info/"),
-      headers: {
-        "Content-Type": "application/json"
-      },
+      headers: jsonHeaders,
       body: jsonEncode(payload)
-    );
-
-    return true;
+    ));
   }
 
   RecipientService({required TokenStore tokenStore, required String applicationId, required Uri baseUrl}) : _baseUrl = baseUrl, _applicationId = applicationId, _tokenStore = tokenStore;

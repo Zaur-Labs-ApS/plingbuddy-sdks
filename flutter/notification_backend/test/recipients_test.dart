@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notification_backend/languages.dart';
+import 'package:notification_backend/notification_backend_exception.dart';
 import 'package:notification_backend/recipients.dart';
 import 'package:notification_backend/token_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -131,12 +132,58 @@ void main() {
         expect(await service.createRecipient(payload: {'application_id': applicationId}), 'recipient-uuid');
       });
 
-      test('stores nothing when the backend returns no uuid', () async {
+      test('accepts 200 for an existing recipient', () async {
         await setUpService();
-        backend.recipientUuid = null;
+        backend.registerStatus = 200;
 
-        expect(await service.createRecipient(payload: {'application_id': applicationId}), isNull);
+        expect(await service.createRecipient(payload: {'application_id': applicationId}), 'recipient-uuid');
+        expect(await service.getRecipientId(), 'recipient-uuid');
+      });
+
+      test('throws and stores nothing when the backend returns no uuid', () async {
+        await setUpService();
+        backend.answer('POST', '/recipients/register/', () => FakeBackend.json(201, {}));
+
+        await expectLater(
+          service.createRecipient(payload: {'application_id': applicationId}),
+          throwsA(isA<NotificationBackendException>()),
+        );
         expect(await service.getRecipientId(), isNull);
+      });
+
+      test('throws the keyed error when the application is unknown', () async {
+        await setUpService();
+        backend.answer('POST', '/recipients/register/',
+            () => FakeBackend.json(400, {'application_id': ['Invalid pk "app-id" - object does not exist.']}));
+
+        await expectLater(
+          service.createRecipient(payload: {'application_id': applicationId}),
+          throwsA(isA<NotificationBackendException>()
+              .having((exception) => exception.hasErrorFor('application_id'), 'hasErrorFor', isTrue)),
+        );
+        expect(await service.getRecipientId(), isNull);
+      });
+    });
+
+    group('updateRecipient', () {
+      test('throws when the backend does not know the recipient', () async {
+        await setUpService({recipientSPKey: 'deleted-recipient'});
+        backend.answer('PUT', '/update_info/', () => FakeBackend.json(404, {'detail': 'Not found.'}));
+
+        await expectLater(
+          service.createUpdateRecipient(),
+          throwsA(isA<NotificationBackendException>().having((exception) => exception.isNotFound, 'isNotFound', isTrue)),
+        );
+      });
+
+      test('throws when the backend cannot be reached', () async {
+        await setUpService({recipientSPKey: 'existing-recipient'});
+        backend.answer('PUT', '/update_info/', FakeBackend.networkError);
+
+        await expectLater(
+          service.createUpdateRecipient(),
+          throwsA(isA<NotificationBackendException>().having((exception) => exception.statusCode, 'statusCode', isNull)),
+        );
       });
     });
   });

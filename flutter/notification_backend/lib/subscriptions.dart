@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:notification_backend/common.dart';
+import 'package:notification_backend/notification_backend_exception.dart';
 import 'package:notification_backend/token_store.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/retry.dart';
@@ -83,6 +84,11 @@ class SubscriptionService {
     return payload;
   }
 
+  /// Updates the stored subscription, or registers one for [recipientId] if
+  /// none is stored yet, with the push [token] and [subscriptionData].
+  ///
+  /// Throws a [NotificationBackendException] if the backend refuses the
+  /// request or can't be reached; the last sent token is then left as it was.
   Future<void> createUpdateSubscription({required String recipientId, String? token, SubscriptionData? subscriptionData}) async {
     String? subscriptionId = await getSubscriptionId();
     Map payload = getPayload(recipientId: recipientId, token: token, subscriptionData: subscriptionData);
@@ -94,37 +100,37 @@ class SubscriptionService {
     }
   }
 
-  Future<String?> createSubscription({required Map payload}) async {
-    final http.Response response = await _httpClient.post(
+  /// Registers a subscription with [payload] (see [getPayload]),
+  /// stores its id and the token sent, and returns the id.
+  ///
+  /// Throws a [NotificationBackendException] if the backend refuses the
+  /// request, can't be reached or answers without a uuid; nothing is stored then.
+  Future<String> createSubscription({required Map payload}) async {
+    final response = await checkedResponse(_httpClient.post(
       _baseUrl.resolve("/sdk/v1/subscriptions/register/"),
-      headers: {
-        "content-type": "application/json"
-      },
+      headers: jsonHeaders,
       body: jsonEncode(payload)
-    );
-    
-    final uuid = getUUIDFromResponse(response);
-    if (uuid != null) {
-      await _tokenStore.setToken(key: subscriptionSPKey, value: uuid);
-    }
+    ));
 
-    String? token = payload["provider_token"];
-    await _tokenStore.setToken(key: lastSeenDeviceTokenSPKey, value: token);
+    final uuid = uuidFromResponse(response);
+    await _tokenStore.setToken(key: subscriptionSPKey, value: uuid);
+    await _tokenStore.setToken(key: lastSeenDeviceTokenSPKey, value: payload["provider_token"]);
     return uuid;
   }
 
-  Future<bool> updateSubscription({required String subscriptionId, required Map payload}) async {
-    await _httpClient.put(
+  /// Updates the subscription [subscriptionId] with [payload] (see
+  /// [getPayload]) and stores the token sent.
+  ///
+  /// Throws a [NotificationBackendException] if the backend refuses the
+  /// request or can't be reached; nothing is stored then.
+  Future<void> updateSubscription({required String subscriptionId, required Map payload}) async {
+    await checkedResponse(_httpClient.put(
       _baseUrl.resolve("/sdk/v1/subscriptions/$subscriptionId/update_info/"),
-      headers: {
-        "content-type": "application/json"
-      },
+      headers: jsonHeaders,
       body: jsonEncode(payload)
-    );
-    
-    String? token = payload["provider_token"];
-    await _tokenStore.setToken(key: lastSeenDeviceTokenSPKey, value: token);
-    return true;
+    ));
+
+    await _tokenStore.setToken(key: lastSeenDeviceTokenSPKey, value: payload["provider_token"]);
   }
 
 

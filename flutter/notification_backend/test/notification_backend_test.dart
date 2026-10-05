@@ -116,6 +116,15 @@ void main() {
       },
     );
 
+    test('throws when the backend refuses the recipient', () async {
+      backend.answer('POST', '/recipients/register/', () => FakeBackend.json(400, {'country': ['"XX" is not a valid choice.']}));
+
+      await expectLater(
+        init(recipientData: RecipientData(countryCode: 'XX')),
+        throwsA(isA<NotificationBackendException>().having((exception) => exception.statusCode, 'statusCode', 400)),
+      );
+    });
+
     test('forwards the language code', () async {
       await init(recipientData: RecipientData(language: Languages.da));
 
@@ -188,9 +197,18 @@ void main() {
       expect(backend.requestsTo('POST', ''), isEmpty);
     });
 
-    test('returns false without a recipient', () async {
-      backend.recipientUuid = null;
+    test('throws instead of reporting success when the backend refuses the subscription', () async {
       await init();
+      platform.permissionToken = 'device-token';
+      backend.answer('POST', '/subscriptions/register/', () => FakeBackend.json(500, {'detail': 'Server error'}));
+
+      await expectLater(notificationBackend.askForPermission(), throwsA(isA<NotificationBackendException>()));
+      expect(await notificationBackend.subscriptions.getSubscriptionId(), isNull);
+    });
+
+    test('returns false without a recipient', () async {
+      backend.answer('POST', '/recipients/register/', FakeBackend.networkError);
+      await expectLater(init(), throwsA(isA<NotificationBackendException>()));
       platform.permissionToken = 'device-token';
 
       expect(await notificationBackend.askForPermission(), isFalse);

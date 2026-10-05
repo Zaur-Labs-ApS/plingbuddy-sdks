@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:notification_backend/notification_backend_exception.dart';
 import 'package:notification_backend/subscriptions.dart';
 import 'package:notification_backend/token_store.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -180,16 +181,55 @@ void main() {
         expect(await tokenStore.getToken(key: lastSeenDeviceTokenSPKey), isNull);
         expect(await SharedPreferencesAsync().containsKey(lastSeenDeviceTokenSPKey), isFalse);
       });
+
+      test('accepts 200 when the backend already knows the token', () async {
+        await setUpService();
+        backend.registerStatus = 200;
+
+        await service.createUpdateSubscription(recipientId: 'recipient', token: 'device-token');
+
+        expect(await service.getSubscriptionId(), 'subscription-uuid');
+        expect(await service.getLastSeenToken(), 'device-token');
+      });
+
+      test('keeps the last seen token when the update is refused', () async {
+        await setUpService({
+          subscriptionSPKey: 'existing-subscription',
+          lastSeenDeviceTokenSPKey: 'old-token',
+        });
+        backend.answer('PUT', '/update_info/',
+            () => FakeBackend.json(400, {'provider_token': 'Provider token is invalid.'}));
+
+        await expectLater(
+          service.createUpdateSubscription(recipientId: 'recipient', token: 'new-token'),
+          throwsA(isA<NotificationBackendException>()
+              .having((exception) => exception.hasErrorFor('provider_token'), 'hasErrorFor', isTrue)),
+        );
+        expect(await service.getLastSeenToken(), 'old-token');
+      });
+
+      test('stores nothing when registering fails', () async {
+        await setUpService();
+        backend.answer('POST', '/subscriptions/register/', () => FakeBackend.html(502));
+
+        await expectLater(
+          service.createUpdateSubscription(recipientId: 'recipient', token: 'device-token'),
+          throwsA(isA<NotificationBackendException>()),
+        );
+        expect(await service.getSubscriptionId(), isNull);
+        expect(await service.getLastSeenToken(), isNull);
+      });
     });
 
     group('createSubscription', () {
-      test('stores no subscription id when the backend returns no uuid', () async {
+      test('throws and stores nothing when the backend returns no uuid', () async {
         await setUpService();
-        backend.subscriptionUuid = null;
+        backend.answer('POST', '/subscriptions/register/', () => FakeBackend.json(201, {}));
 
         final payload = service.getPayload(recipientId: 'recipient', token: 'device-token');
-        expect(await service.createSubscription(payload: payload), isNull);
+        await expectLater(service.createSubscription(payload: payload), throwsA(isA<NotificationBackendException>()));
         expect(await service.getSubscriptionId(), isNull);
+        expect(await service.getLastSeenToken(), isNull);
       });
     });
   });

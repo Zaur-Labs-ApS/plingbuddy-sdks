@@ -1,10 +1,67 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
 
-String? getUUIDFromResponse(http.Response response) {
-  final Map decodedResponse = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
-  if (decodedResponse.containsKey("uuid")) {
-    return decodedResponse["uuid"];
+import 'package:http/http.dart' as http;
+import 'package:notification_backend/notification_backend_exception.dart';
+
+/// Headers for every request to the backend, which only accepts JSON bodies.
+const Map<String, String> jsonHeaders = {"content-type": "application/json"};
+
+const Set<int> _successStatusCodes = {200, 201, 204};
+
+/// Awaits [request] and returns its response if the backend accepted it, that
+/// is answered 200, 201 or 204.
+///
+/// Throws a [NotificationBackendException] for any other status, with the
+/// decoded error body, or without a status code if the backend couldn't be
+/// reached.
+Future<http.Response> checkedResponse(Future<http.Response> request) async {
+  final http.Response response;
+  try {
+    response = await request;
+  } on http.ClientException catch (error) {
+    throw NotificationBackendException('Could not reach the backend', cause: error);
   }
-  return null;
+
+  if (!_successStatusCodes.contains(response.statusCode)) {
+    throw NotificationBackendException(
+      'The backend refused the request',
+      statusCode: response.statusCode,
+      errors: _decodeObject(response) ?? const {},
+    );
+  }
+  return response;
+}
+
+/// Returns the `uuid` from a register endpoint's answer, which is 201 for a
+/// new record and 200 for an existing one.
+///
+/// Throws a [NotificationBackendException] if [response] has another status
+/// or its body isn't a JSON object with a string `uuid`.
+String uuidFromResponse(http.Response response) {
+  if (response.statusCode != 200 && response.statusCode != 201) {
+    throw NotificationBackendException(
+      'Expected a registration answer',
+      statusCode: response.statusCode,
+    );
+  }
+
+  final uuid = _decodeObject(response)?['uuid'];
+  if (uuid is! String || uuid.isEmpty) {
+    throw NotificationBackendException(
+      'The backend answered without a uuid',
+      statusCode: response.statusCode,
+    );
+  }
+  return uuid;
+}
+
+/// Decodes [response]'s body as a JSON object, or returns null if it's empty,
+/// not JSON (e.g. a proxy's HTML error page) or not an object.
+Map<String, Object?>? _decodeObject(http.Response response) {
+  try {
+    final decoded = jsonDecode(utf8.decode(response.bodyBytes, allowMalformed: true));
+    return decoded is Map ? Map<String, Object?>.from(decoded) : null;
+  } on FormatException {
+    return null;
+  }
 }

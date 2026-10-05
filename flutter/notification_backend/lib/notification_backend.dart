@@ -6,6 +6,8 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import 'notification_backend_platform_interface.dart';
 
+export 'notification_backend_exception.dart';
+
 class NotificationBackend {
   static const _defaultBaseUrl = 'https://api.yourdomain.com';
   Uri _baseUrl = Uri.parse(_defaultBaseUrl);
@@ -17,6 +19,12 @@ class NotificationBackend {
 
   late final PackageInfo _packageInfo;
 
+  /// Connects this device to the application [applicationId] on the backend
+  /// at [baseUrl]: registers or updates the recipient (with [externalId] and
+  /// [recipientData]) and syncs the push token if the device is subscribed.
+  ///
+  /// Throws a [NotificationBackendException] if the backend refuses a request
+  /// or can't be reached.
   Future<void> init({required String applicationId, String baseUrl = _defaultBaseUrl, String? externalId, RecipientData? recipientData}) async {
     _baseUrl = Uri.parse(baseUrl);
 
@@ -35,6 +43,12 @@ class NotificationBackend {
     await _syncToken();
   }
 
+  /// Asks the user for notification permission and records the answer as
+  /// this device's subscription. Returns whether the device is subscribed, or
+  /// false if no recipient is registered yet.
+  ///
+  /// Throws a [NotificationBackendException] if the backend refuses the
+  /// subscription or can't be reached.
   Future<bool> askForPermission() async {
     String? token = await NotificationBackendPlatform.instance.askForPermission();
     String? recipientId = await recipients.getRecipientId();

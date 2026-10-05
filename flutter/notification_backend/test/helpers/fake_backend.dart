@@ -20,13 +20,23 @@ class RecordedRequest {
 }
 
 /// Stands in for the notification backend: records every request and answers
-/// registrations with the configured UUIDs.
+/// like the real one, `register/` with the configured UUIDs and status (201
+/// for new records, 200 for existing ones) and `update_info/` with an empty 204.
+///
+/// [answer] overrides the answer for matching requests, e.g. to return an
+/// error or throw a network error.
 class FakeBackend {
-  FakeBackend({this.recipientUuid = 'recipient-uuid', this.subscriptionUuid = 'subscription-uuid'});
+  FakeBackend({
+    this.recipientUuid = 'recipient-uuid',
+    this.subscriptionUuid = 'subscription-uuid',
+    this.registerStatus = 201,
+  });
 
-  String? recipientUuid;
-  String? subscriptionUuid;
+  String recipientUuid;
+  String subscriptionUuid;
+  int registerStatus;
   final List<RecordedRequest> requests = [];
+  final List<({String method, String pathSuffix, http.Response Function() respond})> _answers = [];
 
   late final http.Client client = MockClient((request) async {
     requests.add(RecordedRequest(
@@ -36,23 +46,43 @@ class FakeBackend {
       jsonDecode(request.body) as Map,
     ));
 
+    for (final answer in _answers.reversed) {
+      if (answer.method == request.method && request.url.path.endsWith(answer.pathSuffix)) {
+        return answer.respond();
+      }
+    }
+
     if (request.url.path.endsWith('/recipients/register/')) {
-      return _json(201, recipientUuid == null ? {} : {'uuid': recipientUuid});
+      return json(registerStatus, {'uuid': recipientUuid});
     }
     if (request.url.path.endsWith('/subscriptions/register/')) {
-      return _json(201, subscriptionUuid == null ? {} : {'uuid': subscriptionUuid});
+      return json(registerStatus, {'uuid': subscriptionUuid});
     }
-    return _json(200, {});
+    return http.Response('', 204);
   });
+
+  /// Answers every later [method] request whose path ends with [pathSuffix]
+  /// with [respond]'s response, or the error it throws. The latest match wins.
+  void answer(String method, String pathSuffix, http.Response Function() respond) {
+    _answers.add((method: method, pathSuffix: pathSuffix, respond: respond));
+  }
 
   /// Runs [body] with every `http.Client()` created inside it talking to this backend.
   Future<T> run<T>(Future<T> Function() body) => http.runWithClient(body, () => client);
 
   List<RecordedRequest> requestsTo(String method, String pathSuffix) =>
-      requests.where((r) => r.method == method && r.path.endsWith(pathSuffix)).toList();
+      requests.where((request) => request.method == method && request.path.endsWith(pathSuffix)).toList();
 
-  static http.Response _json(int status, Map body) =>
+  /// A JSON response with [status] and [body], like the backend sends.
+  static http.Response json(int status, Object body) =>
       http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'});
+
+  /// An HTML error page with [status], like a proxy in front of the backend sends.
+  static http.Response html(int status) =>
+      http.Response('<html><body>Bad Gateway</body></html>', status, headers: {'content-type': 'text/html'});
+
+  /// Throws the error the HTTP client raises when the backend can't be reached.
+  static http.Response networkError() => throw http.ClientException('Connection refused');
 }
 
 /// Replaces SharedPreferences with an in-memory store holding [values].
