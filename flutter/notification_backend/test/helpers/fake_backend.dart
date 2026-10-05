@@ -26,7 +26,8 @@ class RecordedRequest {
 /// like the real one, `register/` with the configured UUIDs and status (201
 /// for new records, 200 for existing ones) and `update_info/` with an empty 204.
 /// Like the backend, it refuses a subscription register with a 400 keyed
-/// `environment` unless exactly the Apple ones have an environment.
+/// `environment` unless an Apple one has `sandbox` or `production` and any
+/// other has none.
 ///
 /// [answer] overrides the answer for matching requests, e.g. to return an
 /// error or throw a network error.
@@ -67,9 +68,11 @@ class FakeBackend {
     }
     if (request.url.path.endsWith('/subscriptions/register/')) {
       final body = requests.last.body;
-      final hasEnvironment = (body['environment'] as String? ?? '').isNotEmpty;
-      if (hasEnvironment != (body['provider'] == 'apple')) {
-        return json(400, {'environment': ['An Apple subscription needs an environment, and no other has one.']});
+      final environment = body['environment'] as String? ?? '';
+      final validEnvironment =
+          body['provider'] == 'apple' ? const {'sandbox', 'production'}.contains(environment) : environment.isEmpty;
+      if (!validEnvironment) {
+        return json(400, {'environment': ['An Apple subscription needs a valid environment, and no other has one.']});
       }
       return json(registerStatus, {'uuid': subscriptionUuid});
     }

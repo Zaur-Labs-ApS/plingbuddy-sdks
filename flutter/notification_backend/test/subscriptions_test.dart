@@ -313,6 +313,17 @@ void main() {
         expect(await serviceWith('sandbox').isUpToDate(token: 'device-token'), isTrue);
         expect(await serviceWith('production').isUpToDate(token: 'device-token'), isFalse);
       });
+
+      test('an unsupported value is refused on register and nothing is stored', () async {
+        await setUpService();
+        overridePlatform(TargetPlatform.iOS);
+
+        await expectLater(
+          serviceWith('staging').createUpdateSubscription(recipientId: 'recipient', token: 'device-token'),
+          throwsA(isA<NotificationBackendException>().having((error) => error.hasErrorFor('environment'), 'environment error', isTrue)),
+        );
+        expect(await stateStore.getValue(key: subscriptionSPKey), isNull);
+      });
     });
 
     group('apnsEnvironmentFor', () {
