@@ -23,6 +23,15 @@ import 'package:notification_backend/src/notification_backend_exception.dart';
   };
 }
 
+/// Parses [baseUrl] and makes sure its path ends with `/`, so endpoint paths
+/// resolved against it keep any prefix, e.g. `https://example.com/push/`.
+///
+/// Throws a [FormatException] if [baseUrl] isn't a valid URL.
+Uri normalizedBaseUrl(String baseUrl) {
+  final url = Uri.parse(baseUrl);
+  return url.path.endsWith('/') ? url : url.replace(path: '${url.path}/');
+}
+
 /// Headers for every request to the backend, which only accepts JSON bodies.
 const Map<String, String> jsonHeaders = {"content-type": "application/json"};
 

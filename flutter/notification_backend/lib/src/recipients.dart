@@ -4,18 +4,29 @@ import 'package:notification_backend/src/languages.dart';
 import 'package:notification_backend/src/notification_backend_exception.dart';
 import 'package:notification_backend/src/state_store.dart';
 
+/// Optional profile fields of the recipient (the person using the app),
+/// passed to `NotificationBackend.init`. Fields left null aren't sent, so the
+/// backend keeps what it has.
 class RecipientData {
+  /// The recipient's email address.
   final String? email;
 
   /// ISO 3166-1 alpha-2 country code such as `DK`. Sent in upper case, which
   /// is the only form the backend accepts.
   final String? countryCode;
+  /// The language notifications should be in.
   final Languages? language;
-  final String? timezone;
-  final Map? metadata;
 
-  Map getPayload() {
-    Map payload = {};
+  /// An IANA time zone name such as `Europe/Copenhagen`.
+  final String? timezone;
+
+  /// Free-form JSON values about the recipient. The backend merges them into
+  /// what it has, so leaving a key out doesn't remove it.
+  final Map<String, Object?>? metadata;
+
+  /// Returns the fields that are set, keyed by their backend names.
+  Map<String, Object?> getPayload() {
+    final Map<String, Object?> payload = {};
 
     if (email != null) {
       payload["email"] = email;
@@ -46,6 +57,8 @@ class RecipientData {
       : assert(countryCode == null || countryCode.length == 2, 'countryCode must be an ISO 3166-1 alpha-2 code such as "DK"');
 }
 
+/// Registers and updates the recipient this device belongs to, keeping its
+/// id in the [StateStore].
 class RecipientService {
   final BackendClient _client;
   final Uri _baseUrl;
@@ -53,6 +66,7 @@ class RecipientService {
 
   final String _applicationId;
 
+  /// Returns the stored recipient id, or null if none is registered yet.
   Future<String?> getRecipientId() async {
     return await _stateStore.getValue(key: recipientSPKey);
   }
@@ -63,8 +77,10 @@ class RecipientService {
     return await _stateStore.getValue(key: recipientExternalIdSPKey);
   }
 
-  Map getPayload({String? externalId, RecipientData? recipientData}) {
-    Map payload = {
+  /// Builds the JSON body for the recipient endpoints from [externalId] and
+  /// [recipientData], leaving out whatever is null.
+  Map<String, Object?> getPayload({String? externalId, RecipientData? recipientData}) {
+    Map<String, Object?> payload = {
       "application_id": _applicationId,
     };
 
@@ -92,7 +108,7 @@ class RecipientService {
   /// request or can't be reached.
   Future<void> createUpdateRecipient({String? externalId, RecipientData? recipientData}) async {
     String? recipientId = await getRecipientId();
-    Map payload = getPayload(externalId: externalId, recipientData: recipientData);
+    final payload = getPayload(externalId: externalId, recipientData: recipientData);
 
     if (recipientId == null) {
       await createRecipient(payload: payload);
@@ -127,10 +143,10 @@ class RecipientService {
   ///
   /// Throws a [NotificationBackendException] if the backend refuses the
   /// request, can't be reached or answers without a uuid; nothing is stored then.
-  Future<String> createRecipient({required Map payload}) async {
+  Future<String> createRecipient({required Map<String, Object?> payload}) async {
     final response = await _client.send(
       'POST',
-      _baseUrl.resolve("/sdk/v1/subscriptions/recipients/register/"),
+      _baseUrl.resolve("sdk/v1/subscriptions/recipients/register/"),
       payload,
       // Without an external id every registration creates a new recipient.
       idempotent: payload["external_id"] != null,
@@ -138,7 +154,7 @@ class RecipientService {
 
     final uuid = uuidFromResponse(response);
     await _stateStore.setValue(key: recipientSPKey, value: uuid);
-    await _stateStore.setValue(key: recipientExternalIdSPKey, value: payload["external_id"]);
+    await _stateStore.setValue(key: recipientExternalIdSPKey, value: payload["external_id"] as String?);
     return uuid;
   }
 
@@ -146,10 +162,10 @@ class RecipientService {
   ///
   /// Throws a [NotificationBackendException] if the backend refuses the
   /// request or can't be reached.
-  Future<void> updateRecipient({required Map payload, required String recipientId}) async {
+  Future<void> updateRecipient({required Map<String, Object?> payload, required String recipientId}) async {
     await _client.send(
       'PUT',
-      _baseUrl.resolve("/sdk/v1/subscriptions/recipients/$recipientId/update_info/"),
+      _baseUrl.resolve("sdk/v1/subscriptions/recipients/$recipientId/update_info/"),
       payload,
       idempotent: true,
     );
@@ -157,5 +173,6 @@ class RecipientService {
 
   /// Creates a service that registers and updates this device's recipient for
   /// [applicationId] at [baseUrl] over [client], keeping its ids in [stateStore].
+  /// [baseUrl] must end with `/` (see `normalizedBaseUrl`).
   RecipientService({required StateStore stateStore, required String applicationId, required Uri baseUrl, required BackendClient client}) : _baseUrl = baseUrl, _applicationId = applicationId, _stateStore = stateStore, _client = client;
 }

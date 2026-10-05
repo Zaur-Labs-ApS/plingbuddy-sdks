@@ -82,7 +82,8 @@ void main() {
 
       test('tokenScope combines the application id with the host and port', () {
         expect(storeScope(applicationId: 'app-id', baseUrl: Uri.parse('http://localhost:8000/')), 'app-id@localhost:8000');
-        expect(storeScope(applicationId: 'app-id', baseUrl: Uri.parse('https://api.example.com')), 'app-id@api.example.com');
+        expect(storeScope(applicationId: 'app-id', baseUrl: Uri.parse('https://api.example.com/')), 'app-id@api.example.com');
+        expect(storeScope(applicationId: 'app-id', baseUrl: Uri.parse('https://example.com/push/')), 'app-id@example.com/push');
       });
     });
 

@@ -39,8 +39,6 @@ class NotificationBackend {
         _requestTimeout = requestTimeout,
         _retryDelays = retryDelays;
 
-  static const _defaultBaseUrl = 'https://api.yourdomain.com';
-
   final http.Client? _httpClient;
   final Duration _requestTimeout;
   final List<Duration> _retryDelays;
@@ -54,6 +52,7 @@ class NotificationBackend {
   String? _operatingSystemVersion;
   String? _externalId;
   RecipientData? _recipientData;
+  SubscriptionData? _subscriptionData;
 
   /// Completes once the services from the latest [init] are set up.
   Future<void>? _ready;
@@ -65,8 +64,13 @@ class NotificationBackend {
   /// at [baseUrl]: registers or updates the recipient (with [externalId] and
   /// [recipientData]) and syncs the push token if notifications are enabled.
   ///
+  /// [baseUrl] is the backend's root, which may include a path prefix such as
+  /// `https://example.com/push`; the SDK's endpoints are resolved under it.
+  /// [subscriptionData] is sent with every subscription write until the next
+  /// [init], and sent again on its own when it changes.
+  ///
   /// It's safe to call again, for example to retry after it failed or to send
-  /// changed [recipientData].
+  /// changed [recipientData] or [subscriptionData].
   ///
   /// [externalId] identifies the user in the app. When it differs from the
   /// one the stored recipient was registered with (another user signed in),
@@ -82,14 +86,22 @@ class NotificationBackend {
   /// Throws a [NotificationBackendException] if the backend refuses a request
   /// or can't be reached, and an [UnsupportedError] on platforms other than
   /// iOS and Android, before anything is sent.
-  Future<void> init({required String applicationId, String baseUrl = _defaultBaseUrl, String? externalId, RecipientData? recipientData}) async {
+  Future<void> init({
+    required String applicationId,
+    required String baseUrl,
+    String? externalId,
+    RecipientData? recipientData,
+    SubscriptionData? subscriptionData,
+  }) async {
     // Fail before the native calls below, which would otherwise throw a
     // MissingPluginException that doesn't say what's wrong.
     currentPlatformNames();
+    final backendUrl = normalizedBaseUrl(baseUrl);
     _externalId = externalId;
     _recipientData = recipientData;
+    _subscriptionData = subscriptionData;
 
-    final ready = _enqueue(() => _setUp(applicationId: applicationId, baseUrl: Uri.parse(baseUrl)));
+    final ready = _enqueue(() => _setUp(applicationId: applicationId, baseUrl: backendUrl));
     _ready = ready;
     await ready;
 
@@ -135,30 +147,45 @@ class NotificationBackend {
   /// Asks the user for notification permission and records the answer as
   /// this device's subscription. Returns whether the device is subscribed.
   ///
+  /// If the user turned notifications off before, the system won't ask again,
+  /// so a dialog offers to open the app's settings instead. [settingsTitle],
+  /// [settingsMessage], [settingsOpenButton] and [settingsCancelButton]
+  /// replace its English default texts.
+  ///
   /// Waits for a running [init] to finish, and registers the recipient first
   /// if [init] couldn't.
   ///
   /// Throws a [StateError] if [init] was never called, the error [init] failed
   /// with if its setup failed, and a [NotificationBackendException] if the
   /// backend refuses the subscription or can't be reached.
-  Future<bool> askForPermission() async {
+  Future<bool> askForPermission({
+    String? settingsTitle,
+    String? settingsMessage,
+    String? settingsOpenButton,
+    String? settingsCancelButton,
+  }) async {
     await _whenReady();
-    final token = await NotificationBackendPlatform.instance.askForPermission();
+    final token = await NotificationBackendPlatform.instance.askForPermission(
+      settingsTitle: settingsTitle,
+      settingsMessage: settingsMessage,
+      settingsOpenButton: settingsOpenButton,
+      settingsCancelButton: settingsCancelButton,
+    );
 
     return _enqueue(() async {
       await _subscriptions.createUpdateSubscription(
         recipientId: await _ensureRecipient(),
         token: token,
+        subscriptionData: _subscriptionData,
         reregisterRecipient: _reregisterRecipient,
       );
       return token != null;
     });
   }
 
-  Future<String?> getToken() async {
-    String? token = await NotificationBackendPlatform.instance.getToken();
-    return token;
-  }
+  /// Returns this device's push token if notifications are enabled, otherwise
+  /// null. Never prompts and doesn't contact the backend.
+  Future<String?> getToken() => NotificationBackendPlatform.instance.getToken();
 
   /// Stops syncing the push token when the app resumes and closes the HTTP
   /// client this instance created. Call [init] again before using it again.
@@ -209,7 +236,7 @@ class NotificationBackend {
 
   /// Registers a recipient with [payload] and moves this device's
   /// subscription, if it has one, from the stored recipient to it.
-  Future<void> _moveToNewRecipient(Map payload) async {
+  Future<void> _moveToNewRecipient(Map<String, Object?> payload) async {
     final hadSubscription = await _subscriptions.getSubscriptionId() != null;
     final recipientId = await _recipients.createRecipient(payload: payload);
     if (!hadSubscription) return;
@@ -217,6 +244,7 @@ class NotificationBackend {
     await _subscriptions.moveToRecipient(
       recipientId: recipientId,
       token: await NotificationBackendPlatform.instance.getToken(),
+      subscriptionData: _subscriptionData,
       reregisterRecipient: _reregisterRecipient,
     );
   }
@@ -229,8 +257,9 @@ class NotificationBackend {
   }
 
   /// Sends the native push token and device fields to the backend if they
-  /// changed since they were last sent. Registers the device if it has a token but no subscription,
-  /// which happens when permission was granted outside [askForPermission]:
+  /// changed since they were last sent. Registers the device if it has a
+  /// token but no subscription, which happens when permission was granted
+  /// outside [askForPermission]:
   /// by default below Android 13, or by the user in iOS Settings.
   Future<void> _syncToken() async {
     final recipientId = await _recipients.getRecipientId();
@@ -239,13 +268,14 @@ class NotificationBackend {
     final token = await NotificationBackendPlatform.instance.getToken();
     if (await _subscriptions.getSubscriptionId() == null) {
       if (token == null) return;
-    } else if (await _subscriptions.isUpToDate(token: token)) {
+    } else if (await _subscriptions.isUpToDate(token: token, subscriptionData: _subscriptionData)) {
       return;
     }
 
     await _subscriptions.createUpdateSubscription(
       recipientId: recipientId,
       token: token,
+      subscriptionData: _subscriptionData,
       reregisterRecipient: _reregisterRecipient,
     );
   }

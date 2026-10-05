@@ -24,8 +24,12 @@ const List<String> _idKeys = [
 const String scopeSPKey = "notification_backend_scope";
 
 /// Returns the scope that ids registered for [applicationId] on the backend at
-/// [baseUrl] are stored under, e.g. `app-id@api.example.com:8000`.
-String storeScope({required String applicationId, required Uri baseUrl}) => "$applicationId@${baseUrl.authority}";
+/// [baseUrl] are stored under, e.g. `app-id@api.example.com:8000`, or
+/// `app-id@example.com/push` for a backend under a path prefix.
+String storeScope({required String applicationId, required Uri baseUrl}) {
+  final prefix = baseUrl.path.endsWith('/') ? baseUrl.path.substring(0, baseUrl.path.length - 1) : baseUrl.path;
+  return "$applicationId@${baseUrl.authority}$prefix";
+}
 
 /// Keeps the SDK's state across launches (ids, the external id, what was
 /// last sent and the scope) in `SharedPreferencesAsync`, with an in-memory

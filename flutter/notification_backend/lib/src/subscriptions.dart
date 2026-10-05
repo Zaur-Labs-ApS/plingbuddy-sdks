@@ -6,11 +6,17 @@ import 'package:notification_backend/src/notification_backend_exception.dart';
 import 'package:notification_backend/src/state_store.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+/// Optional fields describing this device's subscription, passed to
+/// `NotificationBackend.init`. The SDK sends them with every subscription
+/// write and sends them again when they change.
 class SubscriptionData {
-  final Map? deviceProperties;
+  /// Free-form JSON values about the device, such as its model. The backend
+  /// merges them into what it has, so leaving a key out doesn't remove it.
+  final Map<String, Object?>? deviceProperties;
 
-  Map getPayload() {
-    Map payload = {};
+  /// Returns the fields that are set, keyed by their backend names.
+  Map<String, Object?> getPayload() {
+    final Map<String, Object?> payload = {};
 
     if (deviceProperties != null) {
       payload["device_properties"] = deviceProperties;
@@ -19,6 +25,7 @@ class SubscriptionData {
     return payload;
   }
 
+  /// Creates subscription fields with optional [deviceProperties].
   SubscriptionData({this.deviceProperties});
 }
 
@@ -29,6 +36,8 @@ const int _maxDeviceFieldLength = 50;
 String _clampDeviceField(String value) =>
     value.length > _maxDeviceFieldLength ? value.substring(0, _maxDeviceFieldLength) : value;
 
+/// Registers and updates this device's subscription (its push token and
+/// device fields), keeping its id and what was last sent in the [StateStore].
 class SubscriptionService {
   final BackendClient _client;
   final Uri _baseUrl;
@@ -38,10 +47,12 @@ class SubscriptionService {
 
   final String _applicationId;
 
+  /// Returns the stored subscription id, or null if none is registered yet.
   Future<String?> getSubscriptionId() async {
     return await _stateStore.getValue(key: subscriptionSPKey);
   }
 
+  /// Returns the push token last sent to the backend, or null if none was.
   Future<String?> getLastSeenToken() async {
     return await _stateStore.getValue(key: lastSeenDeviceTokenSPKey);
   }
@@ -56,7 +67,7 @@ class SubscriptionService {
 
   /// The device fields of [payload], without the ids and provider that only
   /// the register payload has, and without the token, which is compared on its own.
-  String _deviceFingerprint(Map payload) {
+  String _deviceFingerprint(Map<String, Object?> payload) {
     final deviceFields = Map.of(payload)
       ..remove("application_id")
       ..remove("recipient_id")
@@ -65,8 +76,8 @@ class SubscriptionService {
     return jsonEncode(deviceFields);
   }
 
-  Future<void> _storeSent(Map payload) async {
-    await _stateStore.setValue(key: lastSeenDeviceTokenSPKey, value: payload["provider_token"]);
+  Future<void> _storeSent(Map<String, Object?> payload) async {
+    await _stateStore.setValue(key: lastSeenDeviceTokenSPKey, value: payload["provider_token"] as String?);
     await _stateStore.setValue(key: lastSentDeviceSPKey, value: _deviceFingerprint(payload));
   }
 
@@ -81,7 +92,7 @@ class SubscriptionService {
   /// [getUpdatePayload]) plus [recipientId] and the push provider.
   ///
   /// Throws an [UnsupportedError] on platforms other than iOS and Android.
-  Map getRegisterPayload({required String recipientId, String? token, SubscriptionData? subscriptionData}) {
+  Map<String, Object?> getRegisterPayload({required String recipientId, String? token, SubscriptionData? subscriptionData}) {
     return {
       ...getUpdatePayload(token: token, subscriptionData: subscriptionData),
       "recipient_id": recipientId,
@@ -96,8 +107,8 @@ class SubscriptionService {
   /// It has no recipient or provider, since the backend ignores both on
   /// update. The version fields are cut to the backend's 50-character limit.
   /// Throws an [UnsupportedError] on platforms other than iOS and Android.
-  Map getUpdatePayload({String? token, SubscriptionData? subscriptionData}) {
-    Map payload = {
+  Map<String, Object?> getUpdatePayload({String? token, SubscriptionData? subscriptionData}) {
+    Map<String, Object?> payload = {
       "application_id": _applicationId,
       "provider_token": token,
       "is_subscribed": token != null,
@@ -173,10 +184,10 @@ class SubscriptionService {
   ///
   /// Throws a [NotificationBackendException] if the backend refuses the
   /// request, can't be reached or answers without a uuid; nothing is stored then.
-  Future<String> createSubscription({required Map payload}) async {
+  Future<String> createSubscription({required Map<String, Object?> payload}) async {
     final response = await _client.send(
       'POST',
-      _baseUrl.resolve("/sdk/v1/subscriptions/register/"),
+      _baseUrl.resolve("sdk/v1/subscriptions/register/"),
       payload,
       // The backend matches a token to its existing subscription; without one
       // every registration creates a new subscription.
@@ -194,10 +205,10 @@ class SubscriptionService {
   ///
   /// Throws a [NotificationBackendException] if the backend refuses the
   /// request or can't be reached; nothing is stored then.
-  Future<void> updateSubscription({required String subscriptionId, required Map payload}) async {
+  Future<void> updateSubscription({required String subscriptionId, required Map<String, Object?> payload}) async {
     await _client.send(
       'PUT',
-      _baseUrl.resolve("/sdk/v1/subscriptions/$subscriptionId/update_info/"),
+      _baseUrl.resolve("sdk/v1/subscriptions/$subscriptionId/update_info/"),
       payload,
       idempotent: true,
     );
@@ -233,6 +244,7 @@ class SubscriptionService {
   ///
   /// [packageInfo] supplies the app version and [operatingSystemVersion] the
   /// short OS version (see `NotificationBackendPlatform.getOperatingSystemVersion`)
-  /// sent with every subscription payload.
+  /// sent with every subscription payload. [baseUrl] must end with `/` (see
+  /// `normalizedBaseUrl`).
   SubscriptionService({required StateStore stateStore, required String applicationId, required Uri baseUrl, required PackageInfo packageInfo, required String operatingSystemVersion, required BackendClient client}) : _client = client, _packageInfo = packageInfo, _operatingSystemVersion = operatingSystemVersion, _baseUrl = baseUrl, _applicationId = applicationId, _stateStore = stateStore;
 }

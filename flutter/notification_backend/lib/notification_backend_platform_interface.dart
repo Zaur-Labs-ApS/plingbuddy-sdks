@@ -2,6 +2,9 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 import 'notification_backend_method_channel.dart';
 
+/// The native side of the plugin: asking for notification permission and
+/// reading the push token and OS version. Replace [instance] to fake it in
+/// tests or to provide another implementation.
 abstract class NotificationBackendPlatform extends PlatformInterface {
   /// Constructs a NotificationBackendPlatform.
   NotificationBackendPlatform() : super(token: _token);
@@ -35,6 +38,8 @@ abstract class NotificationBackendPlatform extends PlatformInterface {
     throw UnimplementedError('askForPermission() has not been implemented.');
   }
 
+  /// Returns the push token (hex-encoded APNs token on iOS, FCM token on
+  /// Android) if notifications are enabled, otherwise null. Never prompts.
   Future<String?> getToken() {
     throw UnimplementedError('getToken() has not been implemented.');
   }

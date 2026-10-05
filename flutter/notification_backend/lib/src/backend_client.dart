@@ -40,7 +40,7 @@ class BackendClient {
   /// [idempotent] says whether sending the request twice has the same effect
   /// as sending it once, which decides what is retried (see [BackendClient]).
   /// Throws a [NotificationBackendException] when the last attempt fails.
-  Future<http.Response> send(String method, Uri url, Map payload, {required bool idempotent}) async {
+  Future<http.Response> send(String method, Uri url, Map<String, Object?> payload, {required bool idempotent}) async {
     final body = jsonEncode(payload);
     for (var attempt = 0;; attempt++) {
       try {

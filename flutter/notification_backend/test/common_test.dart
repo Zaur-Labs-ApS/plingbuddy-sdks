@@ -14,6 +14,20 @@ Matcher throwsBackendException({int? statusCode, Map<String, Object?> errors = c
 }
 
 void main() {
+  group('normalizedBaseUrl', () {
+    test('adds a trailing slash so a path prefix survives resolving', () {
+      final url = normalizedBaseUrl('https://example.com/push');
+
+      expect(url.toString(), 'https://example.com/push/');
+      expect(url.resolve('sdk/v1/subscriptions/register/').path, '/push/sdk/v1/subscriptions/register/');
+    });
+
+    test('keeps a URL that already ends with a slash', () {
+      expect(normalizedBaseUrl('https://example.com/push/').toString(), 'https://example.com/push/');
+      expect(normalizedBaseUrl('http://localhost:8000').toString(), 'http://localhost:8000/');
+    });
+  });
+
   group('checkedResponse', () {
     for (final status in [200, 201, 204]) {
       test('accepts $status', () async {

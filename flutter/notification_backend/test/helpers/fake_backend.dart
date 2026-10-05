@@ -131,6 +131,9 @@ class FakeNotificationBackendPlatform
   String? token;
   String? operatingSystemVersion;
   int askForPermissionCalls = 0;
+
+  /// The settings dialog texts the last [askForPermission] call was given.
+  Map<String, String?>? lastSettingsTexts;
   int getTokenCalls = 0;
   int getOperatingSystemVersionCalls = 0;
 
@@ -142,6 +145,12 @@ class FakeNotificationBackendPlatform
     String? settingsCancelButton,
   }) async {
     askForPermissionCalls++;
+    lastSettingsTexts = {
+      'settingsTitle': settingsTitle,
+      'settingsMessage': settingsMessage,
+      'settingsOpenButton': settingsOpenButton,
+      'settingsCancelButton': settingsCancelButton,
+    };
     return permissionToken;
   }
 

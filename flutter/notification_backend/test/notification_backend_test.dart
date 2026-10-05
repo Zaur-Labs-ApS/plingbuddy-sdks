@@ -263,6 +263,20 @@ void main() {
       expect(await storedValue(subscriptionSPKey), isNull);
     });
 
+    for (final prefixedUrl in ['https://example.com/push', 'https://example.com/push/']) {
+      test('keeps the path prefix of $prefixedUrl', () async {
+        platform.token = 'device-token';
+        useInMemoryPreferences();
+
+        await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: prefixedUrl));
+
+        expect(backend.requests.map((request) => request.path), [
+          '/push/sdk/v1/subscriptions/recipients/register/',
+          '/push/sdk/v1/subscriptions/register/',
+        ]);
+      });
+    }
+
     test('forwards the language code', () async {
       await init(recipientData: RecipientData(language: Languages.da));
 
@@ -370,6 +384,24 @@ void main() {
       expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['recipient_id'], 'recipient-uuid');
     });
 
+    test('passes the settings dialog texts to the native side', () async {
+      await init();
+
+      await notificationBackend.askForPermission(
+        settingsTitle: 'Notifikationer er slået fra',
+        settingsMessage: 'Åbn indstillinger',
+        settingsOpenButton: 'Åbn',
+        settingsCancelButton: 'Ikke nu',
+      );
+
+      expect(platform.lastSettingsTexts, {
+        'settingsTitle': 'Notifikationer er slået fra',
+        'settingsMessage': 'Åbn indstillinger',
+        'settingsOpenButton': 'Åbn',
+        'settingsCancelButton': 'Ikke nu',
+      });
+    });
+
     test('throws before init is called', () async {
       await expectLater(notificationBackend.askForPermission(), throwsStateError);
       expect(platform.askForPermissionCalls, 0);
@@ -398,6 +430,69 @@ void main() {
 
       expect(backend.requestsTo('POST', '/subscriptions/register/'), hasLength(1));
       expect(backend.requestsTo('PUT', '/subscriptions/subscription-uuid/update_info/'), hasLength(1));
+    });
+  });
+
+  group('subscription data', () {
+    final pixel = SubscriptionData(deviceProperties: {'model': 'Pixel 9'});
+
+    Future<void> initWith(SubscriptionData? subscriptionData, {String? externalId}) =>
+        backend.run(() => notificationBackend.init(
+              applicationId: applicationId,
+              baseUrl: baseUrl,
+              externalId: externalId,
+              subscriptionData: subscriptionData,
+            ));
+
+    for (final externalId in [null, 'user-1']) {
+      test('is sent when permission is granted (external id: $externalId)', () async {
+        useInMemoryPreferences();
+        await initWith(pixel, externalId: externalId);
+        platform.permissionToken = 'device-token';
+
+        await notificationBackend.askForPermission();
+
+        expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['device_properties'], {'model': 'Pixel 9'});
+      });
+    }
+
+    test('is kept for the syncs on resume', () async {
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      platform.token = 'device-token';
+      useInMemoryPreferences(returningUser);
+      await initWith(pixel);
+      backend.requests.clear();
+
+      platform.token = 'rotated-token';
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await pumpEventQueue();
+
+      final update = backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/');
+      expect(update.single.body['device_properties'], {'model': 'Pixel 9'});
+    });
+
+    test('is sent again when it changes, even with the same token', () async {
+      platform.token = 'device-token';
+      useInMemoryPreferences(returningUser);
+      await initWith(pixel);
+      await initWith(pixel);
+      expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(1));
+
+      await initWith(SubscriptionData(deviceProperties: {'model': 'Pixel 10'}));
+
+      final update = backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/');
+      expect(update, hasLength(2));
+      expect(update.last.body['device_properties'], {'model': 'Pixel 10'});
+    });
+
+    test('moves with the device to a new user', () async {
+      platform.token = 'device-token';
+      useInMemoryPreferences({...returningUser, recipientExternalIdSPKey: 'user-1'});
+
+      await initWith(pixel, externalId: 'user-2');
+
+      expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['device_properties'], {'model': 'Pixel 9'});
     });
   });
 
