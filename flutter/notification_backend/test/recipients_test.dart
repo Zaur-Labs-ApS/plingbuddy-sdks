@@ -113,6 +113,17 @@ void main() {
         expect(await SharedPreferencesAsync().getString(recipientSPKey), 'recipient-uuid');
       });
 
+      test('stores the external id the recipient was registered with', () async {
+        await setUpService();
+
+        await service.createUpdateRecipient(externalId: 'user-1');
+        expect(await service.getExternalId(), 'user-1');
+
+        await service.reregisterRecipient();
+        expect(await service.getExternalId(), 'user-1', reason: 'falls back to the stored external id');
+        expect(backend.requestsTo('POST', '/recipients/register/').last.body['external_id'], 'user-1');
+      });
+
       test('updates the stored recipient instead of registering', () async {
         await setUpService({recipientSPKey: 'existing-recipient'});
 

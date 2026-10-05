@@ -41,7 +41,15 @@ class NotificationBackend {
   /// [recipientData]) and syncs the push token if notifications are enabled.
   ///
   /// It's safe to call again, for example to retry after it failed or to send
-  /// changed [recipientData]. Ids stored for another [applicationId] or
+  /// changed [recipientData].
+  ///
+  /// [externalId] identifies the user in the app. When it differs from the
+  /// one the stored recipient was registered with (another user signed in),
+  /// the device is moved to that user's recipient instead of renaming the
+  /// stored one. A null [externalId] keeps the current recipient, whoever it
+  /// belongs to; use [logout] to detach the device from a user.
+  ///
+  /// Ids stored for another [applicationId] or
   /// backend are discarded. If the backend no longer knows the stored
   /// recipient, a new one is registered and the device registered again
   /// under it.
@@ -64,7 +72,37 @@ class NotificationBackend {
     _lifecycleListener ??= AppLifecycleListener(onResume: _syncOnResume);
 
     await _enqueue(() async {
-      await recipients.createUpdateRecipient(externalId: externalId, recipientData: recipientData);
+      final userChanged = externalId != null &&
+          await recipients.getRecipientId() != null &&
+          externalId != await recipients.getExternalId();
+      if (userChanged) {
+        await _moveToNewRecipient(recipients.getPayload(externalId: externalId, recipientData: recipientData));
+      } else {
+        await recipients.createUpdateRecipient(externalId: externalId, recipientData: recipientData);
+      }
+      await _syncToken();
+    });
+  }
+
+  /// Detaches this device from the current user, for example when they sign
+  /// out, so notifications for them no longer reach it.
+  ///
+  /// The device is moved to a new anonymous recipient (no external id, no
+  /// recipient data) rather than just forgotten, so it stays reachable and
+  /// the previous user's recipient keeps no subscription for it. Without a
+  /// push token the old subscription can't be found again; it stays with the
+  /// previous user, unsubscribed, and a new one is registered. Pass an
+  /// external id to a later [init] to attach the device to a user again.
+  ///
+  /// Throws a [StateError] if [init] was never called, and a
+  /// [NotificationBackendException] if the backend refuses a request or
+  /// can't be reached; the device then stays with the previous recipient.
+  Future<void> logout() async {
+    await _whenReady();
+    await _enqueue(() async {
+      _externalId = null;
+      _recipientData = null;
+      await _moveToNewRecipient(recipients.getPayload());
       await _syncToken();
     });
   }
@@ -136,6 +174,20 @@ class NotificationBackend {
     return result;
   }
 
+  /// Registers a recipient with [payload] and moves this device's
+  /// subscription, if it has one, from the stored recipient to it.
+  Future<void> _moveToNewRecipient(Map payload) async {
+    final hadSubscription = await subscriptions.getSubscriptionId() != null;
+    final recipientId = await recipients.createRecipient(payload: payload);
+    if (!hadSubscription) return;
+
+    await subscriptions.moveToRecipient(
+      recipientId: recipientId,
+      token: await NotificationBackendPlatform.instance.getToken(),
+      reregisterRecipient: _reregisterRecipient,
+    );
+  }
+
   Future<String> _ensureRecipient() async {
     return await recipients.getRecipientId() ??
         await recipients.createRecipient(
@@ -143,8 +195,8 @@ class NotificationBackend {
         );
   }
 
-  /// Sends the native push token to the backend if it changed since it was
-  /// last sent. Registers the device if it has a token but no subscription,
+  /// Sends the native push token and device fields to the backend if they
+  /// changed since they were last sent. Registers the device if it has a token but no subscription,
   /// which happens when permission was granted outside [askForPermission]:
   /// by default below Android 13, or by the user in iOS Settings.
   Future<void> _syncToken() async {
@@ -154,7 +206,7 @@ class NotificationBackend {
     final token = await NotificationBackendPlatform.instance.getToken();
     if (await subscriptions.getSubscriptionId() == null) {
       if (token == null) return;
-    } else if (token == await subscriptions.getLastSeenToken()) {
+    } else if (await subscriptions.isUpToDate(token: token)) {
       return;
     }
 

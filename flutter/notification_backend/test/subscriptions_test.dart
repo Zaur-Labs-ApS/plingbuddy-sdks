@@ -244,6 +244,53 @@ void main() {
       });
     });
 
+    group('isUpToDate', () {
+      test('is false before anything was sent', () async {
+        await setUpService({subscriptionSPKey: 'existing-subscription', lastSeenDeviceTokenSPKey: 'device-token'});
+
+        expect(await service.isUpToDate(token: 'device-token'), isFalse);
+      });
+
+      test('is true after registering or updating with the same token and device', () async {
+        await setUpService();
+        await service.createUpdateSubscription(recipientId: 'recipient', token: 'device-token');
+        expect(await service.isUpToDate(token: 'device-token'), isTrue);
+
+        await service.createUpdateSubscription(recipientId: 'recipient', token: null);
+        expect(await service.isUpToDate(token: null), isTrue);
+      });
+
+      test('is false when the token or device fields changed', () async {
+        await setUpService();
+        await service.createUpdateSubscription(recipientId: 'recipient', token: 'device-token');
+
+        expect(await service.isUpToDate(token: 'rotated-token'), isFalse);
+        expect(
+          await service.isUpToDate(
+            token: 'device-token',
+            subscriptionData: SubscriptionData(deviceProperties: {'model': 'Pixel 9'}),
+          ),
+          isFalse,
+        );
+      });
+    });
+
+    group('moveToRecipient', () {
+      test('registers the token under the new recipient instead of updating', () async {
+        await setUpService({subscriptionSPKey: 'existing-subscription', lastSeenDeviceTokenSPKey: 'device-token'});
+        backend.registerStatus = 200;
+        backend.subscriptionUuid = 'existing-subscription';
+
+        await service.moveToRecipient(recipientId: 'new-recipient', token: 'device-token');
+
+        expect(backend.requestsTo('PUT', ''), isEmpty);
+        final register = backend.requestsTo('POST', '/subscriptions/register/');
+        expect(register.single.body['recipient_id'], 'new-recipient');
+        expect(register.single.body['provider_token'], 'device-token');
+        expect(await service.getSubscriptionId(), 'existing-subscription');
+      });
+    });
+
     group('recovery', () {
       const storedSubscription = {
         subscriptionSPKey: 'existing-subscription',

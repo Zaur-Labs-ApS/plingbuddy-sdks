@@ -58,6 +58,20 @@ void main() {
     lastSeenDeviceTokenSPKey: 'device-token',
   };
 
+  /// Starts the app again on the stored preferences, optionally as a new [version].
+  Future<void> relaunch({String? externalId, String version = '1.2.3'}) {
+    notificationBackend.dispose();
+    notificationBackend = NotificationBackend();
+    PackageInfo.setMockInitialValues(
+      appName: 'Example',
+      packageName: 'dk.zaur.example',
+      version: version,
+      buildNumber: '45',
+      buildSignature: '',
+    );
+    return backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl, externalId: externalId));
+  }
+
   test('$MethodChannelNotificationBackend is the default instance', () {
     expect(initialPlatform, isInstanceOf<MethodChannelNotificationBackend>());
   });
@@ -118,7 +132,10 @@ void main() {
     });
 
     test('updates the stored recipient on later launches', () async {
-      await init(storedTokens: {recipientSPKey: 'existing-recipient'}, externalId: 'user-1');
+      await init(
+        storedTokens: {recipientSPKey: 'existing-recipient', recipientExternalIdSPKey: 'user-1'},
+        externalId: 'user-1',
+      );
 
       final update = backend.requestsTo('PUT', '/recipients/existing-recipient/update_info/');
       expect(update, hasLength(1));
@@ -136,16 +153,29 @@ void main() {
       expect(update.single.body['provider_token'], 'rotated-token');
     });
 
-    test(
-      'leaves the subscription alone when the device token is unchanged',
-      () async {
-        platform.token = 'device-token';
+    test('leaves the subscription alone when nothing changed', () async {
+      platform.token = 'device-token';
+      await init(storedTokens: returningUser);
+      // What the device sent wasn't recorded before, so the first launch sends it once.
+      expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(1));
+      backend.requests.clear();
 
-        await init(storedTokens: returningUser);
+      await relaunch();
 
-        expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), isEmpty);
-      },
-    );
+      expect(backend.requestsTo('PUT', '/subscriptions/'), isEmpty);
+    });
+
+    test('updates the subscription when the app version changed', () async {
+      platform.token = 'device-token';
+      await init(storedTokens: returningUser);
+      backend.requests.clear();
+
+      await relaunch(version: '2.0.0');
+
+      final update = backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/');
+      expect(update.single.body['app_version'], '2.0.0');
+      expect(update.single.body['provider_token'], 'device-token');
+    });
 
     test('throws when the backend refuses the recipient', () async {
       backend.answer('POST', '/recipients/register/', () => FakeBackend.json(400, {'country': ['"XX" is not a valid choice.']}));
@@ -169,7 +199,7 @@ void main() {
       platform.token = 'device-token';
       backend.answer('PUT', '/recipients/existing-recipient/update_info/', () => FakeBackend.json(404, {}));
 
-      await init(storedTokens: returningUser, externalId: 'user-1');
+      await init(storedTokens: {...returningUser, recipientExternalIdSPKey: 'user-1'}, externalId: 'user-1');
 
       expect(backend.requestsTo('POST', '/recipients/register/').single.body['external_id'], 'user-1');
       final register = backend.requestsTo('POST', '/subscriptions/register/');
@@ -322,6 +352,92 @@ void main() {
 
       expect(backend.requestsTo('POST', '/subscriptions/register/'), hasLength(1));
       expect(backend.requestsTo('PUT', '/subscriptions/subscription-uuid/update_info/'), hasLength(1));
+    });
+  });
+
+  group('switching users', () {
+    const signedInUser = {...returningUser, recipientExternalIdSPKey: 'user-1'};
+
+    test('moves the device to the new user instead of renaming the recipient', () async {
+      platform.token = 'device-token';
+      backend.recipientUuid = 'user-2-recipient';
+      backend.subscriptionUuid = 'existing-subscription';
+      backend.registerStatus = 200;
+
+      await init(storedTokens: signedInUser, externalId: 'user-2');
+
+      expect(backend.requestsTo('PUT', '/recipients/'), isEmpty);
+      expect(backend.requestsTo('POST', '/recipients/register/').single.body['external_id'], 'user-2');
+      final register = backend.requestsTo('POST', '/subscriptions/register/');
+      expect(register.single.body['recipient_id'], 'user-2-recipient');
+      expect(register.single.body['provider_token'], 'device-token');
+      expect(await notificationBackend.recipients.getExternalId(), 'user-2');
+      expect(await notificationBackend.subscriptions.getSubscriptionId(), 'existing-subscription');
+    });
+
+    test('registers a fresh subscription for the new user without a token', () async {
+      backend.recipientUuid = 'user-2-recipient';
+      backend.subscriptionUuid = 'new-subscription';
+
+      await init(storedTokens: signedInUser, externalId: 'user-2');
+
+      final register = backend.requestsTo('POST', '/subscriptions/register/');
+      expect(register.single.body['recipient_id'], 'user-2-recipient');
+      expect(register.single.body['provider_token'], isNull);
+      expect(await notificationBackend.subscriptions.getSubscriptionId(), 'new-subscription');
+    });
+
+    test('keeps the current user when init gets no external id', () async {
+      platform.token = 'device-token';
+
+      await init(storedTokens: signedInUser);
+
+      final update = backend.requestsTo('PUT', '/recipients/existing-recipient/update_info/');
+      expect(update.single.body, isNot(contains('external_id')));
+      expect(backend.requestsTo('POST', ''), isEmpty);
+      expect(await notificationBackend.recipients.getExternalId(), 'user-1');
+    });
+
+    test('keeps the stored ids when registering the new user fails', () async {
+      backend.answer('POST', '/recipients/register/', FakeBackend.networkError);
+
+      await expectLater(init(storedTokens: signedInUser, externalId: 'user-2'), throwsA(isA<NotificationBackendException>()));
+
+      expect(await notificationBackend.recipients.getRecipientId(), 'existing-recipient');
+      expect(await notificationBackend.recipients.getExternalId(), 'user-1');
+      expect(await notificationBackend.subscriptions.getSubscriptionId(), 'existing-subscription');
+    });
+
+    test('logout moves the device to a new anonymous recipient', () async {
+      platform.token = 'device-token';
+      await init(storedTokens: signedInUser, externalId: 'user-1', recipientData: RecipientData(email: 'jane@example.com'));
+      backend.requests.clear();
+      backend.recipientUuid = 'anonymous-recipient';
+      backend.registerStatus = 200;
+
+      await notificationBackend.logout();
+
+      expect(backend.requestsTo('POST', '/recipients/register/').single.body, {'application_id': applicationId});
+      final register = backend.requestsTo('POST', '/subscriptions/register/');
+      expect(register.single.body['recipient_id'], 'anonymous-recipient');
+      expect(register.single.body['provider_token'], 'device-token');
+      expect(await notificationBackend.recipients.getExternalId(), isNull);
+    });
+
+    test('a later init with an external id attaches the device to that user again', () async {
+      platform.token = 'device-token';
+      await init(storedTokens: signedInUser, externalId: 'user-1');
+      await notificationBackend.logout();
+      backend.requests.clear();
+
+      await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl, externalId: 'user-1'));
+
+      expect(backend.requestsTo('POST', '/recipients/register/').single.body['external_id'], 'user-1');
+      expect(backend.requestsTo('POST', '/subscriptions/register/'), hasLength(1));
+    });
+
+    test('logout throws before init is called', () async {
+      await expectLater(notificationBackend.logout(), throwsStateError);
     });
   });
 

@@ -4,6 +4,22 @@ const String recipientSPKey = "notification_backend_recipient_id";
 const String subscriptionSPKey = "notification_backend_subscription_id";
 const String lastSeenDeviceTokenSPKey = "notification_backend_last_seen_device_token";
 
+/// The `external_id` the stored recipient was registered with, absent for an
+/// anonymous recipient.
+const String recipientExternalIdSPKey = "notification_backend_recipient_external_id";
+
+/// A fingerprint of the device fields last sent with the subscription, so a
+/// change such as a new app version is sent even when the token is the same.
+const String lastSentDeviceSPKey = "notification_backend_last_sent_device";
+
+const List<String> _idKeys = [
+  recipientSPKey,
+  subscriptionSPKey,
+  lastSeenDeviceTokenSPKey,
+  recipientExternalIdSPKey,
+  lastSentDeviceSPKey,
+];
+
 /// Which application and backend the stored ids belong to, see [TokenStore.load].
 const String scopeSPKey = "notification_backend_scope";
 
@@ -31,9 +47,7 @@ class TokenStore {
     }
 
     tokens = {
-      recipientSPKey: await getToken(key: recipientSPKey),
-      subscriptionSPKey: await getToken(key: subscriptionSPKey),
-      lastSeenDeviceTokenSPKey: await getToken(key: lastSeenDeviceTokenSPKey),
+      for (final key in _idKeys) key: await _sharedPreferences.getString(key),
     };
   }
   
@@ -55,9 +69,10 @@ class TokenStore {
     tokens[key] = value;
   }
 
-  /// Forgets the stored recipient id, subscription id and last sent token.
+  /// Forgets everything stored about the recipient and subscription: their
+  /// ids, the recipient's external id and what was last sent.
   Future<void> clear() async {
-    for (final key in [recipientSPKey, subscriptionSPKey, lastSeenDeviceTokenSPKey]) {
+    for (final key in _idKeys) {
       await setToken(key: key, value: null);
     }
   }

@@ -20,6 +20,8 @@ void main() {
         recipientSPKey: 'recipient',
         subscriptionSPKey: 'subscription',
         lastSeenDeviceTokenSPKey: 'device-token',
+        recipientExternalIdSPKey: null,
+        lastSentDeviceSPKey: null,
       });
     });
 
@@ -92,6 +94,23 @@ void main() {
 
       expect(await store.getToken(key: recipientSPKey), 'recipient');
       expect(await SharedPreferencesAsync().getString(recipientSPKey), 'recipient');
+    });
+
+    test('clear forgets the ids, external id and what was last sent', () async {
+      useInMemoryPreferences({
+        recipientSPKey: 'recipient',
+        subscriptionSPKey: 'subscription',
+        lastSeenDeviceTokenSPKey: 'device-token',
+        recipientExternalIdSPKey: 'user-1',
+        lastSentDeviceSPKey: '{}',
+      });
+
+      final store = TokenStore();
+      await store.load();
+      await store.clear();
+
+      expect(store.tokens.values, everyElement(isNull));
+      expect(await SharedPreferencesAsync().getKeys(), isEmpty);
     });
 
     test('setToken with null removes the value', () async {

@@ -47,6 +47,30 @@ class SubscriptionService {
     return await _tokenStore.getToken(key: lastSeenDeviceTokenSPKey);
   }
 
+  /// Whether the backend already has [token] and the device fields (app and
+  /// OS versions, subscription state, [subscriptionData]) this device would
+  /// send now, so an update can be skipped.
+  Future<bool> isUpToDate({String? token, SubscriptionData? subscriptionData}) async {
+    final fingerprint = _deviceFingerprint(getUpdatePayload(token: token, subscriptionData: subscriptionData));
+    return token == await getLastSeenToken() && fingerprint == await _tokenStore.getToken(key: lastSentDeviceSPKey);
+  }
+
+  /// The device fields of [payload], without the ids and provider that only
+  /// the register payload has, and without the token, which is compared on its own.
+  String _deviceFingerprint(Map payload) {
+    final deviceFields = Map.of(payload)
+      ..remove("application_id")
+      ..remove("recipient_id")
+      ..remove("provider")
+      ..remove("provider_token");
+    return jsonEncode(deviceFields);
+  }
+
+  Future<void> _storeSent(Map payload) async {
+    await _tokenStore.setToken(key: lastSeenDeviceTokenSPKey, value: payload["provider_token"]);
+    await _tokenStore.setToken(key: lastSentDeviceSPKey, value: _deviceFingerprint(payload));
+  }
+
   /// Returns the backend's push provider for this platform: `apple` (APNs)
   /// on iOS, `firebase` (FCM) on Android.
   ///
@@ -146,7 +170,7 @@ class SubscriptionService {
   }
 
   /// Registers a subscription with [payload] (see [getRegisterPayload]),
-  /// stores its id and the token sent, and returns the id.
+  /// stores its id and what was sent (see [isUpToDate]), and returns the id.
   ///
   /// Throws a [NotificationBackendException] if the backend refuses the
   /// request, can't be reached or answers without a uuid; nothing is stored then.
@@ -159,12 +183,12 @@ class SubscriptionService {
 
     final uuid = uuidFromResponse(response);
     await _tokenStore.setToken(key: subscriptionSPKey, value: uuid);
-    await _tokenStore.setToken(key: lastSeenDeviceTokenSPKey, value: payload["provider_token"]);
+    await _storeSent(payload);
     return uuid;
   }
 
   /// Updates the subscription [subscriptionId] with [payload] (see
-  /// [getUpdatePayload]) and stores the token sent.
+  /// [getUpdatePayload]) and stores what was sent (see [isUpToDate]).
   ///
   /// Throws a [NotificationBackendException] if the backend refuses the
   /// request or can't be reached; nothing is stored then.
@@ -175,7 +199,29 @@ class SubscriptionService {
       body: jsonEncode(payload)
     ));
 
-    await _tokenStore.setToken(key: lastSeenDeviceTokenSPKey, value: payload["provider_token"]);
+    await _storeSent(payload);
+  }
+
+  /// Registers this device under [recipientId] instead of the recipient it
+  /// belongs to now, for example when another user signs in.
+  ///
+  /// With a [token], the backend finds the existing subscription by it and
+  /// moves it. Without one there's nothing to find it by, so a new
+  /// subscription is registered and the old one stays with its recipient.
+  /// Recovers and throws like [createUpdateSubscription].
+  Future<void> moveToRecipient({
+    required String recipientId,
+    String? token,
+    SubscriptionData? subscriptionData,
+    Future<String> Function()? reregisterRecipient,
+  }) async {
+    await _tokenStore.setToken(key: subscriptionSPKey, value: null);
+    await createUpdateSubscription(
+      recipientId: recipientId,
+      token: token,
+      subscriptionData: subscriptionData,
+      reregisterRecipient: reregisterRecipient,
+    );
   }
 
 

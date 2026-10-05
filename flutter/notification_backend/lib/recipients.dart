@@ -60,6 +60,12 @@ class RecipientService {
     return await _tokenStore.getToken(key: recipientSPKey);
   }
 
+  /// Returns the `external_id` the stored recipient was registered with, or
+  /// null for an anonymous recipient or none at all.
+  Future<String?> getExternalId() async {
+    return await _tokenStore.getToken(key: recipientExternalIdSPKey);
+  }
+
   Map getPayload({String? externalId, RecipientData? recipientData}) {
     Map payload = {
       "application_id": _applicationId,
@@ -105,7 +111,8 @@ class RecipientService {
   }
 
   /// Forgets the stored recipient and its subscription, registers a new
-  /// recipient with [externalId] and [recipientData], and returns its id.
+  /// recipient with [externalId] (or, if null, the external id the stored
+  /// recipient had) and [recipientData], and returns its id.
   ///
   /// Used when the backend no longer knows the stored recipient. The backend
   /// deletes a recipient's subscriptions with it, so the subscription id is
@@ -113,11 +120,13 @@ class RecipientService {
   ///
   /// Throws a [NotificationBackendException] if the registration fails.
   Future<String> reregisterRecipient({String? externalId, RecipientData? recipientData}) async {
+    final payload = getPayload(externalId: externalId ?? await getExternalId(), recipientData: recipientData);
     await _tokenStore.clear();
-    return createRecipient(payload: getPayload(externalId: externalId, recipientData: recipientData));
+    return createRecipient(payload: payload);
   }
 
-  /// Registers a recipient with [payload], stores its id and returns it.
+  /// Registers a recipient with [payload], stores its id and the
+  /// `external_id` it was registered with, and returns the id.
   ///
   /// Throws a [NotificationBackendException] if the backend refuses the
   /// request, can't be reached or answers without a uuid; nothing is stored then.
@@ -130,6 +139,7 @@ class RecipientService {
 
     final uuid = uuidFromResponse(response);
     await _tokenStore.setToken(key: recipientSPKey, value: uuid);
+    await _tokenStore.setToken(key: recipientExternalIdSPKey, value: payload["external_id"]);
     return uuid;
   }
 
