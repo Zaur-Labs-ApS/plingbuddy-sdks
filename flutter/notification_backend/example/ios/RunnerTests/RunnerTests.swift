@@ -1,0 +1,491 @@
+import Flutter
+import UIKit
+import UserNotifications
+import XCTest
+
+
+@testable import notification_backend
+
+// Unit tests for the Swift side of the plugin. The notification center, the APNs
+// registration and the alert presenter are faked, so these run without a device or
+// user interaction; real prompts and APNs are left to the integration test.
+//
+// Run from Xcode, or with `xcodebuild test` against `example/ios/Runner.xcworkspace`.
+
+@MainActor
+class RunnerTests: XCTestCase {
+  private var notificationCenter: FakeNotificationCenter!
+  private var registrationCalls = 0
+  /// What the fake APNs registration answers with right away; nil means it never answers.
+  private var registrationAnswer: Data?
+  private var presentingViewController: UIViewController?
+  private var window: UIWindow?
+
+  override func setUp() async throws {
+    notificationCenter = FakeNotificationCenter()
+    registrationCalls = 0
+    registrationAnswer = nil
+    presentingViewController = nil
+  }
+
+  override func tearDown() async throws {
+    presentingViewController?.presentedViewController?.dismiss(animated: false)
+    window?.isHidden = true
+    window = nil
+  }
+
+  /// A plugin using the fakes above, timing out token requests after `timeout`.
+  private func makePlugin(timeout: TimeInterval = 2) -> NotificationBackendPlugin {
+    var plugin: NotificationBackendPlugin!
+    plugin = NotificationBackendPlugin(
+      notificationCenter: notificationCenter,
+      registerForRemoteNotifications: { [unowned self] in
+        registrationCalls += 1
+        if let answer = registrationAnswer {
+          plugin.application(UIApplication.shared, didRegisterForRemoteNotificationsWithDeviceToken: answer)
+        }
+      },
+      tokenRequestTimeout: timeout,
+      presenter: { [unowned self] in presentingViewController }
+    )
+    return plugin
+  }
+
+  // MARK: - Method calls
+
+  func testUnknownMethodIsNotImplemented() {
+    let plugin = NotificationBackendPlugin()
+    let call = FlutterMethodCall(methodName: "getPlatformVersion", arguments: nil)
+
+    let resultExpectation = expectation(description: "result block must be called")
+    plugin.handle(call) { result in
+      XCTAssertTrue(result as? NSObject === FlutterMethodNotImplemented)
+      resultExpectation.fulfill()
+    }
+    waitForExpectations(timeout: 1)
+  }
+
+  func testGetOperatingSystemVersionReturnsTheShortSystemVersion() {
+    let plugin = NotificationBackendPlugin()
+    let call = FlutterMethodCall(methodName: "getOperatingSystemVersion", arguments: nil)
+
+    let resultExpectation = expectation(description: "result block must be called")
+    plugin.handle(call) { result in
+      let version = result as? String
+      XCTAssertEqual(version, UIDevice.current.systemVersion)
+      // A dotted number such as "17.5", not a long description of the OS.
+      XCTAssertNotNil(version?.range(of: #"^\d+(\.\d+)*$"#, options: .regularExpression))
+      resultExpectation.fulfill()
+    }
+    waitForExpectations(timeout: 1)
+  }
+
+  func testRegisterConnectsTheChannelAndTheApplicationDelegate() {
+    let registrar = FakeRegistrar()
+
+    NotificationBackendPlugin.register(with: registrar)
+
+    XCTAssertEqual(registrar.methodCallDelegates.count, 1)
+    XCTAssertTrue(registrar.methodCallDelegates.first is NotificationBackendPlugin)
+    // Without it, the didRegisterForRemoteNotifications callbacks never arrive.
+    XCTAssertTrue(registrar.applicationDelegates.first === registrar.methodCallDelegates.first)
+  }
+
+  // MARK: - APNs environment
+
+  /// A provisioning profile as Xcode embeds it: binary signature data around
+  /// the property list.
+  private func profile(entitlements: [String: Any]) throws -> Data {
+    let propertyList = try PropertyListSerialization.data(
+      fromPropertyList: ["Name": "Test profile", "Entitlements": entitlements],
+      format: .xml,
+      options: 0
+    )
+    return Data([0x30, 0x82, 0x1f, 0x00, 0x06, 0x09]) + propertyList + Data([0xa0, 0x82, 0x00, 0xff])
+  }
+
+  func testReadsTheDevelopmentEnvironment() throws {
+    let data = try profile(entitlements: ["aps-environment": "development"])
+
+    XCTAssertEqual(NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile: data), "development")
+  }
+
+  func testReadsTheProductionEnvironment() throws {
+    let data = try profile(entitlements: ["aps-environment": "production"])
+
+    XCTAssertEqual(NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile: data), "production")
+  }
+
+  func testAssumesProductionWithoutAProfile() {
+    // App Store and TestFlight builds don't embed one.
+    XCTAssertEqual(NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile: nil), "production")
+  }
+
+  func testAssumesProductionForAnUnreadableProfile() {
+    let garbage = Data([0x00, 0x01, 0x02]) + Data("<plist>not really".utf8)
+
+    XCTAssertEqual(NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile: garbage), "production")
+  }
+
+  func testAssumesProductionWithoutThePushEntitlement() throws {
+    let data = try profile(entitlements: ["get-task-allow": true])
+
+    XCTAssertEqual(NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile: data), "production")
+  }
+
+  func testSimulatorBuildsUseTheDevelopmentEnvironment() throws {
+    #if !targetEnvironment(simulator)
+      throw XCTSkip("Only simulator builds ignore the provisioning profile")
+    #endif
+    let productionProfile = try profile(entitlements: ["aps-environment": "production"])
+    let plugin = NotificationBackendPlugin(provisioningProfile: { productionProfile })
+    let call = FlutterMethodCall(methodName: "getApnsEnvironment", arguments: nil)
+
+    let resultExpectation = expectation(description: "result block must be called")
+    plugin.handle(call) { result in
+      XCTAssertEqual(result as? String, "development")
+      resultExpectation.fulfill()
+    }
+    waitForExpectations(timeout: 1)
+  }
+
+  // MARK: - Authorization
+
+  func testAsksWhenNotDeterminedAndReturnsTheToken() async {
+    notificationCenter.status = .notDetermined
+    registrationAnswer = Data([0xab, 0xcd])
+
+    let token = await makePlugin().askForPermission(settingsPrompt: SettingsPrompt(arguments: nil))
+
+    XCTAssertEqual(notificationCenter.requestCount, 1)
+    XCTAssertEqual(token, "abcd")
+  }
+
+  func testAsksForFullAuthorizationWhenProvisional() async {
+    notificationCenter.status = .provisional
+    registrationAnswer = Data([0x01])
+
+    let token = await makePlugin().askForPermission(settingsPrompt: SettingsPrompt(arguments: nil))
+
+    XCTAssertEqual(notificationCenter.requestCount, 1)
+    XCTAssertEqual(token, "01")
+  }
+
+  func testGetTokenNeverAsksAndAcceptsProvisional() async {
+    notificationCenter.status = .provisional
+    registrationAnswer = Data([0x01])
+
+    let token = await makePlugin().getToken()
+
+    XCTAssertEqual(notificationCenter.requestCount, 0)
+    XCTAssertEqual(token, "01")
+  }
+
+  func testGetTokenIsNilWithoutAuthorization() async {
+    notificationCenter.status = .notDetermined
+
+    let token = await makePlugin().getToken()
+
+    XCTAssertNil(token)
+    XCTAssertEqual(registrationCalls, 0)
+  }
+
+  func testReturnsNilWhenTheUserDeclines() async {
+    notificationCenter.status = .notDetermined
+    notificationCenter.grants = false
+
+    let token = await makePlugin().askForPermission(settingsPrompt: SettingsPrompt(arguments: nil))
+
+    XCTAssertNil(token)
+    XCTAssertEqual(registrationCalls, 0)
+  }
+
+  func testReturnsNilWhenRequestingAuthorizationFails() async {
+    notificationCenter.status = .notDetermined
+    notificationCenter.requestError = NSError(domain: "test", code: 1)
+
+    let token = await makePlugin().askForPermission(settingsPrompt: SettingsPrompt(arguments: nil))
+
+    XCTAssertNil(token)
+    XCTAssertEqual(registrationCalls, 0)
+  }
+
+  // MARK: - Settings prompt
+
+  func testSettingsPromptReturnsRightAwayWithoutAViewController() async {
+    notificationCenter.status = .denied
+
+    let token = await makePlugin().askForPermission(settingsPrompt: SettingsPrompt(arguments: nil))
+
+    XCTAssertNil(token)
+  }
+
+  func testSettingsPromptReturnsRightAwayWhenTheViewControllerIsNotInAWindow() async {
+    notificationCenter.status = .denied
+    presentingViewController = UIViewController()
+
+    let token = await makePlugin().askForPermission(settingsPrompt: SettingsPrompt(arguments: nil))
+
+    XCTAssertNil(token)
+    XCTAssertNil(presentingViewController?.presentedViewController)
+  }
+
+  func testConcurrentSettingsPromptsShareOneAlert() async throws {
+    notificationCenter.status = .denied
+    let presenter = try showViewControllerInAWindow()
+    let plugin = makePlugin()
+
+    let first = Task { await plugin.askForPermission(settingsPrompt: SettingsPrompt(arguments: nil)) }
+    await waitUntil { presenter.presentedViewController is UIAlertController }
+    let alert = presenter.presentedViewController
+    let second = Task { await plugin.askForPermission(settingsPrompt: SettingsPrompt(arguments: nil)) }
+    await settle()
+
+    XCTAssertTrue(presenter.presentedViewController === alert)
+    plugin.completeSettingsPrompts()
+    let firstToken = await first.value
+    let secondToken = await second.value
+    XCTAssertNil(firstToken)
+    XCTAssertNil(secondToken)
+  }
+
+  func testSettingsPromptUsesDefaultsWithoutArguments() {
+    let prompt = SettingsPrompt(arguments: nil)
+
+    XCTAssertEqual(prompt.title, "Notifications are turned off")
+    XCTAssertEqual(prompt.message, "To receive notifications, open Settings and allow notifications for this app.")
+    XCTAssertEqual(prompt.openSettingsButton, "Open Settings")
+    XCTAssertEqual(prompt.cancelButton, "Not now")
+  }
+
+  func testSettingsPromptUsesDefaultsForNullTexts() {
+    // Dart sends every key, with null for texts the caller left out.
+    let prompt = SettingsPrompt(arguments: [
+      "settingsTitle": NSNull(),
+      "settingsMessage": NSNull(),
+      "settingsOpenButton": NSNull(),
+      "settingsCancelButton": NSNull(),
+    ])
+
+    XCTAssertEqual(prompt.title, "Notifications are turned off")
+    XCTAssertEqual(prompt.cancelButton, "Not now")
+  }
+
+  func testSettingsPromptUsesTheGivenTexts() {
+    let prompt = SettingsPrompt(arguments: [
+      "settingsTitle": "Notifikationer er slået fra",
+      "settingsMessage": "Åbn indstillinger",
+      "settingsOpenButton": "Åbn",
+      "settingsCancelButton": "Ikke nu",
+    ])
+
+    XCTAssertEqual(prompt.title, "Notifikationer er slået fra")
+    XCTAssertEqual(prompt.message, "Åbn indstillinger")
+    XCTAssertEqual(prompt.openSettingsButton, "Åbn")
+    XCTAssertEqual(prompt.cancelButton, "Ikke nu")
+  }
+
+  func testSettingsPromptMixesGivenTextsAndDefaults() {
+    let prompt = SettingsPrompt(arguments: ["settingsTitle": "Custom title"])
+
+    XCTAssertEqual(prompt.title, "Custom title")
+    XCTAssertEqual(prompt.openSettingsButton, "Open Settings")
+  }
+
+  // MARK: - Device token
+
+  func testTokenIsHexEncoded() {
+    let deviceToken = Data([0x00, 0x0f, 0xa5, 0xff])
+
+    XCTAssertEqual(NotificationBackendPlugin.tokenString(from: deviceToken), "000fa5ff")
+  }
+
+  func testTokenKeepsEveryByte() {
+    let deviceToken = Data((0..<32).map { UInt8($0) })
+
+    let token = NotificationBackendPlugin.tokenString(from: deviceToken)
+
+    XCTAssertEqual(token.count, 64)
+    XCTAssertTrue(token.hasPrefix("000102"))
+  }
+
+  func testTokenRequestGivesUpAfterTheTimeout() async {
+    notificationCenter.status = .authorized
+
+    let token = await makePlugin(timeout: 0.05).getToken()
+
+    XCTAssertNil(token)
+    XCTAssertEqual(registrationCalls, 1)
+  }
+
+  func testConcurrentTokenRequestsShareOneRegistration() async {
+    notificationCenter.status = .authorized
+    let plugin = makePlugin()
+
+    let first = Task { await plugin.getToken() }
+    let second = Task { await plugin.getToken() }
+    await settle()
+    plugin.application(UIApplication.shared, didRegisterForRemoteNotificationsWithDeviceToken: Data([0x42]))
+
+    let firstToken = await first.value
+    let secondToken = await second.value
+    XCTAssertEqual(firstToken, "42")
+    XCTAssertEqual(secondToken, "42")
+    XCTAssertEqual(registrationCalls, 1)
+  }
+
+  func testATokenArrivingAfterTheTimeoutIsNotDeliveredTwice() async {
+    notificationCenter.status = .authorized
+    let plugin = makePlugin(timeout: 0.05)
+
+    let timedOut = await plugin.getToken()
+    // A second resume of the same continuation would crash the test.
+    plugin.application(UIApplication.shared, didRegisterForRemoteNotificationsWithDeviceToken: Data([0x01]))
+    try? await Task.sleep(nanoseconds: 100_000_000)
+
+    XCTAssertNil(timedOut)
+  }
+
+  func testAnAnswerBeforeTheTimeoutIsNotFollowedByTheTimeout() async {
+    notificationCenter.status = .authorized
+    registrationAnswer = Data([0x07])
+    let plugin = makePlugin(timeout: 0.05)
+
+    let token = await plugin.getToken()
+    // The timeout fires after this and must find nothing left to resume.
+    try? await Task.sleep(nanoseconds: 100_000_000)
+
+    XCTAssertEqual(token, "07")
+  }
+
+  func testRegistrationCallbacksWithoutPendingRequestsAreIgnored() async {
+    notificationCenter.status = .authorized
+    let plugin = makePlugin()
+
+    // APNs can call back at any time, e.g. after the app registers on launch.
+    plugin.application(UIApplication.shared, didRegisterForRemoteNotificationsWithDeviceToken: Data([0x01]))
+    plugin.application(
+      UIApplication.shared,
+      didFailToRegisterForRemoteNotificationsWithError: NSError(domain: "test", code: 1)
+    )
+
+    // Neither answer was kept for a later request, which waits for its own.
+    let later = Task { await plugin.getToken() }
+    await settle()
+    plugin.application(UIApplication.shared, didRegisterForRemoteNotificationsWithDeviceToken: Data([0x02]))
+    let token = await later.value
+    XCTAssertEqual(token, "02")
+  }
+
+  func testFailedRegistrationReturnsNil() async {
+    notificationCenter.status = .authorized
+    let plugin = makePlugin()
+
+    let request = Task { await plugin.getToken() }
+    await settle()
+    plugin.application(
+      UIApplication.shared,
+      didFailToRegisterForRemoteNotificationsWithError: NSError(domain: "test", code: 1)
+    )
+
+    let token = await request.value
+    XCTAssertNil(token)
+  }
+
+  // MARK: - Helpers
+
+  /// Gives tasks started by the test a chance to run up to their next suspension.
+  private func settle() async {
+    for _ in 0..<10 {
+      await Task.yield()
+    }
+  }
+
+  private func waitUntil(timeout: TimeInterval = 2, _ condition: () -> Bool) async {
+    let deadline = Date().addingTimeInterval(timeout)
+    while !condition(), Date() < deadline {
+      try? await Task.sleep(nanoseconds: 10_000_000)
+    }
+  }
+
+  private func showViewControllerInAWindow() throws -> UIViewController {
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+    let window = UIWindow(windowScene: scene)
+    let viewController = UIViewController()
+    window.rootViewController = viewController
+    window.makeKeyAndVisible()
+    self.window = window
+    presentingViewController = viewController
+    return viewController
+  }
+}
+
+/// Stands in for `UNUserNotificationCenter`; the user "answers" with `grants`.
+@MainActor
+private final class FakeNotificationCenter: NotificationAuthorizing {
+  var status: UNAuthorizationStatus = .notDetermined
+  var grants = true
+  var requestError: Error?
+  private(set) var requestCount = 0
+
+  func authorizationStatus() async -> UNAuthorizationStatus {
+    status
+  }
+
+  func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool {
+    requestCount += 1
+    if let requestError {
+      throw requestError
+    }
+    status = grants ? .authorized : .denied
+    return grants
+  }
+}
+
+/// A texture registry that registers nothing; the plugin has no textures.
+private final class FakeTextureRegistry: NSObject, FlutterTextureRegistry {
+  func register(_ texture: FlutterTexture) -> Int64 { 0 }
+
+  func textureFrameAvailable(_ textureId: Int64) {}
+
+  func unregisterTexture(_ textureId: Int64) {}
+}
+
+/// Records what a plugin registers. The messenger comes from an engine that
+/// is never run.
+private final class FakeRegistrar: NSObject, FlutterPluginRegistrar {
+  private let engine = FlutterEngine(name: "registrar-test")
+  private let textureRegistry = FakeTextureRegistry()
+  private(set) var methodCallDelegates: [NSObject] = []
+  private(set) var applicationDelegates: [NSObject] = []
+
+  var viewController: UIViewController? { nil }
+
+  func messenger() -> FlutterBinaryMessenger { engine.binaryMessenger }
+
+  func textures() -> FlutterTextureRegistry { textureRegistry }
+
+  func register(_ factory: FlutterPlatformViewFactory, withId factoryId: String) {}
+
+  func register(
+    _ factory: FlutterPlatformViewFactory,
+    withId factoryId: String,
+    gestureRecognizersBlockingPolicy: FlutterPlatformViewGestureRecognizersBlockingPolicy
+  ) {}
+
+  func publish(_ value: NSObject) {}
+
+  func addMethodCallDelegate(_ delegate: FlutterPlugin & NSObjectProtocol, channel: FlutterMethodChannel) {
+    methodCallDelegates.append(delegate as! NSObject)
+  }
+
+  func addApplicationDelegate(_ delegate: FlutterPlugin & NSObjectProtocol) {
+    applicationDelegates.append(delegate as! NSObject)
+  }
+
+  func addSceneDelegate(_ delegate: FlutterSceneLifeCycleDelegate & NSObjectProtocol) {}
+
+  func lookupKey(forAsset asset: String) -> String { asset }
+
+  func lookupKey(forAsset asset: String, fromPackage package: String) -> String { asset }
+}

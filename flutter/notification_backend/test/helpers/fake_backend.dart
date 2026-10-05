@@ -1,0 +1,181 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:notification_backend/src/backend_client.dart';
+import 'package:notification_backend/notification_backend_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+/// A request the SDK sent to the backend, with its JSON body decoded.
+class RecordedRequest {
+  RecordedRequest(this.method, this.url, this.headers, this.body);
+
+  final String method;
+  final Uri url;
+  final Map<String, String> headers;
+  final Map body;
+
+  String get path => url.path;
+}
+
+/// Stands in for the notification backend: records every request and answers
+/// like the real one, `register/` with the configured UUIDs and status (201
+/// for new records, 200 for existing ones) and `update_info/` with an empty 204.
+///
+/// [answer] overrides the answer for matching requests, e.g. to return an
+/// error or throw a network error.
+class FakeBackend {
+  FakeBackend({
+    this.recipientUuid = 'recipient-uuid',
+    this.subscriptionUuid = 'subscription-uuid',
+    this.registerStatus = 201,
+  });
+
+  String recipientUuid;
+  String subscriptionUuid;
+  int registerStatus;
+  final List<RecordedRequest> requests = [];
+  final List<_Answer> _answers = [];
+
+  late final http.Client client = MockClient((request) async {
+    requests.add(RecordedRequest(
+      request.method,
+      request.url,
+      request.headers,
+      jsonDecode(request.body) as Map,
+    ));
+
+    for (final answer in _answers.reversed) {
+      if (answer.method == request.method && request.url.path.endsWith(answer.pathSuffix)) {
+        final remaining = answer.remaining;
+        if (remaining != null) {
+          answer.remaining = remaining - 1;
+          if (remaining == 1) _answers.remove(answer);
+        }
+        return answer.respond();
+      }
+    }
+
+    if (request.url.path.endsWith('/recipients/register/')) {
+      return json(registerStatus, {'uuid': recipientUuid});
+    }
+    if (request.url.path.endsWith('/subscriptions/register/')) {
+      return json(registerStatus, {'uuid': subscriptionUuid});
+    }
+    return http.Response('', 204);
+  });
+
+  /// Answers later [method] requests whose path ends with [pathSuffix] with
+  /// [respond]'s response, or the error it throws: the next [times] ones, or
+  /// all of them if null. The latest match wins.
+  void answer(String method, String pathSuffix, FutureOr<http.Response> Function() respond, {int? times}) {
+    _answers.add(_Answer(method, pathSuffix, respond, times));
+  }
+
+  /// A [BackendClient] talking to this backend that retries without waiting.
+  BackendClient backendClient({Duration timeout = const Duration(seconds: 1)}) =>
+      BackendClient(httpClient: client, timeout: timeout, retryDelays: instantRetryDelays);
+
+  /// Runs [body] with every `http.Client()` created inside it talking to this backend.
+  Future<T> run<T>(Future<T> Function() body) => http.runWithClient(body, () => client);
+
+  List<RecordedRequest> requestsTo(String method, String pathSuffix) =>
+      requests.where((request) => request.method == method && request.path.endsWith(pathSuffix)).toList();
+
+  /// A JSON response with [status] and [body], like the backend sends.
+  static http.Response json(int status, Object body) =>
+      http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'});
+
+  /// An HTML error page with [status], like a proxy in front of the backend sends.
+  static http.Response html(int status) =>
+      http.Response('<html><body>Bad Gateway</body></html>', status, headers: {'content-type': 'text/html'});
+
+  /// Throws the error the HTTP client raises when the backend can't be reached.
+  static http.Response networkError() => throw http.ClientException('Connection refused');
+
+  /// Never answers, like a backend that hangs, so the request times out.
+  static Future<http.Response> noAnswer() => Completer<http.Response>().future;
+}
+
+/// Retry delays for tests: as many retries as the default, without the waiting.
+const instantRetryDelays = [Duration.zero, Duration.zero];
+
+class _Answer {
+  _Answer(this.method, this.pathSuffix, this.respond, this.remaining);
+
+  final String method;
+  final String pathSuffix;
+  final FutureOr<http.Response> Function() respond;
+  int? remaining;
+}
+
+/// Reads what the SDK stored under [key], as it would be after a relaunch.
+Future<String?> storedValue(String key) => SharedPreferencesAsync().getString(key);
+
+/// Replaces SharedPreferences with an in-memory store holding [values].
+void useInMemoryPreferences([Map<String, String> values = const {}]) {
+  SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.withData(Map<String, Object>.of(values));
+}
+
+/// Native side of the plugin, answering with fixed tokens and OS version.
+class FakeNotificationBackendPlatform
+    with MockPlatformInterfaceMixin
+    implements NotificationBackendPlatform {
+  FakeNotificationBackendPlatform({
+    this.permissionToken,
+    this.token,
+    this.operatingSystemVersion = '17.5',
+    this.apnsEnvironment = 'development',
+  });
+
+  String? permissionToken;
+  String? token;
+  String? operatingSystemVersion;
+  String? apnsEnvironment;
+  int getApnsEnvironmentCalls = 0;
+  int askForPermissionCalls = 0;
+
+  /// The settings dialog texts the last [askForPermission] call was given.
+  Map<String, String?>? lastSettingsTexts;
+  int getTokenCalls = 0;
+  int getOperatingSystemVersionCalls = 0;
+
+  @override
+  Future<String?> askForPermission({
+    String? settingsTitle,
+    String? settingsMessage,
+    String? settingsOpenButton,
+    String? settingsCancelButton,
+  }) async {
+    askForPermissionCalls++;
+    lastSettingsTexts = {
+      'settingsTitle': settingsTitle,
+      'settingsMessage': settingsMessage,
+      'settingsOpenButton': settingsOpenButton,
+      'settingsCancelButton': settingsCancelButton,
+    };
+    return permissionToken;
+  }
+
+  @override
+  Future<String?> getToken() async {
+    getTokenCalls++;
+    return token;
+  }
+
+  @override
+  Future<String?> getOperatingSystemVersion() async {
+    getOperatingSystemVersionCalls++;
+    return operatingSystemVersion;
+  }
+
+  @override
+  Future<String?> getApnsEnvironment() async {
+    getApnsEnvironmentCalls++;
+    return apnsEnvironment;
+  }
+}

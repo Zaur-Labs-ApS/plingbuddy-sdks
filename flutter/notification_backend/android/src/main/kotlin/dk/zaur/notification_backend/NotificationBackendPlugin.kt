@@ -1,0 +1,424 @@
+package dk.zaur.notification_backend
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.util.Log
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
+import com.google.firebase.messaging.FirebaseMessaging
+import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.MethodChannel.MethodCallHandler
+import io.flutter.plugin.common.MethodChannel.Result
+import io.flutter.plugin.common.PluginRegistry
+import java.io.File
+import java.io.IOException
+
+/**
+ * The Android side of the `notification_backend` plugin: asks for notification
+ * permission, falling back to a dialog that opens Settings once Android won't
+ * prompt any more, and hands Dart the FCM token and the OS version. Dart does
+ * all talking to the backend.
+ */
+class NotificationBackendPlugin internal constructor(
+    private val tokenSource: TokenSource,
+) :
+    FlutterPlugin,
+    MethodCallHandler,
+    ActivityAware,
+    PluginRegistry.RequestPermissionsResultListener {
+
+    /** Creates the plugin with FCM as its token source; Flutter registers it this way. */
+    constructor() : this(FirebaseTokenSource)
+
+    private lateinit var channel: MethodChannel
+    private lateinit var context: Context
+
+    private var activityBinding: ActivityPluginBinding? = null
+    private val activity: Activity? get() = activityBinding?.activity
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** Callers waiting for the system permission dialog to be answered. */
+    private val pendingPermissionRequests = mutableListOf<(Boolean) -> Unit>()
+
+    /** The "notifications are turned off" dialog while it's showing. */
+    private var settingsDialog: AlertDialog? = null
+
+    /** Callers waiting for [settingsDialog] to be dismissed. */
+    private val pendingSettingsPrompts = mutableListOf<() -> Unit>()
+
+    /** Callers waiting for the token from the FCM request in flight. */
+    private val pendingTokenRequests = mutableListOf<(String?) -> Unit>()
+
+    /**
+     * Identifies the FCM request in flight, so an answer arriving after its
+     * timeout, when its callers were already answered, is ignored.
+     */
+    private var activeTokenFetch: Any? = null
+
+    override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
+        context = flutterPluginBinding.applicationContext
+        channel = MethodChannel(flutterPluginBinding.binaryMessenger, "notification_backend")
+        channel.setMethodCallHandler(this)
+    }
+
+    /**
+     * Stops answering Dart: the channel is gone, so pending token, permission
+     * and Settings dialog callers are dropped without being called, and an open
+     * Settings dialog is closed.
+     */
+    override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        channel.setMethodCallHandler(null)
+        mainHandler.removeCallbacksAndMessages(null)
+        pendingTokenRequests.clear()
+        activeTokenFetch = null
+        pendingPermissionRequests.clear()
+        pendingSettingsPrompts.clear()
+        settingsDialog?.let { dialog ->
+            // Cleared first, so the dismiss listener doesn't answer anyone.
+            settingsDialog = null
+            dialog.dismiss()
+        }
+    }
+
+    override fun onMethodCall(
+        call: MethodCall,
+        result: Result
+    ) {
+        when (call.method) {
+            "askForPermission" -> {
+                val settingsPrompt = SettingsPrompt(
+                    title = call.argument<String>("settingsTitle") ?: "Notifications are turned off",
+                    message = call.argument<String>("settingsMessage")
+                        ?: "To receive notifications, open Settings and allow notifications for this app.",
+                    openSettingsButton = call.argument<String>("settingsOpenButton") ?: "Open Settings",
+                    cancelButton = call.argument<String>("settingsCancelButton") ?: "Not now",
+                )
+                askForPermission(settingsPrompt) { result.success(it) }
+            }
+            "getToken" -> getToken { result.success(it) }
+            "getOperatingSystemVersion" -> result.success(Build.VERSION.RELEASE)
+            else -> result.notImplemented()
+        }
+    }
+
+    /**
+     * Prompts for permission if Android still allows it. If the user has
+     * permanently denied it, shows a dialog offering to open the app's
+     * notification settings. Calls back with the FCM token when notifications
+     * are enabled, otherwise null.
+     *
+     * Android 11+ counts dismissing the system prompt (back, or a tap outside
+     * it) as a denial and, after two, stops prompting, so a user who never
+     * really answered then gets the Settings dialog too. Apps can't tell the
+     * two apart.
+     */
+    private fun askForPermission(settingsPrompt: SettingsPrompt, callback: (String?) -> Unit) {
+        if (notificationsEnabled()) {
+            fetchToken(callback)
+            return
+        }
+
+        val activity = activity
+        if (activity == null) {
+            // Nothing to show a prompt on, e.g. when running in the background.
+            callback(null)
+            return
+        }
+
+        // The system dialog is already up, so wait for its answer rather than
+        // mistaking the not-yet-answered request for a permanent denial.
+        val requestInFlight = pendingPermissionRequests.isNotEmpty()
+
+        if (hasRuntimePermission() && (requestInFlight || canRequestPermission(activity))) {
+            requestPermission(activity) { granted ->
+                if (granted) fetchToken(callback) else callback(null)
+            }
+            return
+        }
+
+        // Without the runtime permission, notifications are on by default, so they
+        // were switched off in Settings; with it, the system won't show its prompt
+        // again. Either way the user has to go to Settings, and the resume check
+        // picks up the token after.
+        showSettingsPrompt(activity, settingsPrompt) { callback(null) }
+    }
+
+    /** Calls back with the FCM token if notifications are enabled, without ever prompting. */
+    private fun getToken(callback: (String?) -> Unit) {
+        if (notificationsEnabled()) fetchToken(callback) else callback(null)
+    }
+
+    private fun notificationsEnabled(): Boolean =
+        NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    /**
+     * Whether the app can request `POST_NOTIFICATIONS`. That needs Android 13+
+     * and a host app targeting 13+: for an app targeting 12L or lower, Android
+     * ignores the request and prompts on its own when the app creates its
+     * first notification channel.
+     */
+    private fun hasRuntimePermission(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.TIRAMISU
+
+    /**
+     * Android silently denies requests once the user has declined twice, so only ask
+     * when we never have, or when Android says a rationale is appropriate (declined once).
+     */
+    private fun canRequestPermission(activity: Activity): Boolean {
+        return !permissionRequestedMarker().exists() ||
+            ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun requestPermission(activity: Activity, callback: (Boolean) -> Unit) {
+        pendingPermissionRequests.add(callback)
+        // A dialog is already up; its answer resolves this request too.
+        if (pendingPermissionRequests.size > 1) return
+
+        ActivityCompat.requestPermissions(
+            activity,
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            PERMISSION_REQUEST_CODE,
+        )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ): Boolean {
+        if (requestCode != PERMISSION_REQUEST_CODE) return false
+
+        // Empty results mean the request was cancelled, e.g. by another
+        // request, so the user hasn't answered and may still be asked.
+        if (grantResults.isNotEmpty()) rememberPermissionRequested()
+        val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        completePermissionRequests(granted)
+        return true
+    }
+
+    private fun completePermissionRequests(granted: Boolean) {
+        val requests = pendingPermissionRequests.toList()
+        pendingPermissionRequests.clear()
+        requests.forEach { it(granted) }
+    }
+
+    /**
+     * Calls back with the push token from [tokenSource], or null if it fails or
+     * doesn't answer within [TOKEN_REQUEST_TIMEOUT_MS]. Calls made while a
+     * request is in flight wait for that request instead of starting another.
+     */
+    private fun fetchToken(callback: (String?) -> Unit) {
+        pendingTokenRequests.add(callback)
+        if (pendingTokenRequests.size > 1) return
+
+        val fetch = Any()
+        activeTokenFetch = fetch
+
+        // FCM neither succeeds nor fails while it can't reach Google's servers
+        // (offline device, no Play Services), so give up after a while.
+        val timeout = Runnable {
+            if (activeTokenFetch !== fetch) return@Runnable
+            Log.w(TAG, "Timed out waiting for an FCM token")
+            completeTokenRequests(null)
+        }
+        mainHandler.postDelayed(timeout, TOKEN_REQUEST_TIMEOUT_MS)
+
+        tokenSource.fetchToken { token ->
+            if (activeTokenFetch !== fetch) return@fetchToken
+            mainHandler.removeCallbacks(timeout)
+            completeTokenRequests(token)
+        }
+    }
+
+    private fun completeTokenRequests(token: String?) {
+        activeTokenFetch = null
+        val requests = pendingTokenRequests.toList()
+        pendingTokenRequests.clear()
+        requests.forEach { it(token) }
+    }
+
+    /**
+     * Shows a dialog explaining that notifications are off, and opens Settings
+     * if the user chooses to. Calls back once the dialog has been dismissed.
+     * While it's showing, further calls wait for the same dialog.
+     */
+    private fun showSettingsPrompt(activity: Activity, prompt: SettingsPrompt, onDismiss: () -> Unit) {
+        pendingSettingsPrompts.add(onDismiss)
+        if (settingsDialog != null) return
+
+        val dialog = AlertDialog.Builder(activity, settingsDialogTheme(activity.resources.configuration))
+            .setTitle(prompt.title)
+            .setMessage(prompt.message)
+            .setNegativeButton(prompt.cancelButton, null)
+            .setPositiveButton(prompt.openSettingsButton) { _, _ -> openNotificationSettings(activity) }
+            .create()
+        dialog.setOnDismissListener {
+            // A dialog dismissed on detach was already resolved there.
+            if (settingsDialog === dialog) completeSettingsPrompts()
+        }
+        settingsDialog = dialog
+        dialog.show()
+    }
+
+    /** Closes [settingsDialog], whose window doesn't outlive its activity, and answers its callers. */
+    private fun dismissSettingsPrompt() {
+        val dialog = settingsDialog ?: return
+        completeSettingsPrompts()
+        dialog.dismiss()
+    }
+
+    private fun completeSettingsPrompts() {
+        settingsDialog = null
+        val prompts = pendingSettingsPrompts.toList()
+        pendingSettingsPrompts.clear()
+        prompts.forEach { it() }
+    }
+
+    /**
+     * Opens the app's notification settings, or its app details screen where
+     * those aren't available, e.g. below Android 8 or on devices without them.
+     */
+    private fun openNotificationSettings(activity: Activity) {
+        val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            .setData(Uri.fromParts("package", activity.packageName, null))
+        val intents = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            listOf(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName),
+                appDetails,
+            )
+        } else {
+            listOf(appDetails)
+        }
+
+        for (intent in intents) {
+            try {
+                activity.startActivity(intent)
+                return
+            } catch (error: ActivityNotFoundException) {
+                Log.w(TAG, "No activity handles ${intent.action}", error)
+            }
+        }
+    }
+
+    /**
+     * Marks that the user answered the permission prompt at least once, which
+     * tells "never asked" from "permanently denied" on Android 13+. It's a file
+     * in the no-backup directory because Auto Backup would restore a
+     * SharedPreferences flag after a reinstall, when the prompt can show again.
+     */
+    private fun permissionRequestedMarker() = File(context.noBackupFilesDir, PERMISSION_REQUESTED_MARKER)
+
+    private fun rememberPermissionRequested() {
+        try {
+            permissionRequestedMarker().createNewFile()
+        } catch (error: IOException) {
+            Log.w(TAG, "Could not record that notification permission was requested", error)
+        }
+    }
+
+    // MARK: - ActivityAware
+
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        activityBinding = binding
+        binding.addRequestPermissionsResultListener(this)
+    }
+
+    /**
+     * The activity is being recreated, e.g. on rotation. A system permission
+     * dialog survives that and answers the new activity, so pending requests
+     * keep waiting. The Settings dialog belongs to the old activity's window,
+     * so it's closed and its callers get null; Dart can ask again.
+     */
+    override fun onDetachedFromActivityForConfigChanges() {
+        activityBinding?.removeRequestPermissionsResultListener(this)
+        activityBinding = null
+        dismissSettingsPrompt()
+    }
+
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) =
+        onAttachedToActivity(binding)
+
+    override fun onDetachedFromActivity() {
+        onDetachedFromActivityForConfigChanges()
+        // The dialog's answer will never reach us, so don't leave Dart waiting.
+        completePermissionRequests(false)
+    }
+
+    private companion object {
+        const val TAG = "notification_backend"
+        const val PERMISSION_REQUEST_CODE = 0x4E42
+        const val TOKEN_REQUEST_TIMEOUT_MS = 15_000L
+        const val PERMISSION_REQUESTED_MARKER = "notification_backend_permission_requested"
+    }
+}
+
+/**
+ * Fetches this device's push token. Calls back once with the token, or with
+ * null if fetching failed, though it may also never call back (FCM doesn't
+ * while offline), which the plugin handles with a timeout.
+ */
+internal fun interface TokenSource {
+    fun fetchToken(callback: (String?) -> Unit)
+}
+
+/** Fetches the FCM token from Firebase Cloud Messaging. */
+internal object FirebaseTokenSource : TokenSource {
+    override fun fetchToken(callback: (String?) -> Unit) {
+        try {
+            FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                if (task.isSuccessful) {
+                    callback(task.result)
+                } else {
+                    Log.e(TAG, "Failed to fetch FCM token", task.exception)
+                    callback(null)
+                }
+            }
+        } catch (error: Exception) {
+            // Typically an IllegalStateException when Firebase isn't initialized.
+            Log.e(TAG, "Could not ask Firebase for a token; is google-services.json set up in the app?", error)
+            callback(null)
+        }
+    }
+
+    private const val TAG = "notification_backend"
+}
+
+/**
+ * Returns the theme for the Settings dialog: the device's own alert dialog
+ * style, dark or light to match the system, rather than the host activity's
+ * theme, which a Flutter app usually leaves at a bare launch theme.
+ */
+internal fun settingsDialogTheme(configuration: Configuration): Int {
+    val nightMode = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+    return if (nightMode == Configuration.UI_MODE_NIGHT_YES) {
+        android.R.style.Theme_DeviceDefault_Dialog_Alert
+    } else {
+        android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+    }
+}
+
+/** Text for the dialog shown when notifications were previously denied. */
+private data class SettingsPrompt(
+    val title: String,
+    val message: String,
+    val openSettingsButton: String,
+    val cancelButton: String,
+)

@@ -1,0 +1,48 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import 'notification_backend_platform_interface.dart';
+
+/// An implementation of [NotificationBackendPlatform] that uses method channels.
+class MethodChannelNotificationBackend extends NotificationBackendPlatform {
+  /// The method channel used to interact with the native platform.
+  @visibleForTesting
+  final methodChannel = const MethodChannel('notification_backend');
+
+  @override
+  Future<String?> askForPermission({
+    String? settingsTitle,
+    String? settingsMessage,
+    String? settingsOpenButton,
+    String? settingsCancelButton,
+  }) async {
+    final token = await methodChannel.invokeMethod<String>(
+      'askForPermission',
+      {
+        'settingsTitle': settingsTitle,
+        'settingsMessage': settingsMessage,
+        'settingsOpenButton': settingsOpenButton,
+        'settingsCancelButton': settingsCancelButton,
+      },
+    );
+    return token;
+  }
+
+  @override
+  Future<String?> getToken() async {
+    final token = await methodChannel.invokeMethod<String>(
+      'getToken',
+    );
+    return token;
+  }
+
+  @override
+  Future<String?> getOperatingSystemVersion() {
+    return methodChannel.invokeMethod<String>('getOperatingSystemVersion');
+  }
+
+  @override
+  Future<String?> getApnsEnvironment() {
+    return methodChannel.invokeMethod<String>('getApnsEnvironment');
+  }
+}

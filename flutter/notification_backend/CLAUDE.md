@@ -1,0 +1,141 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Flutter plugin `notification_backend`: registers a device with the notification backend, the service Zaur Labs hosts for applications (app owners don't run it themselves), and keeps its push token in sync. Dart handles all HTTP and state. The native code asks for permission and returns the push token, the OS version and, on iOS, the APNs environment. See the repo-root `CLAUDE.md` for CI, hooks and the backend repo.
+
+## Commands
+
+All from this directory unless noted.
+
+```sh
+flutter pub get && (cd example && flutter pub get)
+flutter analyze                                   # lints: package:flutter_lints
+flutter test                                      # plugin Dart tests
+flutter test test/recipients_test.dart            # one file
+flutter test --plain-name 'part of test name'     # one test
+(cd example && flutter test)                      # example app widget test
+(cd example && flutter test integration_test)     # needs a device/simulator
+```
+
+Android native tests (Robolectric, JUnit 4 via the vintage engine). Generate the Gradle config once first:
+
+```sh
+(cd example && flutter build apk --config-only --debug)
+(cd example/android && ./gradlew :notification_backend:testDebugUnitTest)
+(cd example/android && ./gradlew :notification_backend:testDebugUnitTest --tests '*NotificationBackendPluginTest.someTestName')
+```
+
+iOS native tests (XCTest in `example/ios/RunnerTests`, which `@testable import`s the plugin):
+
+```sh
+(cd example && flutter build ios --config-only --simulator)
+(cd example/ios && xcodebuild test -workspace Runner.xcworkspace -scheme Runner \
+  -destination 'platform=iOS Simulator,name=<an installed iPhone>' CODE_SIGNING_ALLOWED=NO)
+# one test: add -only-testing:RunnerTests/RunnerTests/testName
+```
+
+Run the example against the service: a local development instance from the backend repo, or the hosted service.
+
+```sh
+cd example && flutter run \
+  --dart-define=BACKEND_URL=<service URL> \
+  --dart-define=APPLICATION_ID=<application id>
+```
+
+- `BACKEND_URL` defaults to `http://localhost:8000`, a local development instance; an Android emulator reaches the host at `http://10.0.2.2:8000`.
+- `APPLICATION_ID` defaults to an application in a local development database.
+- In user-facing docs, `baseUrl` is the hosted service's URL, provided by Zaur Labs. Don't write docs that suggest app owners run or own the backend, and don't invent its production URL; use a marked placeholder.
+- The example connects without an external id. Its "Sign in" field and "Log out" button try moving the device between recipients. A failed sign-in is shown as unfinished, with a "Retry sign-in" button, and a failed logout as unfinished too, rather than as either user.
+- Real tokens on Android need `example/android/app/google-services.json`, kept out of git. The app's `build.gradle.kts` applies the `com.google.gms.google-services` plugin only when that file exists, so CI and clones without it still build; the plugin then gets no FCM token.
+- Real tokens on iOS need a device with push entitlements. The example's Runner target sets no `DEVELOPMENT_TEAM`, so select your own team in Xcode to run on a device, and don't commit it. Simulator builds and the tests don't need one.
+- The Gradle wrapper pins `distributionSha256Sum`. When bumping Gradle, take the new value from `https://services.gradle.org/distributions/gradle-<version>-all.zip.sha256`.
+
+## Architecture
+
+**Dart flow** (`lib/`):
+- Layout: the public API is `notification_backend.dart`, plus the platform interface and method channel files next to it. Everything else is in `lib/src/` and isn't public. `notification_backend.dart` re-exports the public types: `RecipientData`, `SubscriptionData`, `Languages` and `NotificationBackendException`. Its services are private fields, so tests check stored state through `storedValue(key)` instead.
+- `NotificationBackend` (`notification_backend.dart`) is the public entry point. `init()` sets up the services, fetching the app version (`package_info_plus`), the OS version (native `getOperatingSystemVersion`) and, on iOS only, the APNs environment (native `getApnsEnvironment`) once per instance, and loading the `StateStore`. It then upserts the recipient and syncs the token. It can be called again, to retry after a failure or to send new data.
+- `baseUrl` is required. `normalizedBaseUrl` (`src/common.dart`) gives it a trailing slash, and the services resolve relative paths (`sdk/v1/...`, no leading slash), so a path prefix like `https://example.com/push` survives.
+- `init(subscriptionData:)` is the one place apps pass device properties. The facade keeps it until the next `init()` and passes it to every subscription write and to `isUpToDate`, so a change is sent on its own. `provider_data` isn't exposed: the SDK owns it.
+- On iOS, both subscription payloads carry `provider_data: {"apns_environment": "development" | "production"}`. It's part of the update payload and so of the fingerprint, so switching between a development build and a TestFlight/App Store build sends an update. Android sends no `provider_data`.
+- `askForPermission()` waits for `init()`'s setup (`_ready`; a `StateError` if `init()` was never called) and calls native, passing on its optional settings dialog texts. It then registers the recipient if `init()` couldn't, and upserts the subscription with whatever token came back (null means unsubscribed).
+- Every backend write goes through one serial queue (`_enqueue`). A failed write doesn't block later ones. Queued operations must not call `_enqueue` themselves, or they deadlock. `init()` applies its `externalId`, `recipientData` and `subscriptionData` at the start of its queued recipient write, not at the call, so a write queued before it (such as an unawaited `logout()`) runs with the earlier values and can't undo them.
+- The `AppLifecycleListener` is created after the first setup and re-runs the sync on resume. That's how a user enabling notifications in system Settings gets picked up. Resume errors go to `FlutterError.reportError` (library `notification_backend`); an unreachable backend is marked `silent`. `dispose()` removes the listener and closes the HTTP client the instance created.
+- The sync sends an update unless `SubscriptionService.isUpToDate` holds. That needs both the native token and a fingerprint of the device fields (app and OS versions, `is_subscribed`, provider data, device properties) to match what was last sent (`lastSeenDeviceTokenSPKey`, `lastSentDeviceSPKey`). An app update is therefore sent even when the token is unchanged. With a recipient but no subscription, it registers the device as soon as the native token is non-null (Android below 13, iOS Settings, or after a recipient was registered again).
+- Users: the stored recipient's `external_id` is kept in `recipientExternalIdSPKey`.
+  - When `init()` gets a different non-null `externalId`, it registers that user's recipient and moves the subscription to it with `SubscriptionService.moveToRecipient`. The stored recipient is never renamed.
+  - Moving registers with the current token, so the backend moves the existing subscription. Without a token, a fresh subscription is registered.
+  - A null `externalId` keeps the current recipient. The facade's `_externalId` keeps the last non-null one until `logout()`, so a later `init()` without one still means that user.
+  - If the move fails, the stored ids stay with the previous recipient. Every queued write (`init()`, `askForPermission()`, the resume sync) first runs `_finishRecipientChange`. With `_externalId` set, it calls `_finishUserSwitch`, which retries the move when `_externalId` differs from the stored external id and throws if it fails again, so nothing is written under the previous user. The switch is done once the new recipient is stored; the move has cleared the subscription id by then, so the next write registers the device under it. The pending switch is in memory only.
+  - `logout()` does the same move to a new anonymous recipient (no external id, no recipient data), so the device stays reachable and leaves the previous user. It drops an unfinished switch and moves the device away from whichever recipient is stored.
+  - Before moving, `logout()` stores the recipient it leaves in `pendingLogoutRecipientSPKey`, and clears it on success. While it's set and `_externalId` is null, `_finishRecipientChange` retries the logout before every write, also after a relaunch with a plain `init()`, and throws if it fails. If another recipient is already stored, only the subscription move had failed, so the key is just cleared and the next write registers the device under that recipient; that avoids a second anonymous recipient.
+  - A non-null `_externalId` (an `init()` with an external id after the logout) replaces a pending logout: moving to that user leaves the previous one too, and the same user signing in again keeps the device. The key is cleared once the switch succeeds or isn't needed; if the switch fails, it stays, so a relaunch still finishes the logout.
+- `RecipientService` and `SubscriptionService` share one pattern: if an id is stored, `PUT .../<id>/update_info/`, otherwise `POST .../register/` and store the `uuid` from the response.
+- Both services send through one `BackendClient` (`src/backend_client.dart`) per `NotificationBackend`. It is created in the first `init()` from the `httpClient` constructor argument, or else `http.Client()`, and closed in `dispose()` only if it created that client.
+  - Each attempt times out after `requestTimeout`, and failures are retried once per `retryDelays` entry.
+  - A 503 is always retried. A network error, a timeout, a 502 or a 504 is retried only for idempotent requests, because the backend may have handled the request anyway.
+  - Idempotent means updates, recipient register with an `external_id`, and subscription register with a token. An anonymous recipient register or a token-less subscription register would create duplicates.
+- Every request goes through `checkedResponse` (`src/common.dart`): only 200/201/204 count as success. Anything else, a network error or a timeout throws `NotificationBackendException` (`src/notification_backend_exception.dart`). It carries `statusCode` (null if unreachable or timed out) and the decoded JSON error body as `errors`, so callers can branch on `isNotFound`, `hasErrorFor('recipient_id')` or `errorCode`. `uuidFromResponse` accepts 200 or 201 and throws when there's no string `uuid`. Ids and the last-sent token are stored only after a successful answer. Errors propagate out of `init()`, `askForPermission()` and `logout()`.
+- Recovery from stale ids lives in the services, and each case retries at most once:
+  - A 404 on recipient update calls `RecipientService.reregisterRecipient`. It clears all stored ids, because the backend cascades subscriptions with recipients, and registers again. The sync in `init()` then registers the subscription again if the device has a token.
+  - In `SubscriptionService.createUpdateSubscription`, a 404 on update, or a 400 keyed `provider_token` (another subscription has the token), falls back to `POST register/`. The backend moves the token's subscription to this recipient, and its uuid is adopted.
+  - A 400 keyed `recipient_id` on register calls the `reregisterRecipient` callback the facade passes in, then registers once more.
+  - A 400 keyed `application_id` (`isInvalidApplication`) is a configuration error and is never retried.
+- Subscription register and update payloads are built separately (`getRegisterPayload`/`getUpdatePayload`): the update payload has no `recipient_id` or `provider`, because the backend ignores them on update.
+- `currentPlatformNames()` (`src/common.dart`) sets `provider` and `operating_system` from `defaultTargetPlatform`: `apple`/`ios` on iOS (raw APNs token, hex-encoded, no Firebase), `firebase`/`android` on Android (FCM token). On the web and any other platform it throws `UnsupportedError`, and `init()` calls it first so it fails before any native or backend call. `app_version`, `operating_system` and `operating_system_version` are cut to 255 characters, the backend's `max_length`. Send the short native OS version, not `Platform.operatingSystemVersion`: on Android that's a ~100-character kernel string rather than a version.
+- `RecipientData` upper-cases `countryCode` and asserts it has two letters, since the backend only accepts upper-case ISO 3166-1 alpha-2 codes.
+- `StateStore` (`src/state_store.dart`) wraps `SharedPreferencesAsync` with an in-memory cache (`getValue`/`setValue`). Setting a value to null removes the key. `load(scope:)` stores `storeScope(...)` (`applicationId@host:port`, plus the path prefix if there is one) and clears the ids when the stored scope differs, so switching application or backend starts over instead of sending foreign uuids. Ids without a stored scope are adopted. `clear()` and the scope reset cover every key in `_idKeys`, so add new per-recipient keys there. `pendingLogoutRecipientSPKey` is one: it only means something for the stored recipient, so it goes with the ids when they're cleared (scope reset, or the recipient registered again).
+
+**Platform channel** `notification_backend` has four methods, implemented in `android/.../NotificationBackendPlugin.kt` and `ios/notification_backend/Sources/notification_backend/NotificationBackendPlugin.swift`:
+- `askForPermission`: prompts if the OS still allows it. If permission was permanently denied, it shows a dialog offering to open Settings and returns null. It takes optional `settingsTitle`/`settingsMessage`/`settingsOpenButton`/`settingsCancelButton`. The default texts are duplicated in Kotlin and Swift, so keep them in sync.
+- `getToken`: returns the token only if notifications are already enabled, never prompts.
+- `getOperatingSystemVersion`: returns the short OS version, `Build.VERSION.RELEASE` on Android (e.g. `14`) and `UIDevice.current.systemVersion` on iOS (e.g. `17.5`).
+- `getApnsEnvironment` (iOS only; Android answers not-implemented and Dart never calls it there) returns `development` or `production`.
+  - It's read from the `aps-environment` entitlement in the app's `embedded.mobileprovision`: the plist between `<?xml`/`<plist` and `</plist>`, parsed with `PropertyListSerialization`.
+  - Simulator builds always report `development`. No profile (App Store, TestFlight) reports `production`, as does an unreadable profile or one without the entitlement; those last two cases are logged.
+  - Parsing is `NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile:)`, and the profile lookup is injected, so tests use fixture data.
+- Both sides give up on a token after 15 s and return null, because FCM/APNs hang without answering when offline. Both coalesce concurrent token requests into one FCM/APNs request, whose answer resolves them all. On Android a token arriving after the timeout is dropped (`activeTokenFetch`), so it can't answer a newer request.
+- Android fetches tokens through `TokenSource` (`FirebaseTokenSource` in production). The plugin's public no-argument constructor is what Flutter uses; tests pass a fake to the internal one.
+- Android tells "never asked" from "permanently denied" on API 33+ with a marker file in `noBackupFilesDir`, because Auto Backup would restore a SharedPreferences flag after a reinstall. It's written only when `onRequestPermissionsResult` has non-empty results; empty results mean the request was cancelled.
+- A config-change detach (rotation) keeps pending permission requests waiting for the answer in the recreated activity. Only the final `onDetachedFromActivity` resolves them with null. `onDetachedFromEngine` cancels pending timeouts and drops every pending token, permission and Settings dialog caller without answering, since the channel is gone; it clears `settingsDialog` before dismissing it, so the dismiss listener answers no one.
+- The Android Settings dialog is shared: concurrent calls wait for the one showing, and all of them resolve when it's dismissed.
+  - Both detach paths close it and resolve its callers with null, because its window belongs to the old activity. Dart can ask again after a rotation.
+  - It uses `Theme.DeviceDefault(.Light).Dialog.Alert`, chosen by the system's dark mode (`settingsDialogTheme`), not the host activity's launch theme.
+  - "Open Settings" falls back from the app's notification settings to its app details screen, and logs if neither exists.
+- Android only requests `POST_NOTIFICATIONS` when both the device and the host app's `targetSdkVersion` are 13+ (`hasRuntimePermission`). An app targeting 12L or lower gets the Settings dialog instead, because Android ignores its request and prompts by itself when it creates a notification channel.
+- A platform limitation to know about: on Android 11+, dismissing the system prompt (back, or a tap outside it) counts as a denial, and after two Android stops prompting. That user then gets the Settings dialog as if they had denied for good.
+- The plugin manifest declares `INTERNET` (the SDK talks to the backend) and `POST_NOTIFICATIONS`. The plugin's Gradle settings file is `android/settings.gradle.kts`; the build only works inside a host app, such as the example.
+- If Firebase isn't initialized (no `google-services.json`), Android logs and returns null instead of crashing.
+- iOS registers the plugin as an application delegate to receive `didRegisterForRemoteNotificationsWithDeviceToken`.
+- The iOS plugin is `@MainActor`. Flutter and UIKit call in on the main thread, so the `nonisolated` entry points (`register(with:)`, `handle`, the application delegate callbacks) wrap their bodies in `MainActor.assumeIsolated`. The podspec's `swift_version` is 5.9.
+- The iOS plugin's dependencies are injected through an internal initializer whose defaults are the real ones: the notification center (behind `NotificationAuthorizing`), the `registerForRemoteNotifications` call, the token timeout, the alert presenter and the provisioning profile lookup.
+- iOS builds with both CocoaPods and Swift Package Manager from the same files in `ios/notification_backend/Sources/notification_backend/`.
+  - `ios/notification_backend/Package.swift` is the Swift package. Its library is named `notification-backend` (hyphenated, which is how Flutter refers to plugin products), and it has no Flutter dependency; Flutter's generated packages provide `Flutter`, as in Flutter's plugin template.
+  - `ios/notification_backend.podspec` points `source_files` and `resource_bundles` at the same directory. Move or add files in both.
+  - The example builds with CocoaPods. To try SPM without changing global Flutter config, prefix commands with `FLUTTER_SWIFT_PACKAGE_MANAGER=true` (it doesn't override an explicitly set `flutter config` value), or use a throwaway copy of the example with `flutter: config: enable-swift-package-manager: true` in its pubspec. Don't commit the Xcode project changes that migration makes.
+- Both builds ship `PrivacyInfo.xcprivacy`: CocoaPods as the `notification_backend_privacy` resource bundle, SPM as a processed resource.
+  - It declares only what the SDK collects by itself once `init()` runs: the push token (`DeviceID`), and app version, OS name and version, subscription state and APNs environment (`OtherDataTypes`). Both are linked to the recipient, not used for tracking, and for app functionality.
+  - Whoever makes the SDK send another field automatically must add it to the manifest.
+  - Data the app passes in (`externalId`, `RecipientData`, `SubscriptionData`) is the app owner's to declare.
+  - The plugin doesn't track and uses no required-reason APIs; update the manifest if that changes.
+- iOS asks again for `.provisional` in `askForPermission`, to upgrade quiet delivery to full authorization. `getToken` treats `.provisional` as authorized. `requestAuthorization` errors are logged and count as not granted.
+- Concurrent iOS token requests share one `registerForRemoteNotifications` call; each request keeps its own timeout.
+- The iOS Settings alert is shared: concurrent calls wait for the one showing.
+  - If there's no presenter, or the presenter isn't in a window or is being dismissed, or presenting fails, the callers are resumed right away, so Dart can't hang.
+  - `topViewController()` prefers the `.foregroundActive` scene and its key window, falls back to the first scene and window, and logs when there's none.
+
+## Testing patterns
+
+- Dart tests never hit the network. `test/helpers/fake_backend.dart` provides `FakeBackend`, which records requests and answers like the backend does: `register/` with configurable UUIDs and `registerStatus` (201, or 200 for existing records), and `update_info/` with an empty 204. `answer(method, pathSuffix, ..., times:)` overrides matching requests (all of them, or the next `times`) with `FakeBackend.json(status, body)`, `FakeBackend.html(status)` or `FakeBackend.networkError`. `FakeBackend.noAnswer` never answers, to test timeouts. It injects itself through `http.runWithClient`, and `NotificationBackend` creates its `http.Client` in the first `init()`, so that must run inside `backend.run(...)`. Alternatively pass `httpClient: backend.client`. Service tests use `backend.backendClient()`. Construct test instances with `retryDelays: instantRetryDelays`, so retries don't wait for real.
+- `flutter_test` reports Android as `defaultTargetPlatform`, so payloads say `firebase`/`android`. Set `debugDefaultTargetPlatformOverride` (and reset it in a tear-down) to test iOS or unsupported platforms.
+- Also in the helpers: `useInMemoryPreferences(...)` seeds stored ids, and `FakeNotificationBackendPlatform` replaces `NotificationBackendPlatform.instance`, and `storedValue(key)` reads what the SDK persisted. Tests also call `PackageInfo.setMockInitialValues`.
+- Kotlin tests run under Robolectric at `sdk = [33]`, with a `FakeTokenSource` that answers right away or holds callbacks for `answer(index, token)`. Use `shadowOf(Looper.getMainLooper()).idleFor(...)` to run the 15 s timeout. Firebase is never initialized there, which the one test using the default constructor relies on.
+  - `setUp` sets the test app's `targetSdkVersion` to 33, because the library's test manifest declares none, and without it no permission is ever requested.
+  - `shadowOf(application).checkActivities(true)` makes unresolvable intents throw, which is how the Settings fallback is tested.
+  - Mockito runs as a `-javaagent` (the `mockitoAgent` configuration in `build.gradle.kts`), so there's no self-attach warning on JDK 21.
+- iOS tests (`RunnerTests`, a `@MainActor` XCTestCase) build the plugin with a `FakeNotificationCenter`, a registration closure that answers right away or never, a short timeout and a presenter.
+  - They cover the authorization branches, token coalescing, timeouts and no double resume, Settings alert coalescing and the cases where the alert can't be shown, the APNs environment from fixture provisioning profiles, plus `SettingsPrompt` parsing and token encoding.
+  - `FakeRegistrar` checks that `register(with:)` adds the method call and application delegates.
+  - `completeSettingsPrompts()` stands in for tapping an alert button, since `UIAlertAction` handlers can't be triggered from tests.
+  - Real prompts and APNs are left to the integration test.

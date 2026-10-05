@@ -1,0 +1,36 @@
+#
+# To learn more about a Podspec see http://guides.cocoapods.org/syntax/podspec.html.
+# Run `pod lib lint notification_backend.podspec` to validate before publishing.
+#
+Pod::Spec.new do |s|
+  s.name             = 'notification_backend'
+  s.version          = '0.0.1'
+  s.summary          = 'iOS side of the notification_backend Flutter plugin.'
+  s.description      = <<-DESC
+Asks for notification permission and hands the APNs token, OS version and APNs
+environment to the notification_backend Flutter plugin, which registers the
+device with the notification service hosted by Zaur Labs.
+                       DESC
+  s.homepage         = 'https://github.com/Zaur-Labs-ApS/notification-sdks'
+  s.license          = { :type => 'MIT', :file => '../LICENSE' }
+  s.author           = 'Zaur Labs ApS'
+  s.source           = { :path => '.' }
+  # The same files the Swift package in notification_backend/ builds, so
+  # CocoaPods and Swift Package Manager apps get identical code.
+  s.source_files = 'notification_backend/Sources/notification_backend/**/*.swift'
+  s.dependency 'Flutter'
+  s.platform = :ios, '15.0'
+
+  # Flutter.framework does not contain a i386 slice.
+  s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386' }
+  s.swift_version = '5.9'
+
+  # The privacy manifest declares only what the SDK collects by itself once
+  # init() runs: the push token, app and OS versions, subscription state and
+  # APNs environment. Whoever makes the SDK send another field automatically
+  # must add it there. Data the app passes in (externalId, RecipientData,
+  # SubscriptionData) is the app owner's to declare. The plugin doesn't track
+  # and uses no required-reason APIs. See
+  # https://developer.apple.com/documentation/bundleresources/privacy_manifest_files
+  s.resource_bundles = {'notification_backend_privacy' => ['notification_backend/Sources/notification_backend/PrivacyInfo.xcprivacy']}
+end
