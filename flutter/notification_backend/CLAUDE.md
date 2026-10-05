@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Flutter plugin `notification_backend`: registers a device with the notification backend, the service Zaur Labs hosts for applications (app owners don't run it themselves), and keeps its push token in sync. Dart handles all HTTP and state; the native code only asks for permission and fetches the push token. See the repo-root `CLAUDE.md` for CI, hooks and the backend repo.
+Flutter plugin `notification_backend`: registers a device with the notification backend, the service Zaur Labs hosts for applications (app owners don't run it themselves), and keeps its push token in sync. Dart handles all HTTP and state. The native code asks for permission and returns the push token, the OS version and, on iOS, the APNs environment. See the repo-root `CLAUDE.md` for CI, hooks and the backend repo.
 
 ## Commands
 
@@ -73,7 +73,7 @@ cd example && flutter run \
   - Each attempt times out after `requestTimeout`, and failures are retried once per `retryDelays` entry.
   - A 503 is always retried. A network error, a timeout, a 502 or a 504 is retried only for idempotent requests, because the backend may have handled the request anyway.
   - Idempotent means updates, recipient register with an `external_id`, and subscription register with a token. An anonymous recipient register or a token-less subscription register would create duplicates.
-- Every request goes through `checkedResponse` (`src/common.dart`): only 200/201/204 count as success. Anything else, a network error or a timeout throws `NotificationBackendException` (`src/notification_backend_exception.dart`). It carries `statusCode` (null if unreachable or timed out) and the decoded JSON error body as `errors`, so callers can branch on `isNotFound`, `hasErrorFor('recipient_id')` or `errorCode`. `uuidFromResponse` accepts 200 or 201 and throws when there's no string `uuid`. Ids and the last-sent token are stored only after a successful answer. Errors propagate out of `init()` and `askForPermission()`.
+- Every request goes through `checkedResponse` (`src/common.dart`): only 200/201/204 count as success. Anything else, a network error or a timeout throws `NotificationBackendException` (`src/notification_backend_exception.dart`). It carries `statusCode` (null if unreachable or timed out) and the decoded JSON error body as `errors`, so callers can branch on `isNotFound`, `hasErrorFor('recipient_id')` or `errorCode`. `uuidFromResponse` accepts 200 or 201 and throws when there's no string `uuid`. Ids and the last-sent token are stored only after a successful answer. Errors propagate out of `init()`, `askForPermission()` and `logout()`.
 - Recovery from stale ids lives in the services, and each case retries at most once:
   - A 404 on recipient update calls `RecipientService.reregisterRecipient`. It clears all stored ids, because the backend cascades subscriptions with recipients, and registers again. The sync in `init()` then registers the subscription again if the device has a token.
   - In `SubscriptionService.createUpdateSubscription`, a 404 on update, or a 400 keyed `provider_token` (another subscription has the token), falls back to `POST register/`. The backend moves the token's subscription to this recipient, and its uuid is adopted.

@@ -1,13 +1,30 @@
 name: Unittests
 
+# Only changes to the SDK code or this workflow run the tests; documentation
+# alone doesn't. If these jobs become required checks, note that a skipped
+# workflow never reports them.
 on:
   pull_request:
     branches: [main]
+    paths:
+      - "flutter/**"
+      - "!flutter/**/*.md"
+      - ".github/workflows/unittests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "flutter/**"
+      - "!flutter/**/*.md"
+      - ".github/workflows/unittests.yml"
+  workflow_dispatch:
 
-# A new push to the PR replaces the run for the previous one.
+permissions:
+  contents: read
+
+# A new push to a PR replaces the run for the previous one; runs on main all finish.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   FLUTTER_VERSION: 3.41.7
@@ -20,6 +37,7 @@ jobs:
   flutter:
     name: Flutter
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -49,6 +67,7 @@ jobs:
   android:
     name: Android
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -88,6 +107,7 @@ jobs:
   ios:
     name: iOS
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -102,12 +122,16 @@ jobs:
         working-directory: flutter/notification_backend/example
         run: flutter build ios --config-only --simulator
 
-      # Simulator names change with each Xcode release, so use whichever iPhone the runner has.
+      # Simulator names change with each Xcode release, so take the newest iOS
+      # runtime the runner has and the first iPhone on it by name.
       - name: Pick a simulator
         id: simulator
         run: |
+          runtime=$(xcrun simctl list runtimes available --json \
+            | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier')
           udid=$(xcrun simctl list devices available --json \
-            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+            | jq -r --arg runtime "$runtime" '[.devices[$runtime][]? | select(.name | startswith("iPhone"))] | sort_by(.name) | first | .udid')
+          echo "Using $runtime, simulator $udid"
           if [ -z "$udid" ] || [ "$udid" = "null" ]; then
             echo "No iPhone simulator available" >&2
             xcrun simctl list devices available
