@@ -77,13 +77,44 @@ void main() {
       expect(await notificationBackend.recipients.getRecipientId(), 'recipient-uuid');
     });
 
-    test('does not create a subscription before permission is asked', () async {
+    test('does not create a subscription without permission', () async {
+      await init();
+
+      expect(backend.requestsTo('POST', '/subscriptions/register/'), isEmpty);
+    });
+
+    test('registers the device when notifications are already enabled', () async {
+      // Android below 13 enables notifications without asking.
       platform.token = 'device-token';
 
       await init();
 
-      expect(backend.requestsTo('POST', '/subscriptions/register/'), isEmpty);
-      expect(platform.getTokenCalls, 0);
+      final register = backend.requestsTo('POST', '/subscriptions/register/');
+      expect(register.single.body['recipient_id'], 'recipient-uuid');
+      expect(register.single.body['provider_token'], 'device-token');
+    });
+
+    test('can be retried after it failed', () async {
+      backend.answer('POST', '/recipients/register/', FakeBackend.networkError, times: 1);
+      await expectLater(init(), throwsA(isA<NotificationBackendException>()));
+
+      await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl));
+
+      expect(backend.requestsTo('POST', '/recipients/register/'), hasLength(2));
+      expect(await notificationBackend.recipients.getRecipientId(), 'recipient-uuid');
+    });
+
+    test('can be called again to send changed recipient data', () async {
+      await init();
+
+      await backend.run(() => notificationBackend.init(
+            applicationId: applicationId,
+            baseUrl: baseUrl,
+            recipientData: RecipientData(email: 'jane@example.com'),
+          ));
+
+      final update = backend.requestsTo('PUT', '/recipients/recipient-uuid/update_info/');
+      expect(update.single.body['email'], 'jane@example.com');
     });
 
     test('updates the stored recipient on later launches', () async {
@@ -252,13 +283,45 @@ void main() {
       expect(await notificationBackend.recipients.getRecipientId(), 'new-recipient');
     });
 
-    test('returns false without a recipient', () async {
-      backend.answer('POST', '/recipients/register/', FakeBackend.networkError);
-      await expectLater(init(), throwsA(isA<NotificationBackendException>()));
+    test('registers the recipient first when init could not', () async {
+      backend.answer('POST', '/recipients/register/', FakeBackend.networkError, times: 1);
+      await expectLater(init(externalId: 'user-1'), throwsA(isA<NotificationBackendException>()));
       platform.permissionToken = 'device-token';
 
-      expect(await notificationBackend.askForPermission(), isFalse);
-      expect(backend.requestsTo('POST', '/subscriptions/register/'), isEmpty);
+      expect(await notificationBackend.askForPermission(), isTrue);
+
+      expect(backend.requestsTo('POST', '/recipients/register/').last.body['external_id'], 'user-1');
+      expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['recipient_id'], 'recipient-uuid');
+    });
+
+    test('throws before init is called', () async {
+      await expectLater(notificationBackend.askForPermission(), throwsStateError);
+      expect(platform.askForPermissionCalls, 0);
+    });
+
+    test('waits for a running init', () async {
+      platform.permissionToken = 'device-token';
+      useInMemoryPreferences();
+
+      await backend.run(() async {
+        final initializing = notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl);
+        final subscribed = notificationBackend.askForPermission();
+        await initializing;
+        expect(await subscribed, isTrue);
+      });
+
+      expect(backend.requests.map((request) => request.path).first, endsWith('/recipients/register/'));
+      expect(backend.requestsTo('POST', '/subscriptions/register/'), hasLength(1));
+    });
+
+    test('registers one subscription when called twice at once', () async {
+      await init();
+      platform.permissionToken = 'device-token';
+
+      await Future.wait([notificationBackend.askForPermission(), notificationBackend.askForPermission()]);
+
+      expect(backend.requestsTo('POST', '/subscriptions/register/'), hasLength(1));
+      expect(backend.requestsTo('PUT', '/subscriptions/subscription-uuid/update_info/'), hasLength(1));
     });
   });
 
@@ -311,8 +374,60 @@ void main() {
       expect(update.single.body['is_subscribed'], isFalse);
     });
 
-    test('does nothing before the user has a subscription', () async {
+    test('registers the device when notifications were enabled in Settings', () async {
       await init();
+      backend.requests.clear();
+
+      platform.token = 'device-token';
+      await resumeApp();
+
+      expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['provider_token'], 'device-token');
+    });
+
+    test('does nothing while notifications stay disabled', () async {
+      await init();
+      backend.requests.clear();
+
+      await resumeApp();
+
+      expect(backend.requests, isEmpty);
+    });
+
+    test('ignores a resume while init is still setting up', () async {
+      useInMemoryPreferences();
+
+      await backend.run(() async {
+        final initializing = notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl);
+        await resumeApp();
+        await initializing;
+      });
+
+      expect(backend.requestsTo('POST', '/recipients/register/'), hasLength(1));
+    });
+
+    test('reports sync errors to FlutterError.onError instead of throwing', () async {
+      final reported = <FlutterErrorDetails>[];
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      platform.token = 'device-token';
+      await init(storedTokens: returningUser);
+
+      platform.token = 'rotated-token';
+      backend.answer('PUT', '/subscriptions/existing-subscription/update_info/', () => FakeBackend.json(500, {}));
+      await resumeApp();
+      backend.answer('PUT', '/subscriptions/existing-subscription/update_info/', FakeBackend.networkError);
+      await resumeApp();
+
+      expect(reported.map((details) => details.library), everyElement('notification_backend'));
+      expect(reported.map((details) => details.exception), everyElement(isA<NotificationBackendException>()));
+      // Being offline is expected, so only that one is silent.
+      expect(reported.map((details) => details.silent), [false, true]);
+    });
+
+    test('stops after dispose', () async {
+      await init();
+      notificationBackend.dispose();
       backend.requests.clear();
 
       platform.token = 'device-token';

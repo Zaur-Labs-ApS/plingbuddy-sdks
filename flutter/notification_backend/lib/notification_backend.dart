@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:notification_backend/common.dart';
+import 'package:notification_backend/notification_backend_exception.dart';
 import 'package:notification_backend/recipients.dart';
 import 'package:notification_backend/subscriptions.dart';
 import 'package:notification_backend/token_store.dart';
@@ -9,26 +12,39 @@ import 'notification_backend_platform_interface.dart';
 
 export 'notification_backend_exception.dart';
 
+/// Registers this device with the notification backend and keeps its push
+/// token in sync.
+///
+/// Call [init] once at startup, then [askForPermission] when the app wants to
+/// offer notifications. Every backend write runs one at a time, in the order
+/// it was requested, so overlapping calls and app resumes can't race.
 class NotificationBackend {
   static const _defaultBaseUrl = 'https://api.yourdomain.com';
-  Uri _baseUrl = Uri.parse(_defaultBaseUrl);
 
   AppLifecycleListener? _lifecycleListener;
-  late final TokenStore _tokenStore;
-  late final RecipientService recipients;
-  late final SubscriptionService subscriptions;
+  late RecipientService recipients;
+  late SubscriptionService subscriptions;
 
-  late final PackageInfo _packageInfo;
+  PackageInfo? _packageInfo;
+  String? _operatingSystemVersion;
   String? _externalId;
   RecipientData? _recipientData;
 
+  /// Completes once the services from the latest [init] are set up.
+  Future<void>? _ready;
+
+  /// The tail of the serial queue of backend writes, see [_enqueue].
+  Future<void> _queue = Future.value();
+
   /// Connects this device to the application [applicationId] on the backend
   /// at [baseUrl]: registers or updates the recipient (with [externalId] and
-  /// [recipientData]) and syncs the push token if the device is subscribed.
+  /// [recipientData]) and syncs the push token if notifications are enabled.
   ///
-  /// Ids stored for another [applicationId] or backend are discarded. If the
-  /// backend no longer knows the stored recipient, a new one is registered and
-  /// the device's subscription registered again under it.
+  /// It's safe to call again, for example to retry after it failed or to send
+  /// changed [recipientData]. Ids stored for another [applicationId] or
+  /// backend are discarded. If the backend no longer knows the stored
+  /// recipient, a new one is registered and the device registered again
+  /// under it.
   ///
   /// Throws a [NotificationBackendException] if the backend refuses a request
   /// or can't be reached, and an [UnsupportedError] on platforms other than
@@ -37,57 +53,43 @@ class NotificationBackend {
     // Fail before the native calls below, which would otherwise throw a
     // MissingPluginException that doesn't say what's wrong.
     currentPlatformNames();
-    _baseUrl = Uri.parse(baseUrl);
     _externalId = externalId;
     _recipientData = recipientData;
 
-    _lifecycleListener ??= AppLifecycleListener(
-      onResume: _syncToken
-    );
-    _packageInfo = await PackageInfo.fromPlatform();
-    final operatingSystemVersion = await NotificationBackendPlatform.instance.getOperatingSystemVersion() ?? '';
+    final ready = _enqueue(() => _setUp(applicationId: applicationId, baseUrl: Uri.parse(baseUrl)));
+    _ready = ready;
+    await ready;
 
-    _tokenStore = TokenStore();
-    recipients = RecipientService(tokenStore: _tokenStore, applicationId: applicationId, baseUrl: _baseUrl);
-    subscriptions = SubscriptionService(tokenStore: _tokenStore, applicationId: applicationId, baseUrl: _baseUrl, packageInfo: _packageInfo, operatingSystemVersion: operatingSystemVersion);
+    // Only now, so a resume during setup can't reach services that don't exist yet.
+    _lifecycleListener ??= AppLifecycleListener(onResume: _syncOnResume);
 
-    await _tokenStore.load(scope: tokenScope(applicationId: applicationId, baseUrl: _baseUrl));
-    final hadSubscription = await subscriptions.getSubscriptionId() != null;
-    await recipients.createUpdateRecipient(externalId: externalId, recipientData: recipientData);
-
-    final recipientId = await recipients.getRecipientId();
-    if (hadSubscription && recipientId != null && await subscriptions.getSubscriptionId() == null) {
-      // The recipient was registered again, and the backend deleted the old
-      // subscription with the old recipient.
-      await subscriptions.createUpdateSubscription(
-        recipientId: recipientId,
-        token: await NotificationBackendPlatform.instance.getToken(),
-        reregisterRecipient: _reregisterRecipient,
-      );
-    }
-    await _syncToken();
+    await _enqueue(() async {
+      await recipients.createUpdateRecipient(externalId: externalId, recipientData: recipientData);
+      await _syncToken();
+    });
   }
 
   /// Asks the user for notification permission and records the answer as
-  /// this device's subscription. Returns whether the device is subscribed, or
-  /// false if no recipient is registered yet.
+  /// this device's subscription. Returns whether the device is subscribed.
   ///
-  /// Throws a [NotificationBackendException] if the backend refuses the
-  /// subscription or can't be reached.
+  /// Waits for a running [init] to finish, and registers the recipient first
+  /// if [init] couldn't.
+  ///
+  /// Throws a [StateError] if [init] was never called, the error [init] failed
+  /// with if its setup failed, and a [NotificationBackendException] if the
+  /// backend refuses the subscription or can't be reached.
   Future<bool> askForPermission() async {
-    String? token = await NotificationBackendPlatform.instance.askForPermission();
-    String? recipientId = await recipients.getRecipientId();
+    await _whenReady();
+    final token = await NotificationBackendPlatform.instance.askForPermission();
 
-    if (recipientId == null) {
-      return false;
-    }
-
-    await subscriptions.createUpdateSubscription(
-      recipientId: recipientId,
-      token: token,
-      reregisterRecipient: _reregisterRecipient,
-    );
-    return token != null;
+    return _enqueue(() async {
+      await subscriptions.createUpdateSubscription(
+        recipientId: await _ensureRecipient(),
+        token: token,
+        reregisterRecipient: _reregisterRecipient,
+      );
+      return token != null;
+    });
   }
 
   Future<String?> getToken() async {
@@ -95,17 +97,66 @@ class NotificationBackend {
     return token;
   }
 
-  Future<void> _syncToken() async {
-    String? recipientId = await recipients.getRecipientId();
-    String? subscriptionId = await subscriptions.getSubscriptionId();
+  /// Stops syncing the push token when the app resumes. [init] starts it again.
+  void dispose() {
+    _lifecycleListener?.dispose();
+    _lifecycleListener = null;
+  }
 
-    if (recipientId == null || subscriptionId == null) {
+  Future<void> _setUp({required String applicationId, required Uri baseUrl}) async {
+    final packageInfo = _packageInfo ??= await PackageInfo.fromPlatform();
+    final operatingSystemVersion =
+        _operatingSystemVersion ??= await NotificationBackendPlatform.instance.getOperatingSystemVersion() ?? '';
+
+    final tokenStore = TokenStore();
+    await tokenStore.load(scope: tokenScope(applicationId: applicationId, baseUrl: baseUrl));
+    recipients = RecipientService(tokenStore: tokenStore, applicationId: applicationId, baseUrl: baseUrl);
+    subscriptions = SubscriptionService(
+      tokenStore: tokenStore,
+      applicationId: applicationId,
+      baseUrl: baseUrl,
+      packageInfo: packageInfo,
+      operatingSystemVersion: operatingSystemVersion,
+    );
+  }
+
+  Future<void> _whenReady() {
+    final ready = _ready;
+    if (ready == null) {
+      throw StateError('Call NotificationBackend.init() before using it.');
+    }
+    return ready;
+  }
+
+  /// Runs [operation] after every write queued before it, even failed ones.
+  /// [operation] must not call [_enqueue] itself, or it would wait for itself.
+  Future<T> _enqueue<T>(Future<T> Function() operation) {
+    final result = _queue.then((_) => operation());
+    _queue = result.then((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  Future<String> _ensureRecipient() async {
+    return await recipients.getRecipientId() ??
+        await recipients.createRecipient(
+          payload: recipients.getPayload(externalId: _externalId, recipientData: _recipientData),
+        );
+  }
+
+  /// Sends the native push token to the backend if it changed since it was
+  /// last sent. Registers the device if it has a token but no subscription,
+  /// which happens when permission was granted outside [askForPermission]:
+  /// by default below Android 13, or by the user in iOS Settings.
+  Future<void> _syncToken() async {
+    final recipientId = await recipients.getRecipientId();
+    if (recipientId == null) return;
+
+    final token = await NotificationBackendPlatform.instance.getToken();
+    if (await subscriptions.getSubscriptionId() == null) {
+      if (token == null) return;
+    } else if (token == await subscriptions.getLastSeenToken()) {
       return;
     }
-
-    final String? token = await NotificationBackendPlatform.instance.getToken();
-    final String? lastSeenDeviceToken = await subscriptions.getLastSeenToken();
-    if (token == lastSeenDeviceToken) return;
 
     await subscriptions.createUpdateSubscription(
       recipientId: recipientId,
@@ -114,8 +165,22 @@ class NotificationBackend {
     );
   }
 
+  /// A resume has no caller to hand errors to, so they go to
+  /// [FlutterError.onError], where apps usually log or report them. An
+  /// unreachable backend is expected (the device is offline), so it's marked
+  /// silent and only printed in debug builds.
+  void _syncOnResume() {
+    unawaited(_whenReady().then((_) => _enqueue(_syncToken)).catchError((Object error, StackTrace stackTrace) {
+      FlutterError.reportError(FlutterErrorDetails(
+        exception: error,
+        stack: stackTrace,
+        library: 'notification_backend',
+        context: ErrorDescription('while syncing the push token after the app resumed'),
+        silent: error is NotificationBackendException && error.statusCode == null,
+      ));
+    }));
+  }
+
   Future<String> _reregisterRecipient() =>
       recipients.reregisterRecipient(externalId: _externalId, recipientData: _recipientData);
-
-  void dispose() => _lifecycleListener?.dispose();
 }
