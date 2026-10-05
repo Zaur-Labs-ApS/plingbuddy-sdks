@@ -2,71 +2,132 @@ import Flutter
 import UIKit
 import UserNotifications
 
+/// The parts of `UNUserNotificationCenter` the plugin uses, so tests can replace it.
+@MainActor
+protocol NotificationAuthorizing {
+  /// Returns whether, and how, the user has authorized notifications.
+  func authorizationStatus() async -> UNAuthorizationStatus
+
+  /// Shows the system prompt if the user hasn't answered it yet and returns
+  /// whether notifications are authorized.
+  func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool
+}
+
+extension UNUserNotificationCenter: NotificationAuthorizing {
+  func authorizationStatus() async -> UNAuthorizationStatus {
+    await notificationSettings().authorizationStatus
+  }
+}
+
+/// The iOS side of the `notification_backend` plugin: asks for notification
+/// permission, offering to open Settings once iOS won't prompt any more, and
+/// hands Dart the hex-encoded APNs token and the OS version. Dart does all
+/// talking to the backend.
+///
+/// Everything runs on the main actor. Flutter and UIKit call in on the main
+/// thread, which the `nonisolated` entry points assume.
+@MainActor
 public class NotificationBackendPlugin: NSObject, FlutterPlugin {
+  private let notificationCenter: NotificationAuthorizing
+  private let registerForRemoteNotifications: @MainActor () -> Void
+  private let tokenRequestTimeout: TimeInterval
+  private let presenter: @MainActor () -> UIViewController?
+
   /// Callers waiting for APNs to hand back a device token, keyed so a timeout
   /// only resolves its own request.
   private var pendingTokenRequests: [UUID: CheckedContinuation<String?, Never>] = [:]
 
-  /// APNs neither succeeds nor fails while it can't reach Apple's servers
-  /// (offline device, stuck simulator), so give up after this long.
-  private static let tokenRequestTimeout: TimeInterval = 15
+  /// Callers waiting for the Settings alert that is showing to be answered.
+  private var pendingSettingsPrompts: [CheckedContinuation<Void, Never>] = []
 
-  public static func register(with registrar: FlutterPluginRegistrar) {
-    let channel = FlutterMethodChannel(name: "notification_backend", binaryMessenger: registrar.messenger())
-    let instance = NotificationBackendPlugin()
-    registrar.addMethodCallDelegate(instance, channel: channel)
-    // Needed to receive the didRegisterForRemoteNotifications callbacks below.
-    registrar.addApplicationDelegate(instance)
+  /// Creates the plugin. The defaults are the real system services; tests
+  /// pass fakes.
+  ///
+  /// - Parameters:
+  ///   - notificationCenter: Reads and requests notification authorization.
+  ///   - registerForRemoteNotifications: Asks APNs for a token, which arrives
+  ///     through the application delegate callbacks below.
+  ///   - tokenRequestTimeout: How long to wait for APNs, which neither succeeds
+  ///     nor fails while it can't reach Apple's servers (offline device, stuck
+  ///     simulator).
+  ///   - presenter: Returns the view controller to show the Settings alert on.
+  init(
+    notificationCenter: NotificationAuthorizing = UNUserNotificationCenter.current(),
+    registerForRemoteNotifications: @escaping @MainActor () -> Void = { UIApplication.shared.registerForRemoteNotifications() },
+    tokenRequestTimeout: TimeInterval = 15,
+    presenter: @escaping @MainActor () -> UIViewController? = { NotificationBackendPlugin.topViewController() }
+  ) {
+    self.notificationCenter = notificationCenter
+    self.registerForRemoteNotifications = registerForRemoteNotifications
+    self.tokenRequestTimeout = tokenRequestTimeout
+    self.presenter = presenter
   }
 
-  public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
-    switch call.method {
-    case "askForPermission":
-      let settingsPrompt = SettingsPrompt(arguments: call.arguments)
-      Task { @MainActor in
-        result(await self.askForPermission(settingsPrompt: settingsPrompt))
-      }
-    case "getToken":
-      Task { @MainActor in
-        result(await self.getToken())
-      }
-    case "getOperatingSystemVersion":
-      result(UIDevice.current.systemVersion)
-    default:
-      result(FlutterMethodNotImplemented)
+  public nonisolated static func register(with registrar: FlutterPluginRegistrar) {
+    MainActor.assumeIsolated {
+      register(NotificationBackendPlugin(), with: registrar)
     }
   }
 
-  /// Prompts for permission if the user hasn't been asked yet. If they previously
-  /// denied it, shows an alert offering to open the app's notification settings.
-  /// Returns the APNs token when authorized, otherwise nil.
-  @MainActor
-  private func askForPermission(settingsPrompt: SettingsPrompt) async -> String? {
-    let center = UNUserNotificationCenter.current()
-    let settings = await center.notificationSettings()
+  /// Connects `plugin` to the method channel and, so it receives the
+  /// `didRegisterForRemoteNotifications` callbacks, to the application delegate.
+  static func register(_ plugin: NotificationBackendPlugin, with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(name: "notification_backend", binaryMessenger: registrar.messenger())
+    registrar.addMethodCallDelegate(plugin, channel: channel)
+    registrar.addApplicationDelegate(plugin)
+  }
 
-    switch settings.authorizationStatus {
-    case .notDetermined:
-      let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+  public nonisolated func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    MainActor.assumeIsolated {
+      switch call.method {
+      case "askForPermission":
+        let settingsPrompt = SettingsPrompt(arguments: call.arguments)
+        Task {
+          result(await self.askForPermission(settingsPrompt: settingsPrompt))
+        }
+      case "getToken":
+        Task {
+          result(await self.getToken())
+        }
+      case "getOperatingSystemVersion":
+        result(UIDevice.current.systemVersion)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  /// Prompts for permission if the user hasn't been asked yet, or was only
+  /// given provisional (quiet) delivery. If they previously denied it, shows
+  /// an alert offering to open the app's notification settings. Returns the
+  /// APNs token when authorized, otherwise nil.
+  func askForPermission(settingsPrompt: SettingsPrompt) async -> String? {
+    switch await notificationCenter.authorizationStatus() {
+    case .notDetermined, .provisional:
+      let granted: Bool
+      do {
+        granted = try await notificationCenter.requestAuthorization(options: [.alert, .sound, .badge])
+      } catch {
+        NSLog("notification_backend: requesting notification authorization failed: \(error)")
+        granted = false
+      }
       return granted ? await registerForToken() : nil
     case .denied:
       // iOS won't show the system prompt again, so offer to send the user to Settings.
       // The resume check picks up the token once they come back.
       await showSettingsPrompt(settingsPrompt)
       return nil
-    case .authorized, .provisional, .ephemeral:
+    case .authorized, .ephemeral:
       return await registerForToken()
     @unknown default:
       return nil
     }
   }
 
-  /// Returns the APNs token if notifications are authorized, without ever prompting.
-  @MainActor
-  private func getToken() async -> String? {
-    let settings = await UNUserNotificationCenter.current().notificationSettings()
-
-    switch settings.authorizationStatus {
+  /// Returns the APNs token if notifications are authorized, provisionally
+  /// included, without ever prompting.
+  func getToken() async -> String? {
+    switch await notificationCenter.authorizationStatus() {
     case .authorized, .provisional, .ephemeral:
       return await registerForToken()
     default:
@@ -74,56 +135,91 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
     }
   }
 
-  @MainActor
+  /// Asks APNs for the token and waits up to `tokenRequestTimeout`. Requests
+  /// made while one is waiting share its registration and its answer.
   private func registerForToken() async -> String? {
     let requestId = UUID()
     return await withCheckedContinuation { continuation in
+      let registrationInFlight = !pendingTokenRequests.isEmpty
       pendingTokenRequests[requestId] = continuation
-      UIApplication.shared.registerForRemoteNotifications()
 
-      DispatchQueue.main.asyncAfter(deadline: .now() + Self.tokenRequestTimeout) {
+      DispatchQueue.main.asyncAfter(deadline: .now() + tokenRequestTimeout) {
         guard let pending = self.pendingTokenRequests.removeValue(forKey: requestId) else { return }
         NSLog("notification_backend: timed out waiting for an APNs token")
         pending.resume(returning: nil)
       }
+
+      if !registrationInFlight {
+        registerForRemoteNotifications()
+      }
     }
+  }
+
+  private func completeTokenRequests(with token: String?) {
+    let requests = pendingTokenRequests
+    pendingTokenRequests.removeAll()
+    requests.values.forEach { $0.resume(returning: token) }
   }
 
   /// Shows an alert explaining that notifications are off, and opens Settings
-  /// if the user chooses to. Returns once the alert has been dismissed.
-  @MainActor
+  /// if the user chooses to. Returns once the alert has been answered, or right
+  /// away if it can't be shown. Calls made while it's showing wait for it.
   private func showSettingsPrompt(_ prompt: SettingsPrompt) async {
-    guard let presenter = topViewController() else { return }
-
     await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      pendingSettingsPrompts.append(continuation)
+      if pendingSettingsPrompts.count > 1 { return }
+
+      // `present` does nothing, without calling back, on a view controller that
+      // isn't in a window or is going away, which would leave Dart waiting.
+      guard let presenter = presenter(), presenter.viewIfLoaded?.window != nil, !presenter.isBeingDismissed else {
+        NSLog("notification_backend: no view controller to show the notification settings alert on")
+        completeSettingsPrompts()
+        return
+      }
+
       let alert = UIAlertController(title: prompt.title, message: prompt.message, preferredStyle: .alert)
       alert.addAction(UIAlertAction(title: prompt.cancelButton, style: .cancel) { _ in
-        continuation.resume()
+        self.completeSettingsPrompts()
       })
       alert.addAction(UIAlertAction(title: prompt.openSettingsButton, style: .default) { _ in
         self.openNotificationSettings()
-        continuation.resume()
+        self.completeSettingsPrompts()
       })
       alert.preferredAction = alert.actions.last
       presenter.present(alert, animated: true)
+
+      if alert.presentingViewController == nil {
+        NSLog("notification_backend: could not present the notification settings alert")
+        completeSettingsPrompts()
+      }
     }
   }
 
-  @MainActor
-  private func topViewController() -> UIViewController? {
-    let window = UIApplication.shared.connectedScenes
-      .compactMap { $0 as? UIWindowScene }
-      .flatMap { $0.windows }
-      .first { $0.isKeyWindow }
+  /// Resumes everyone waiting for the Settings alert.
+  func completeSettingsPrompts() {
+    let prompts = pendingSettingsPrompts
+    pendingSettingsPrompts.removeAll()
+    prompts.forEach { $0.resume() }
+  }
 
-    var top = window?.rootViewController
-    while let presented = top?.presentedViewController {
+  /// Returns the view controller on top of the key window of the foreground
+  /// scene, falling back to any scene and window during launch or activation,
+  /// or nil if the app has no window yet.
+  static func topViewController() -> UIViewController? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+    let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first
+
+    guard var top = window?.rootViewController else {
+      NSLog("notification_backend: found no window to show the notification settings alert in")
+      return nil
+    }
+    while let presented = top.presentedViewController {
       top = presented
     }
     return top
   }
 
-  @MainActor
   private func openNotificationSettings() {
     let urlString: String
     if #available(iOS 16.0, *) {
@@ -137,31 +233,29 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
   }
 
   /// APNs hands over the token as raw bytes; backends expect it hex-encoded.
-  static func tokenString(from deviceToken: Data) -> String {
+  nonisolated static func tokenString(from deviceToken: Data) -> String {
     deviceToken.map { String(format: "%02x", $0) }.joined()
-  }
-
-  private func completeTokenRequests(with token: String?) {
-    let requests = pendingTokenRequests
-    pendingTokenRequests.removeAll()
-    requests.values.forEach { $0.resume(returning: token) }
   }
 
   // MARK: - UIApplicationDelegate
 
-  public func application(
+  public nonisolated func application(
     _ application: UIApplication,
     didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
   ) {
-    completeTokenRequests(with: Self.tokenString(from: deviceToken))
+    MainActor.assumeIsolated {
+      completeTokenRequests(with: Self.tokenString(from: deviceToken))
+    }
   }
 
-  public func application(
+  public nonisolated func application(
     _ application: UIApplication,
     didFailToRegisterForRemoteNotificationsWithError error: Error
   ) {
     NSLog("notification_backend: failed to register for remote notifications: \(error)")
-    completeTokenRequests(with: nil)
+    MainActor.assumeIsolated {
+      completeTokenRequests(with: nil)
+    }
   }
 }
 

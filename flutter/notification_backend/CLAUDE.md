@@ -86,6 +86,13 @@ Run the example against a backend: `cd example && flutter run --dart-define=BACK
 - The plugin manifest declares `INTERNET` (the SDK talks to the backend) and `POST_NOTIFICATIONS`. The plugin's Gradle settings file is `android/settings.gradle.kts`; the build only works inside a host app, such as the example.
 - If Firebase isn't initialized (no `google-services.json`), Android logs and returns null instead of crashing.
 - iOS registers the plugin as an application delegate to receive `didRegisterForRemoteNotificationsWithDeviceToken`.
+- The iOS plugin is `@MainActor`. Flutter and UIKit call in on the main thread, so the `nonisolated` entry points (`register(with:)`, `handle`, the application delegate callbacks) wrap their bodies in `MainActor.assumeIsolated`. The podspec's `swift_version` is 5.9.
+- The iOS plugin's dependencies are injected through an internal initializer whose defaults are the real ones: the notification center (behind `NotificationAuthorizing`), the `registerForRemoteNotifications` call, the token timeout and the alert presenter.
+- iOS asks again for `.provisional` in `askForPermission`, to upgrade quiet delivery to full authorization. `getToken` treats `.provisional` as authorized. `requestAuthorization` errors are logged and count as not granted.
+- Concurrent iOS token requests share one `registerForRemoteNotifications` call; each request keeps its own timeout.
+- The iOS Settings alert is shared: concurrent calls wait for the one showing.
+  - If there's no presenter, or the presenter isn't in a window or is being dismissed, or presenting fails, the callers are resumed right away, so Dart can't hang.
+  - `topViewController()` prefers the `.foregroundActive` scene and its key window, falls back to the first scene and window, and logs when there's none.
 
 ## Testing patterns
 
@@ -96,4 +103,8 @@ Run the example against a backend: `cd example && flutter run --dart-define=BACK
   - `setUp` sets the test app's `targetSdkVersion` to 33, because the library's test manifest declares none, and without it no permission is ever requested.
   - `shadowOf(application).checkActivities(true)` makes unresolvable intents throw, which is how the Settings fallback is tested.
   - Mockito runs as a `-javaagent` (the `mockitoAgent` configuration in `build.gradle.kts`), so there's no self-attach warning on JDK 21.
-- iOS tests can't exercise real permission prompts or APNs. They cover method dispatch, `SettingsPrompt` parsing and token encoding.
+- iOS tests (`RunnerTests`, a `@MainActor` XCTestCase) build the plugin with a `FakeNotificationCenter`, a registration closure that answers right away or never, a short timeout and a presenter.
+  - They cover the authorization branches, token coalescing, timeouts and no double resume, Settings alert coalescing and the cases where the alert can't be shown, plus `SettingsPrompt` parsing and token encoding.
+  - `FakeRegistrar` checks that `register(with:)` adds the method call and application delegates.
+  - `completeSettingsPrompts()` stands in for tapping an alert button, since `UIAlertAction` handlers can't be triggered from tests.
+  - Real prompts and APNs are left to the integration test.
