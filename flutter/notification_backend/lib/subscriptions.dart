@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:notification_backend/common.dart';
 import 'package:notification_backend/notification_backend_exception.dart';
@@ -48,29 +47,39 @@ class SubscriptionService {
     return await _tokenStore.getToken(key: lastSeenDeviceTokenSPKey);
   }
 
-  String getProviderByPlatform() {
-    if (Platform.isIOS) {
-      return "apple";
-    } else if (Platform.isAndroid) {
-      return "firebase";
-    }
-    return "unknown";
-  }
-
-  /// Builds the JSON body describing this device for the subscription
-  /// endpoints: [recipientId], the push [token] (null means unsubscribed),
-  /// the app and OS versions, and any extra [subscriptionData].
+  /// Returns the backend's push provider for this platform: `apple` (APNs)
+  /// on iOS, `firebase` (FCM) on Android.
   ///
-  /// The version fields are cut to the backend's 50-character limit.
-  Map getPayload({required String recipientId, String? token, SubscriptionData? subscriptionData}) {
-    Map payload = {
-      "application_id": _applicationId,
+  /// Throws an [UnsupportedError] on any other platform, which the backend
+  /// has no provider for.
+  String getProviderByPlatform() => currentPlatformNames().provider;
+
+  /// Builds the JSON body for `POST register/`: the update payload (see
+  /// [getUpdatePayload]) plus [recipientId] and the push provider.
+  ///
+  /// Throws an [UnsupportedError] on platforms other than iOS and Android.
+  Map getRegisterPayload({required String recipientId, String? token, SubscriptionData? subscriptionData}) {
+    return {
+      ...getUpdatePayload(token: token, subscriptionData: subscriptionData),
       "recipient_id": recipientId,
       "provider": getProviderByPlatform(),
+    };
+  }
+
+  /// Builds the JSON body for `PUT <id>/update_info/` describing this device:
+  /// the push [token] (null means unsubscribed), the app and OS versions, and
+  /// any extra [subscriptionData].
+  ///
+  /// It has no recipient or provider, since the backend ignores both on
+  /// update. The version fields are cut to the backend's 50-character limit.
+  /// Throws an [UnsupportedError] on platforms other than iOS and Android.
+  Map getUpdatePayload({String? token, SubscriptionData? subscriptionData}) {
+    Map payload = {
+      "application_id": _applicationId,
       "provider_token": token,
-      "is_subscribed": token != null ? true : false,
+      "is_subscribed": token != null,
       "app_version": _clampDeviceField(_packageInfo.version),
-      "operating_system": _clampDeviceField(Platform.operatingSystem),
+      "operating_system": _clampDeviceField(currentPlatformNames().operatingSystem),
       "operating_system_version": _clampDeviceField(_operatingSystemVersion),
     };
 
@@ -91,16 +100,20 @@ class SubscriptionService {
   /// request or can't be reached; the last sent token is then left as it was.
   Future<void> createUpdateSubscription({required String recipientId, String? token, SubscriptionData? subscriptionData}) async {
     String? subscriptionId = await getSubscriptionId();
-    Map payload = getPayload(recipientId: recipientId, token: token, subscriptionData: subscriptionData);
 
     if (subscriptionId != null) {
-      await updateSubscription(subscriptionId: subscriptionId, payload: payload);
+      await updateSubscription(
+        subscriptionId: subscriptionId,
+        payload: getUpdatePayload(token: token, subscriptionData: subscriptionData),
+      );
     } else {
-      await createSubscription(payload: payload);
+      await createSubscription(
+        payload: getRegisterPayload(recipientId: recipientId, token: token, subscriptionData: subscriptionData),
+      );
     }
   }
 
-  /// Registers a subscription with [payload] (see [getPayload]),
+  /// Registers a subscription with [payload] (see [getRegisterPayload]),
   /// stores its id and the token sent, and returns the id.
   ///
   /// Throws a [NotificationBackendException] if the backend refuses the
@@ -119,7 +132,7 @@ class SubscriptionService {
   }
 
   /// Updates the subscription [subscriptionId] with [payload] (see
-  /// [getPayload]) and stores the token sent.
+  /// [getUpdatePayload]) and stores the token sent.
   ///
   /// Throws a [NotificationBackendException] if the backend refuses the
   /// request or can't be reached; nothing is stored then.

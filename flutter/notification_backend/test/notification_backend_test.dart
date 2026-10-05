@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notification_backend/languages.dart';
@@ -102,7 +103,6 @@ void main() {
       final update = backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/');
       expect(update, hasLength(1));
       expect(update.single.body['provider_token'], 'rotated-token');
-      expect(update.single.body['recipient_id'], 'existing-recipient');
     });
 
     test(
@@ -123,6 +123,15 @@ void main() {
         init(recipientData: RecipientData(countryCode: 'XX')),
         throwsA(isA<NotificationBackendException>().having((exception) => exception.statusCode, 'statusCode', 400)),
       );
+    });
+
+    test('refuses unsupported platforms before calling native code or the backend', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      await expectLater(init(), throwsUnsupportedError);
+      expect(platform.getOperatingSystemVersionCalls, 0);
+      expect(backend.requests, isEmpty);
     });
 
     test('forwards the language code', () async {

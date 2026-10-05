@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:notification_backend/common.dart';
 import 'package:notification_backend/recipients.dart';
 import 'package:notification_backend/subscriptions.dart';
 import 'package:notification_backend/token_store.dart';
@@ -24,8 +25,12 @@ class NotificationBackend {
   /// [recipientData]) and syncs the push token if the device is subscribed.
   ///
   /// Throws a [NotificationBackendException] if the backend refuses a request
-  /// or can't be reached.
+  /// or can't be reached, and an [UnsupportedError] on platforms other than
+  /// iOS and Android, before anything is sent.
   Future<void> init({required String applicationId, String baseUrl = _defaultBaseUrl, String? externalId, RecipientData? recipientData}) async {
+    // Fail before the native calls below, which would otherwise throw a
+    // MissingPluginException that doesn't say what's wrong.
+    currentPlatformNames();
     _baseUrl = Uri.parse(baseUrl);
 
     _lifecycleListener ??= AppLifecycleListener(

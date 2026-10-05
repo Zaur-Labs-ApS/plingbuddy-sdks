@@ -9,6 +9,9 @@ import 'package:http/retry.dart';
 
 class RecipientData {
   final String? email;
+
+  /// ISO 3166-1 alpha-2 country code such as `DK`. Sent in upper case, which
+  /// is the only form the backend accepts.
   final String? countryCode;
   final Languages? language;
   final String? timezone;
@@ -22,7 +25,7 @@ class RecipientData {
     }
 
     if (countryCode != null) {
-      payload["country"] = countryCode;
+      payload["country"] = countryCode!.toUpperCase();
     }
 
     if (language != null) {
@@ -40,7 +43,10 @@ class RecipientData {
     return payload;
   }
 
-  RecipientData({this.email, this.countryCode, this.language, this.timezone, this.metadata});
+  /// Creates the optional profile fields sent with the recipient. [countryCode]
+  /// must be a two-letter ISO 3166-1 code, in either case.
+  RecipientData({this.email, this.countryCode, this.language, this.timezone, this.metadata})
+      : assert(countryCode == null || countryCode.length == 2, 'countryCode must be an ISO 3166-1 alpha-2 code such as "DK"');
 }
 
 class RecipientService {

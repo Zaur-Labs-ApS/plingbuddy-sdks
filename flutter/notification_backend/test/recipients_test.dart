@@ -32,6 +32,14 @@ void main() {
       });
     });
 
+    test('payload sends the country code in upper case', () {
+      expect(RecipientData(countryCode: 'dk').getPayload(), {'country': 'DK'});
+    });
+
+    test('rejects country codes that are not two letters', () {
+      expect(() => RecipientData(countryCode: 'DNK'), throwsA(isA<AssertionError>()));
+    });
+
     test(
       'payload sends the language code',
       () {

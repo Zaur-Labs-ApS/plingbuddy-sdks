@@ -1,5 +1,4 @@
-import 'dart:io';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notification_backend/notification_backend_exception.dart';
 import 'package:notification_backend/subscriptions.dart';
@@ -49,10 +48,33 @@ void main() {
           ));
     }
 
-    test('provider is unknown when not running on a phone', () async {
+    void overridePlatform(TargetPlatform platform) {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    }
+
+    test('uses Firebase on Android', () async {
       await setUpService();
-      // Tests run on the host OS, so neither the iOS nor Android branch applies.
-      expect(service.getProviderByPlatform(), 'unknown');
+      overridePlatform(TargetPlatform.android);
+
+      expect(service.getProviderByPlatform(), 'firebase');
+      expect(service.getUpdatePayload()['operating_system'], 'android');
+    });
+
+    test('uses APNs on iOS', () async {
+      await setUpService();
+      overridePlatform(TargetPlatform.iOS);
+
+      expect(service.getProviderByPlatform(), 'apple');
+      expect(service.getUpdatePayload()['operating_system'], 'ios');
+    });
+
+    test('refuses platforms the backend has no provider for', () async {
+      await setUpService();
+      overridePlatform(TargetPlatform.linux);
+
+      expect(service.getProviderByPlatform, throwsUnsupportedError);
+      expect(() => service.getRegisterPayload(recipientId: 'recipient'), throwsUnsupportedError);
     });
 
     test('getLastSeenToken returns the stored device token', () async {
@@ -67,18 +89,30 @@ void main() {
       expect(await service.getLastSeenToken(), isNull);
     });
 
-    group('getPayload', () {
+    group('payloads', () {
       setUp(setUpService);
 
-      test('describes the device and token', () {
-        expect(service.getPayload(recipientId: 'recipient', token: 'device-token'), {
+      test('register payload describes the recipient, provider, device and token', () {
+        // flutter_test reports Android as the default target platform.
+        expect(service.getRegisterPayload(recipientId: 'recipient', token: 'device-token'), {
           'application_id': applicationId,
           'recipient_id': 'recipient',
-          'provider': service.getProviderByPlatform(),
+          'provider': 'firebase',
           'provider_token': 'device-token',
           'is_subscribed': true,
           'app_version': '1.2.3',
-          'operating_system': Platform.operatingSystem,
+          'operating_system': 'android',
+          'operating_system_version': '17.5',
+        });
+      });
+
+      test('update payload leaves out the recipient and provider the backend ignores', () {
+        expect(service.getUpdatePayload(token: 'device-token'), {
+          'application_id': applicationId,
+          'provider_token': 'device-token',
+          'is_subscribed': true,
+          'app_version': '1.2.3',
+          'operating_system': 'android',
           'operating_system_version': '17.5',
         });
       });
@@ -100,7 +134,7 @@ void main() {
 
       test('cuts the version fields to the backend limit', () {
         final payload = serviceWithVersions(appVersion: '1' * 60, operatingSystemVersion: '2' * 60)
-            .getPayload(recipientId: 'recipient');
+            .getUpdatePayload();
 
         expect(payload['app_version'], '1' * 50);
         expect(payload['operating_system_version'], '2' * 50);
@@ -108,21 +142,21 @@ void main() {
 
       test('keeps version fields at the limit unchanged', () {
         final payload = serviceWithVersions(appVersion: '1' * 50, operatingSystemVersion: '2' * 50)
-            .getPayload(recipientId: 'recipient');
+            .getUpdatePayload();
 
         expect(payload['app_version'], '1' * 50);
         expect(payload['operating_system_version'], '2' * 50);
       });
 
       test('is unsubscribed without a token', () {
-        final payload = service.getPayload(recipientId: 'recipient');
+        final payload = service.getRegisterPayload(recipientId: 'recipient');
 
         expect(payload['provider_token'], isNull);
         expect(payload['is_subscribed'], isFalse);
       });
 
       test('merges in the subscription data', () {
-        final payload = service.getPayload(
+        final payload = service.getRegisterPayload(
           recipientId: 'recipient',
           subscriptionData: SubscriptionData(deviceProperties: {'model': 'Pixel 9'}),
         );
@@ -165,6 +199,8 @@ void main() {
         expect(update, hasLength(1));
         expect(update.single.body['provider_token'], 'new-token');
         expect(update.single.body['is_subscribed'], isTrue);
+        expect(update.single.body, isNot(contains('recipient_id')));
+        expect(update.single.body, isNot(contains('provider')));
         expect(backend.requestsTo('POST', ''), isEmpty);
         expect(await tokenStore.getToken(key: lastSeenDeviceTokenSPKey), 'new-token');
       });
@@ -226,7 +262,7 @@ void main() {
         await setUpService();
         backend.answer('POST', '/subscriptions/register/', () => FakeBackend.json(201, {}));
 
-        final payload = service.getPayload(recipientId: 'recipient', token: 'device-token');
+        final payload = service.getRegisterPayload(recipientId: 'recipient', token: 'device-token');
         await expectLater(service.createSubscription(payload: payload), throwsA(isA<NotificationBackendException>()));
         expect(await service.getSubscriptionId(), isNull);
         expect(await service.getLastSeenToken(), isNull);

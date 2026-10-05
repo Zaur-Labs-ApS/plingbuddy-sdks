@@ -1,7 +1,26 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:notification_backend/notification_backend_exception.dart';
+
+/// Returns the backend's names for the platform the app runs on: the push
+/// `provider` (`apple` for APNs on iOS, `firebase` for FCM on Android) and the
+/// `operatingSystem` (`ios` or `android`).
+///
+/// Throws an [UnsupportedError] on the web and on any other platform, which
+/// the backend has no push provider for.
+({String provider, String operatingSystem}) currentPlatformNames() {
+  // On the web, defaultTargetPlatform is the browser's OS, which can be Android or iOS.
+  if (kIsWeb) {
+    throw UnsupportedError('notification_backend does not support the web');
+  }
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.iOS => (provider: "apple", operatingSystem: "ios"),
+    TargetPlatform.android => (provider: "firebase", operatingSystem: "android"),
+    _ => throw UnsupportedError('notification_backend only supports iOS and Android, not $defaultTargetPlatform'),
+  };
+}
 
 /// Headers for every request to the backend, which only accepts JSON bodies.
 const Map<String, String> jsonHeaders = {"content-type": "application/json"};
