@@ -278,6 +278,41 @@ void main() {
       });
     });
 
+    group('provider data', () {
+      SubscriptionService serviceWith(Map<String, Object?>? providerData) => SubscriptionService(
+            stateStore: stateStore,
+            applicationId: applicationId,
+            baseUrl: baseUrl,
+            packageInfo: packageInfo,
+            operatingSystemVersion: '17.5',
+            providerData: providerData,
+            client: backend.backendClient(),
+          );
+
+      test('is sent with both payloads when given', () async {
+        await setUpService();
+        final service = serviceWith({'apns_environment': 'development'});
+
+        expect(service.getUpdatePayload()['provider_data'], {'apns_environment': 'development'});
+        expect(service.getRegisterPayload(recipientId: 'recipient')['provider_data'], {'apns_environment': 'development'});
+      });
+
+      test('is left out when there is none', () async {
+        await setUpService();
+
+        expect(serviceWith(null).getUpdatePayload(), isNot(contains('provider_data')));
+      });
+
+      test('is part of what isUpToDate compares', () async {
+        await setUpService();
+        await serviceWith({'apns_environment': 'development'})
+            .createUpdateSubscription(recipientId: 'recipient', token: 'device-token');
+
+        expect(await serviceWith({'apns_environment': 'development'}).isUpToDate(token: 'device-token'), isTrue);
+        expect(await serviceWith({'apns_environment': 'production'}).isUpToDate(token: 'device-token'), isFalse);
+      });
+    });
+
     group('isUpToDate', () {
       test('is false before anything was sent', () async {
         await setUpService({subscriptionSPKey: 'existing-subscription', lastSeenDeviceTokenSPKey: 'device-token'});

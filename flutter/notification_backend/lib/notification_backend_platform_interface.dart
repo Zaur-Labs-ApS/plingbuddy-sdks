@@ -53,4 +53,14 @@ abstract class NotificationBackendPlatform extends PlatformInterface {
   Future<String?> getOperatingSystemVersion() {
     throw UnimplementedError('getOperatingSystemVersion() has not been implemented.');
   }
+
+  /// Returns the APNs environment this iOS build's push tokens belong to,
+  /// `development` or `production`, read from the app's embedded provisioning
+  /// profile. Simulator builds report `development`; builds without a profile
+  /// (App Store, TestFlight) or with an unreadable one report `production`.
+  ///
+  /// iOS only: Android has no such method.
+  Future<String?> getApnsEnvironment() {
+    throw UnimplementedError('getApnsEnvironment() has not been implemented.');
+  }
 }

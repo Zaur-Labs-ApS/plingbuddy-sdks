@@ -91,6 +91,64 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(registrar.applicationDelegates.first === registrar.methodCallDelegates.first)
   }
 
+  // MARK: - APNs environment
+
+  /// A provisioning profile as Xcode embeds it: binary signature data around
+  /// the property list.
+  private func profile(entitlements: [String: Any]) throws -> Data {
+    let propertyList = try PropertyListSerialization.data(
+      fromPropertyList: ["Name": "Test profile", "Entitlements": entitlements],
+      format: .xml,
+      options: 0
+    )
+    return Data([0x30, 0x82, 0x1f, 0x00, 0x06, 0x09]) + propertyList + Data([0xa0, 0x82, 0x00, 0xff])
+  }
+
+  func testReadsTheDevelopmentEnvironment() throws {
+    let data = try profile(entitlements: ["aps-environment": "development"])
+
+    XCTAssertEqual(NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile: data), "development")
+  }
+
+  func testReadsTheProductionEnvironment() throws {
+    let data = try profile(entitlements: ["aps-environment": "production"])
+
+    XCTAssertEqual(NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile: data), "production")
+  }
+
+  func testAssumesProductionWithoutAProfile() {
+    // App Store and TestFlight builds don't embed one.
+    XCTAssertEqual(NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile: nil), "production")
+  }
+
+  func testAssumesProductionForAnUnreadableProfile() {
+    let garbage = Data([0x00, 0x01, 0x02]) + Data("<plist>not really".utf8)
+
+    XCTAssertEqual(NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile: garbage), "production")
+  }
+
+  func testAssumesProductionWithoutThePushEntitlement() throws {
+    let data = try profile(entitlements: ["get-task-allow": true])
+
+    XCTAssertEqual(NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile: data), "production")
+  }
+
+  func testSimulatorBuildsUseTheDevelopmentEnvironment() throws {
+    #if !targetEnvironment(simulator)
+      throw XCTSkip("Only simulator builds ignore the provisioning profile")
+    #endif
+    let productionProfile = try profile(entitlements: ["aps-environment": "production"])
+    let plugin = NotificationBackendPlugin(provisioningProfile: { productionProfile })
+    let call = FlutterMethodCall(methodName: "getApnsEnvironment", arguments: nil)
+
+    let resultExpectation = expectation(description: "result block must be called")
+    plugin.handle(call) { result in
+      XCTAssertEqual(result as? String, "development")
+      resultExpectation.fulfill()
+    }
+    waitForExpectations(timeout: 1)
+  }
+
   // MARK: - Authorization
 
   func testAsksWhenNotDeterminedAndReturnsTheToken() async {

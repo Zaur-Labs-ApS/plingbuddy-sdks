@@ -32,6 +32,7 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
   private let registerForRemoteNotifications: @MainActor () -> Void
   private let tokenRequestTimeout: TimeInterval
   private let presenter: @MainActor () -> UIViewController?
+  private let provisioningProfile: @MainActor () -> Data?
 
   /// Callers waiting for APNs to hand back a device token, keyed so a timeout
   /// only resolves its own request.
@@ -51,16 +52,22 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
   ///     nor fails while it can't reach Apple's servers (offline device, stuck
   ///     simulator).
   ///   - presenter: Returns the view controller to show the Settings alert on.
+  ///   - provisioningProfile: Returns the app's `embedded.mobileprovision`, or
+  ///     nil if it has none (App Store builds).
   init(
     notificationCenter: NotificationAuthorizing = UNUserNotificationCenter.current(),
     registerForRemoteNotifications: @escaping @MainActor () -> Void = { UIApplication.shared.registerForRemoteNotifications() },
     tokenRequestTimeout: TimeInterval = 15,
-    presenter: @escaping @MainActor () -> UIViewController? = { NotificationBackendPlugin.topViewController() }
+    presenter: @escaping @MainActor () -> UIViewController? = { NotificationBackendPlugin.topViewController() },
+    provisioningProfile: @escaping @MainActor () -> Data? = {
+      Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision").flatMap { try? Data(contentsOf: $0) }
+    }
   ) {
     self.notificationCenter = notificationCenter
     self.registerForRemoteNotifications = registerForRemoteNotifications
     self.tokenRequestTimeout = tokenRequestTimeout
     self.presenter = presenter
+    self.provisioningProfile = provisioningProfile
   }
 
   public nonisolated static func register(with registrar: FlutterPluginRegistrar) {
@@ -91,6 +98,8 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
         }
       case "getOperatingSystemVersion":
         result(UIDevice.current.systemVersion)
+      case "getApnsEnvironment":
+        result(self.apnsEnvironment())
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -230,6 +239,45 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
     if let url = URL(string: urlString) {
       UIApplication.shared.open(url)
     }
+  }
+
+  /// Returns the APNs environment this build's tokens belong to,
+  /// `development` or `production`, so the backend can send to the right one.
+  /// Simulator builds always use the development environment.
+  func apnsEnvironment() -> String {
+    #if targetEnvironment(simulator)
+      return "development"
+    #else
+      return Self.apnsEnvironment(fromProvisioningProfile: provisioningProfile())
+    #endif
+  }
+
+  /// Reads the `aps-environment` entitlement from a provisioning profile.
+  ///
+  /// Development and ad hoc builds embed their profile; App Store and
+  /// TestFlight builds don't, and always use production, which is also the
+  /// answer when the profile can't be read.
+  nonisolated static func apnsEnvironment(fromProvisioningProfile profile: Data?) -> String {
+    guard let profile else { return "production" }
+
+    // The profile is a signed CMS message with the property list inside as plain text.
+    guard
+      let start = profile.range(of: Data("<?xml".utf8)) ?? profile.range(of: Data("<plist".utf8)),
+      let end = profile.range(of: Data("</plist>".utf8), in: start.lowerBound..<profile.endIndex),
+      let propertyList = try? PropertyListSerialization.propertyList(
+        from: profile[start.lowerBound..<end.upperBound], format: nil
+      ) as? [String: Any]
+    else {
+      NSLog("notification_backend: could not read embedded.mobileprovision; assuming the production APNs environment")
+      return "production"
+    }
+
+    let entitlements = propertyList["Entitlements"] as? [String: Any]
+    guard let environment = entitlements?["aps-environment"] as? String else {
+      NSLog("notification_backend: the provisioning profile has no aps-environment; is the Push Notifications capability on?")
+      return "production"
+    }
+    return environment
   }
 
   /// APNs hands over the token as raw bytes; backends expect it hex-encoded.

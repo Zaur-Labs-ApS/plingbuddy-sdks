@@ -50,6 +50,7 @@ class NotificationBackend {
 
   PackageInfo? _packageInfo;
   String? _operatingSystemVersion;
+  String? _apnsEnvironment;
   String? _externalId;
   RecipientData? _recipientData;
   SubscriptionData? _subscriptionData;
@@ -200,6 +201,12 @@ class NotificationBackend {
     final packageInfo = _packageInfo ??= await PackageInfo.fromPlatform();
     final operatingSystemVersion =
         _operatingSystemVersion ??= await NotificationBackendPlatform.instance.getOperatingSystemVersion() ?? '';
+    // APNs has separate development and production environments, so the
+    // backend needs to know which one this build's tokens belong to.
+    if (currentPlatformNames().provider == 'apple') {
+      _apnsEnvironment ??= await NotificationBackendPlatform.instance.getApnsEnvironment();
+    }
+    final apnsEnvironment = _apnsEnvironment;
 
     // Created here rather than in the constructor so that a test's
     // http.runWithClient around init() supplies the client.
@@ -214,6 +221,7 @@ class NotificationBackend {
       baseUrl: baseUrl,
       packageInfo: packageInfo,
       operatingSystemVersion: operatingSystemVersion,
+      providerData: apnsEnvironment == null ? null : {'apns_environment': apnsEnvironment},
       client: client,
     );
   }

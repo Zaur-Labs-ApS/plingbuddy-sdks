@@ -433,6 +433,61 @@ void main() {
     });
   });
 
+  group('APNs environment', () {
+    void runOnIOS() {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    }
+
+    for (final externalId in [null, 'user-1']) {
+      test('is sent as provider data on iOS (external id: $externalId)', () async {
+        runOnIOS();
+        await init(externalId: externalId);
+        platform.permissionToken = 'device-token';
+
+        await notificationBackend.askForPermission();
+
+        final register = backend.requestsTo('POST', '/subscriptions/register/').single;
+        expect(register.body['provider'], 'apple');
+        expect(register.body['provider_data'], {'apns_environment': 'development'});
+      });
+    }
+
+    test('is not asked for or sent on Android', () async {
+      await init();
+      platform.permissionToken = 'device-token';
+
+      await notificationBackend.askForPermission();
+
+      expect(platform.getApnsEnvironmentCalls, 0);
+      expect(backend.requestsTo('POST', '/subscriptions/register/').single.body, isNot(contains('provider_data')));
+    });
+
+    test('is fetched once per instance', () async {
+      runOnIOS();
+      await init();
+      await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl));
+
+      expect(platform.getApnsEnvironmentCalls, 1);
+    });
+
+    test('is sent again when it changes, even with the same token', () async {
+      runOnIOS();
+      platform.token = 'device-token';
+      await init(storedTokens: returningUser);
+      await relaunch();
+      expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(1));
+
+      // E.g. the same device moved from a development build to a TestFlight build.
+      platform.apnsEnvironment = 'production';
+      await relaunch();
+
+      final update = backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/');
+      expect(update, hasLength(2));
+      expect(update.last.body['provider_data'], {'apns_environment': 'production'});
+    });
+  });
+
   group('subscription data', () {
     final pixel = SubscriptionData(deviceProperties: {'model': 'Pixel 9'});
 

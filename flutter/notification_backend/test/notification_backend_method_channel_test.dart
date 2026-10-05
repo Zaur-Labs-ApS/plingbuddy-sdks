@@ -78,6 +78,16 @@ void main() {
     });
   });
 
+  group('getApnsEnvironment', () {
+    test('returns the environment from the native side', () async {
+      nativeResult = 'production';
+
+      expect(await platform.getApnsEnvironment(), 'production');
+      expect(calls.single.method, 'getApnsEnvironment');
+      expect(calls.single.arguments, isNull);
+    });
+  });
+
   group('getOperatingSystemVersion', () {
     test('returns the version from the native side', () async {
       nativeResult = '14';

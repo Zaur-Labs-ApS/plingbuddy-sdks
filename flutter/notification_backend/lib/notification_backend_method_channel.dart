@@ -40,4 +40,9 @@ class MethodChannelNotificationBackend extends NotificationBackendPlatform {
   Future<String?> getOperatingSystemVersion() {
     return methodChannel.invokeMethod<String>('getOperatingSystemVersion');
   }
+
+  @override
+  Future<String?> getApnsEnvironment() {
+    return methodChannel.invokeMethod<String>('getApnsEnvironment');
+  }
 }

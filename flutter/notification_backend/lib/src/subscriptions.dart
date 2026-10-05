@@ -44,6 +44,7 @@ class SubscriptionService {
   final StateStore _stateStore;
   final PackageInfo _packageInfo;
   final String _operatingSystemVersion;
+  final Map<String, Object?>? _providerData;
 
   final String _applicationId;
 
@@ -101,8 +102,8 @@ class SubscriptionService {
   }
 
   /// Builds the JSON body for `PUT <id>/update_info/` describing this device:
-  /// the push [token] (null means unsubscribed), the app and OS versions, and
-  /// any extra [subscriptionData].
+  /// the push [token] (null means unsubscribed), the app and OS versions, the
+  /// provider data (on iOS, the APNs environment) and any extra [subscriptionData].
   ///
   /// It has no recipient or provider, since the backend ignores both on
   /// update. The version fields are cut to the backend's 50-character limit.
@@ -115,6 +116,7 @@ class SubscriptionService {
       "app_version": _clampDeviceField(_packageInfo.version),
       "operating_system": _clampDeviceField(currentPlatformNames().operatingSystem),
       "operating_system_version": _clampDeviceField(_operatingSystemVersion),
+      if (_providerData != null) "provider_data": _providerData,
     };
 
     if (subscriptionData != null) {
@@ -244,7 +246,7 @@ class SubscriptionService {
   ///
   /// [packageInfo] supplies the app version and [operatingSystemVersion] the
   /// short OS version (see `NotificationBackendPlatform.getOperatingSystemVersion`)
-  /// sent with every subscription payload. [baseUrl] must end with `/` (see
-  /// `normalizedBaseUrl`).
-  SubscriptionService({required StateStore stateStore, required String applicationId, required Uri baseUrl, required PackageInfo packageInfo, required String operatingSystemVersion, required BackendClient client}) : _client = client, _packageInfo = packageInfo, _operatingSystemVersion = operatingSystemVersion, _baseUrl = baseUrl, _applicationId = applicationId, _stateStore = stateStore;
+  /// sent with every subscription payload, as is [providerData] if given.
+  /// [baseUrl] must end with `/` (see `normalizedBaseUrl`).
+  SubscriptionService({required StateStore stateStore, required String applicationId, required Uri baseUrl, required PackageInfo packageInfo, required String operatingSystemVersion, Map<String, Object?>? providerData, required BackendClient client}) : _client = client, _packageInfo = packageInfo, _operatingSystemVersion = operatingSystemVersion, _providerData = providerData, _baseUrl = baseUrl, _applicationId = applicationId, _stateStore = stateStore;
 }

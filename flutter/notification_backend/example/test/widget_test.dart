@@ -32,6 +32,9 @@ class FakeNotificationBackendPlatform
 
   @override
   Future<String?> getOperatingSystemVersion() async => '17.5';
+
+  @override
+  Future<String?> getApnsEnvironment() async => 'development';
 }
 
 void main() {

@@ -125,11 +125,18 @@ void useInMemoryPreferences([Map<String, String> values = const {}]) {
 class FakeNotificationBackendPlatform
     with MockPlatformInterfaceMixin
     implements NotificationBackendPlatform {
-  FakeNotificationBackendPlatform({this.permissionToken, this.token, this.operatingSystemVersion = '17.5'});
+  FakeNotificationBackendPlatform({
+    this.permissionToken,
+    this.token,
+    this.operatingSystemVersion = '17.5',
+    this.apnsEnvironment = 'development',
+  });
 
   String? permissionToken;
   String? token;
   String? operatingSystemVersion;
+  String? apnsEnvironment;
+  int getApnsEnvironmentCalls = 0;
   int askForPermissionCalls = 0;
 
   /// The settings dialog texts the last [askForPermission] call was given.
@@ -164,5 +171,11 @@ class FakeNotificationBackendPlatform
   Future<String?> getOperatingSystemVersion() async {
     getOperatingSystemVersionCalls++;
     return operatingSystemVersion;
+  }
+
+  @override
+  Future<String?> getApnsEnvironment() async {
+    getApnsEnvironmentCalls++;
+    return apnsEnvironment;
   }
 }

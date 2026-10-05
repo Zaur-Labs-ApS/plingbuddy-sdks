@@ -21,9 +21,12 @@ A new Flutter plugin project.
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386' }
   s.swift_version = '5.9'
 
-  # If your plugin requires a privacy manifest, for example if it uses any
-  # required reason APIs, update the PrivacyInfo.xcprivacy file to describe your
-  # plugin's privacy impact, and then uncomment this line. For more information,
-  # see https://developer.apple.com/documentation/bundleresources/privacy_manifest_files
-  # s.resource_bundles = {'notification_backend_privacy' => ['Resources/PrivacyInfo.xcprivacy']}
+  # The privacy manifest declares only what the SDK collects by itself once
+  # init() runs: the push token, app and OS versions, subscription state and
+  # APNs environment. Whoever makes the SDK send another field automatically
+  # must add it there. Data the app passes in (externalId, RecipientData,
+  # SubscriptionData) is the app owner's to declare. The plugin doesn't track
+  # and uses no required-reason APIs. See
+  # https://developer.apple.com/documentation/bundleresources/privacy_manifest_files
+  s.resource_bundles = {'notification_backend_privacy' => ['Resources/PrivacyInfo.xcprivacy']}
 end
