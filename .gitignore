@@ -23,3 +23,6 @@ key.properties
 
 # ACT
 .actrc
+
+# Claude Code personal settings
+.claude/settings.local.json
