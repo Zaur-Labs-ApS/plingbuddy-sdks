@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -32,13 +33,15 @@ const Set<int> _successStatusCodes = {200, 201, 204};
 ///
 /// Throws a [NotificationBackendException] for any other status, with the
 /// decoded error body, or without a status code if the backend couldn't be
-/// reached.
+/// reached or didn't answer in time.
 Future<http.Response> checkedResponse(Future<http.Response> request) async {
   final http.Response response;
   try {
     response = await request;
   } on http.ClientException catch (error) {
     throw NotificationBackendException('Could not reach the backend', cause: error);
+  } on TimeoutException catch (error) {
+    throw NotificationBackendException('The backend did not answer in time', cause: error);
   }
 
   if (!_successStatusCodes.contains(response.statusCode)) {

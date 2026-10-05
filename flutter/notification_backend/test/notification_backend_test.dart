@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:notification_backend/languages.dart';
 import 'package:notification_backend/notification_backend.dart';
 import 'package:notification_backend/notification_backend_platform_interface.dart';
@@ -26,7 +27,7 @@ void main() {
     backend = FakeBackend();
     platform = FakeNotificationBackendPlatform();
     NotificationBackendPlatform.instance = platform;
-    notificationBackend = NotificationBackend();
+    notificationBackend = NotificationBackend(retryDelays: instantRetryDelays);
     PackageInfo.setMockInitialValues(
       appName: 'Example',
       packageName: 'dk.zaur.example',
@@ -61,7 +62,7 @@ void main() {
   /// Starts the app again on the stored preferences, optionally as a new [version].
   Future<void> relaunch({String? externalId, String version = '1.2.3'}) {
     notificationBackend.dispose();
-    notificationBackend = NotificationBackend();
+    notificationBackend = NotificationBackend(retryDelays: instantRetryDelays);
     PackageInfo.setMockInitialValues(
       appName: 'Example',
       packageName: 'dk.zaur.example',
@@ -116,6 +117,53 @@ void main() {
 
       expect(backend.requestsTo('POST', '/recipients/register/'), hasLength(2));
       expect(await notificationBackend.recipients.getRecipientId(), 'recipient-uuid');
+    });
+
+    test('does not repeat an anonymous registration after a network error', () async {
+      backend.answer('POST', '/recipients/register/', FakeBackend.networkError, times: 1);
+
+      await expectLater(init(), throwsA(isA<NotificationBackendException>()));
+
+      expect(backend.requestsTo('POST', '/recipients/register/'), hasLength(1));
+    });
+
+    test('repeats a registration with an external id after a network error', () async {
+      backend.answer('POST', '/recipients/register/', FakeBackend.networkError, times: 1);
+
+      await init(externalId: 'user-1');
+
+      expect(backend.requestsTo('POST', '/recipients/register/'), hasLength(2));
+      expect(await notificationBackend.recipients.getRecipientId(), 'recipient-uuid');
+    });
+
+    test('creates one HTTP client and closes it on dispose', () async {
+      final createdClients = <_ClosingClient>[];
+      useInMemoryPreferences();
+
+      await http.runWithClient(() async {
+        await notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl);
+        await notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl, externalId: 'user-1');
+      }, () {
+        final client = _ClosingClient(backend.client);
+        createdClients.add(client);
+        return client;
+      });
+      expect(createdClients, hasLength(1));
+
+      notificationBackend.dispose();
+      expect(createdClients.single.closed, isTrue);
+    });
+
+    test('uses but does not close an injected HTTP client', () async {
+      final injected = _ClosingClient(backend.client);
+      notificationBackend = NotificationBackend(httpClient: injected, retryDelays: instantRetryDelays);
+      useInMemoryPreferences();
+
+      await notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl);
+      notificationBackend.dispose();
+
+      expect(backend.requestsTo('POST', '/recipients/register/'), hasLength(1));
+      expect(injected.closed, isFalse);
     });
 
     test('can be called again to send changed recipient data', () async {
@@ -314,7 +362,7 @@ void main() {
     });
 
     test('registers the recipient first when init could not', () async {
-      backend.answer('POST', '/recipients/register/', FakeBackend.networkError, times: 1);
+      backend.answer('POST', '/recipients/register/', () => FakeBackend.json(500, {}), times: 1);
       await expectLater(init(externalId: 'user-1'), throwsA(isA<NotificationBackendException>()));
       platform.permissionToken = 'device-token';
 
@@ -552,4 +600,18 @@ void main() {
       expect(backend.requests, isEmpty);
     });
   });
+}
+
+/// Passes requests on to [_inner] and records whether it was closed.
+class _ClosingClient extends http.BaseClient {
+  _ClosingClient(this._inner);
+
+  final http.Client _inner;
+  bool closed = false;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) => _inner.send(request);
+
+  @override
+  void close() => closed = true;
 }

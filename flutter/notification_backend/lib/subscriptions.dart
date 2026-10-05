@@ -1,10 +1,9 @@
 import 'dart:convert';
 
+import 'package:notification_backend/backend_client.dart';
 import 'package:notification_backend/common.dart';
 import 'package:notification_backend/notification_backend_exception.dart';
 import 'package:notification_backend/token_store.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/retry.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 class SubscriptionData {
@@ -31,7 +30,7 @@ String _clampDeviceField(String value) =>
     value.length > _maxDeviceFieldLength ? value.substring(0, _maxDeviceFieldLength) : value;
 
 class SubscriptionService {
-  final http.Client _httpClient = RetryClient(http.Client());
+  final BackendClient _client;
   final Uri _baseUrl;
   final TokenStore _tokenStore;
   final PackageInfo _packageInfo;
@@ -175,11 +174,14 @@ class SubscriptionService {
   /// Throws a [NotificationBackendException] if the backend refuses the
   /// request, can't be reached or answers without a uuid; nothing is stored then.
   Future<String> createSubscription({required Map payload}) async {
-    final response = await checkedResponse(_httpClient.post(
+    final response = await _client.send(
+      'POST',
       _baseUrl.resolve("/sdk/v1/subscriptions/register/"),
-      headers: jsonHeaders,
-      body: jsonEncode(payload)
-    ));
+      payload,
+      // The backend matches a token to its existing subscription; without one
+      // every registration creates a new subscription.
+      idempotent: payload["provider_token"] != null,
+    );
 
     final uuid = uuidFromResponse(response);
     await _tokenStore.setToken(key: subscriptionSPKey, value: uuid);
@@ -193,11 +195,12 @@ class SubscriptionService {
   /// Throws a [NotificationBackendException] if the backend refuses the
   /// request or can't be reached; nothing is stored then.
   Future<void> updateSubscription({required String subscriptionId, required Map payload}) async {
-    await checkedResponse(_httpClient.put(
+    await _client.send(
+      'PUT',
       _baseUrl.resolve("/sdk/v1/subscriptions/$subscriptionId/update_info/"),
-      headers: jsonHeaders,
-      body: jsonEncode(payload)
-    ));
+      payload,
+      idempotent: true,
+    );
 
     await _storeSent(payload);
   }
@@ -226,10 +229,10 @@ class SubscriptionService {
 
 
   /// Creates a service that registers and updates this device's subscription
-  /// for [applicationId] at [baseUrl], keeping its ids in [tokenStore].
+  /// for [applicationId] at [baseUrl] over [client], keeping its ids in [tokenStore].
   ///
   /// [packageInfo] supplies the app version and [operatingSystemVersion] the
   /// short OS version (see `NotificationBackendPlatform.getOperatingSystemVersion`)
   /// sent with every subscription payload.
-  SubscriptionService({required TokenStore tokenStore, required String applicationId, required Uri baseUrl, required PackageInfo packageInfo, required String operatingSystemVersion}) : _packageInfo = packageInfo, _operatingSystemVersion = operatingSystemVersion, _baseUrl = baseUrl, _applicationId = applicationId, _tokenStore = tokenStore;
+  SubscriptionService({required TokenStore tokenStore, required String applicationId, required Uri baseUrl, required PackageInfo packageInfo, required String operatingSystemVersion, required BackendClient client}) : _client = client, _packageInfo = packageInfo, _operatingSystemVersion = operatingSystemVersion, _baseUrl = baseUrl, _applicationId = applicationId, _tokenStore = tokenStore;
 }

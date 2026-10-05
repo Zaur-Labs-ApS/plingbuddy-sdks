@@ -58,8 +58,12 @@ void main() {
       backend = FakeBackend();
       tokenStore = TokenStore();
       await tokenStore.load();
-      service = await backend.run(() async =>
-          RecipientService(tokenStore: tokenStore, applicationId: applicationId, baseUrl: baseUrl));
+      service = RecipientService(
+        tokenStore: tokenStore,
+        applicationId: applicationId,
+        baseUrl: baseUrl,
+        client: backend.backendClient(),
+      );
     }
 
     group('getPayload', () {
@@ -181,6 +185,36 @@ void main() {
               .having((exception) => exception.hasErrorFor('application_id'), 'hasErrorFor', isTrue)),
         );
         expect(await service.getRecipientId(), isNull);
+      });
+    });
+
+    group('retries', () {
+      test('does not repeat an anonymous registration that may have reached the backend', () async {
+        await setUpService();
+        backend.answer('POST', '/recipients/register/', FakeBackend.networkError, times: 1);
+
+        await expectLater(service.createUpdateRecipient(), throwsA(isA<NotificationBackendException>()));
+        expect(backend.requestsTo('POST', '/recipients/register/'), hasLength(1));
+        expect(await service.getRecipientId(), isNull);
+      });
+
+      test('repeats a registration with an external id, which the backend matches', () async {
+        await setUpService();
+        backend.answer('POST', '/recipients/register/', FakeBackend.networkError, times: 1);
+
+        await service.createUpdateRecipient(externalId: 'user-1');
+
+        expect(backend.requestsTo('POST', '/recipients/register/'), hasLength(2));
+        expect(await service.getRecipientId(), 'recipient-uuid');
+      });
+
+      test('repeats an update', () async {
+        await setUpService({recipientSPKey: 'existing-recipient'});
+        backend.answer('PUT', '/update_info/', () => FakeBackend.json(504, {}), times: 1);
+
+        await service.createUpdateRecipient();
+
+        expect(backend.requestsTo('PUT', '/update_info/'), hasLength(2));
       });
     });
 

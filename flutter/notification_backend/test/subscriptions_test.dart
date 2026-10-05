@@ -39,13 +39,14 @@ void main() {
       backend = FakeBackend();
       tokenStore = TokenStore();
       await tokenStore.load();
-      service = await backend.run(() async => SubscriptionService(
-            tokenStore: tokenStore,
-            applicationId: applicationId,
-            baseUrl: baseUrl,
-            packageInfo: packageInfo,
-            operatingSystemVersion: '17.5',
-          ));
+      service = SubscriptionService(
+        tokenStore: tokenStore,
+        applicationId: applicationId,
+        baseUrl: baseUrl,
+        packageInfo: packageInfo,
+        operatingSystemVersion: '17.5',
+        client: backend.backendClient(),
+      );
     }
 
     void overridePlatform(TargetPlatform platform) {
@@ -129,6 +130,7 @@ void main() {
             buildNumber: '45',
           ),
           operatingSystemVersion: operatingSystemVersion,
+          client: backend.backendClient(),
         );
       }
 
@@ -241,6 +243,38 @@ void main() {
         );
         expect(backend.requestsTo('POST', ''), isEmpty);
         expect(await service.getLastSeenToken(), 'old-token');
+      });
+    });
+
+    group('retries', () {
+      test('does not repeat a registration without a token that may have reached the backend', () async {
+        await setUpService();
+        backend.answer('POST', '/subscriptions/register/', FakeBackend.networkError, times: 1);
+
+        await expectLater(
+          service.createUpdateSubscription(recipientId: 'recipient', token: null),
+          throwsA(isA<NotificationBackendException>()),
+        );
+        expect(backend.requestsTo('POST', '/subscriptions/register/'), hasLength(1));
+      });
+
+      test('repeats a registration with a token, which the backend matches', () async {
+        await setUpService();
+        backend.answer('POST', '/subscriptions/register/', FakeBackend.networkError, times: 1);
+
+        await service.createUpdateSubscription(recipientId: 'recipient', token: 'device-token');
+
+        expect(backend.requestsTo('POST', '/subscriptions/register/'), hasLength(2));
+        expect(await service.getSubscriptionId(), 'subscription-uuid');
+      });
+
+      test('repeats an update', () async {
+        await setUpService({subscriptionSPKey: 'existing-subscription'});
+        backend.answer('PUT', '/update_info/', () => FakeBackend.json(502, {}), times: 1);
+
+        await service.createUpdateSubscription(recipientId: 'recipient', token: null);
+
+        expect(backend.requestsTo('PUT', '/update_info/'), hasLength(2));
       });
     });
 

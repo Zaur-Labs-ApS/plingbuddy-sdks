@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
+import 'package:notification_backend/backend_client.dart';
 import 'package:notification_backend/common.dart';
 import 'package:notification_backend/notification_backend_exception.dart';
 import 'package:notification_backend/recipients.dart';
@@ -19,7 +21,26 @@ export 'notification_backend_exception.dart';
 /// offer notifications. Every backend write runs one at a time, in the order
 /// it was requested, so overlapping calls and app resumes can't race.
 class NotificationBackend {
+  /// Creates an instance that talks to the backend over [httpClient], or over
+  /// an `http.Client()` of its own if none is given, which [dispose] closes.
+  ///
+  /// Each request attempt gives up after [requestTimeout]. Transient failures
+  /// are retried once per entry in [retryDelays], after waiting that long;
+  /// see [BackendClient] for which ones.
+  NotificationBackend({
+    http.Client? httpClient,
+    Duration requestTimeout = const Duration(seconds: 20),
+    List<Duration> retryDelays = const [Duration(milliseconds: 500), Duration(seconds: 2)],
+  })  : _httpClient = httpClient,
+        _requestTimeout = requestTimeout,
+        _retryDelays = retryDelays;
+
   static const _defaultBaseUrl = 'https://api.yourdomain.com';
+
+  final http.Client? _httpClient;
+  final Duration _requestTimeout;
+  final List<Duration> _retryDelays;
+  BackendClient? _client;
 
   AppLifecycleListener? _lifecycleListener;
   late RecipientService recipients;
@@ -135,10 +156,13 @@ class NotificationBackend {
     return token;
   }
 
-  /// Stops syncing the push token when the app resumes. [init] starts it again.
+  /// Stops syncing the push token when the app resumes and closes the HTTP
+  /// client this instance created. Call [init] again before using it again.
   void dispose() {
     _lifecycleListener?.dispose();
     _lifecycleListener = null;
+    _client?.close();
+    _client = null;
   }
 
   Future<void> _setUp({required String applicationId, required Uri baseUrl}) async {
@@ -146,15 +170,20 @@ class NotificationBackend {
     final operatingSystemVersion =
         _operatingSystemVersion ??= await NotificationBackendPlatform.instance.getOperatingSystemVersion() ?? '';
 
+    // Created here rather than in the constructor so that a test's
+    // http.runWithClient around init() supplies the client.
+    final client = _client ??= BackendClient(httpClient: _httpClient, timeout: _requestTimeout, retryDelays: _retryDelays);
+
     final tokenStore = TokenStore();
     await tokenStore.load(scope: tokenScope(applicationId: applicationId, baseUrl: baseUrl));
-    recipients = RecipientService(tokenStore: tokenStore, applicationId: applicationId, baseUrl: baseUrl);
+    recipients = RecipientService(tokenStore: tokenStore, applicationId: applicationId, baseUrl: baseUrl, client: client);
     subscriptions = SubscriptionService(
       tokenStore: tokenStore,
       applicationId: applicationId,
       baseUrl: baseUrl,
       packageInfo: packageInfo,
       operatingSystemVersion: operatingSystemVersion,
+      client: client,
     );
   }
 

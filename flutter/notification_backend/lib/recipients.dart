@@ -1,11 +1,8 @@
-import 'dart:convert';
-
+import 'package:notification_backend/backend_client.dart';
 import 'package:notification_backend/common.dart';
 import 'package:notification_backend/languages.dart';
 import 'package:notification_backend/notification_backend_exception.dart';
 import 'package:notification_backend/token_store.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/retry.dart';
 
 class RecipientData {
   final String? email;
@@ -50,7 +47,7 @@ class RecipientData {
 }
 
 class RecipientService {
-  final http.Client _httpClient = RetryClient(http.Client());
+  final BackendClient _client;
   final Uri _baseUrl;
   final TokenStore _tokenStore;
 
@@ -131,11 +128,13 @@ class RecipientService {
   /// Throws a [NotificationBackendException] if the backend refuses the
   /// request, can't be reached or answers without a uuid; nothing is stored then.
   Future<String> createRecipient({required Map payload}) async {
-    final response = await checkedResponse(_httpClient.post(
+    final response = await _client.send(
+      'POST',
       _baseUrl.resolve("/sdk/v1/subscriptions/recipients/register/"),
-      headers: jsonHeaders,
-      body: jsonEncode(payload)
-    ));
+      payload,
+      // Without an external id every registration creates a new recipient.
+      idempotent: payload["external_id"] != null,
+    );
 
     final uuid = uuidFromResponse(response);
     await _tokenStore.setToken(key: recipientSPKey, value: uuid);
@@ -148,12 +147,15 @@ class RecipientService {
   /// Throws a [NotificationBackendException] if the backend refuses the
   /// request or can't be reached.
   Future<void> updateRecipient({required Map payload, required String recipientId}) async {
-    await checkedResponse(_httpClient.put(
+    await _client.send(
+      'PUT',
       _baseUrl.resolve("/sdk/v1/subscriptions/recipients/$recipientId/update_info/"),
-      headers: jsonHeaders,
-      body: jsonEncode(payload)
-    ));
+      payload,
+      idempotent: true,
+    );
   }
 
-  RecipientService({required TokenStore tokenStore, required String applicationId, required Uri baseUrl}) : _baseUrl = baseUrl, _applicationId = applicationId, _tokenStore = tokenStore;
+  /// Creates a service that registers and updates this device's recipient for
+  /// [applicationId] at [baseUrl] over [client], keeping its ids in [tokenStore].
+  RecipientService({required TokenStore tokenStore, required String applicationId, required Uri baseUrl, required BackendClient client}) : _baseUrl = baseUrl, _applicationId = applicationId, _tokenStore = tokenStore, _client = client;
 }

@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:notification_backend/backend_client.dart';
 import 'package:notification_backend/notification_backend_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -69,9 +71,13 @@ class FakeBackend {
   /// Answers later [method] requests whose path ends with [pathSuffix] with
   /// [respond]'s response, or the error it throws: the next [times] ones, or
   /// all of them if null. The latest match wins.
-  void answer(String method, String pathSuffix, http.Response Function() respond, {int? times}) {
+  void answer(String method, String pathSuffix, FutureOr<http.Response> Function() respond, {int? times}) {
     _answers.add(_Answer(method, pathSuffix, respond, times));
   }
+
+  /// A [BackendClient] talking to this backend that retries without waiting.
+  BackendClient backendClient({Duration timeout = const Duration(seconds: 1)}) =>
+      BackendClient(httpClient: client, timeout: timeout, retryDelays: instantRetryDelays);
 
   /// Runs [body] with every `http.Client()` created inside it talking to this backend.
   Future<T> run<T>(Future<T> Function() body) => http.runWithClient(body, () => client);
@@ -89,14 +95,20 @@ class FakeBackend {
 
   /// Throws the error the HTTP client raises when the backend can't be reached.
   static http.Response networkError() => throw http.ClientException('Connection refused');
+
+  /// Never answers, like a backend that hangs, so the request times out.
+  static Future<http.Response> noAnswer() => Completer<http.Response>().future;
 }
+
+/// Retry delays for tests: as many retries as the default, without the waiting.
+const instantRetryDelays = [Duration.zero, Duration.zero];
 
 class _Answer {
   _Answer(this.method, this.pathSuffix, this.respond, this.remaining);
 
   final String method;
   final String pathSuffix;
-  final http.Response Function() respond;
+  final FutureOr<http.Response> Function() respond;
   int? remaining;
 }
 
