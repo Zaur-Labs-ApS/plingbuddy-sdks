@@ -139,6 +139,33 @@ void main() {
       expect(await notificationBackend.subscriptions.getSubscriptionId(), 'subscription-uuid');
     });
 
+    test('sends the native OS version, fetched once', () async {
+      platform.operatingSystemVersion = '14';
+      await init();
+      platform.permissionToken = 'device-token';
+
+      await notificationBackend.askForPermission();
+      await notificationBackend.askForPermission();
+
+      final requests = [
+        ...backend.requestsTo('POST', '/subscriptions/register/'),
+        ...backend.requestsTo('PUT', '/subscriptions/subscription-uuid/update_info/'),
+      ];
+      expect(requests, hasLength(2));
+      expect(requests.map((request) => request.body['operating_system_version']), everyElement('14'));
+      expect(platform.getOperatingSystemVersionCalls, 1);
+    });
+
+    test('sends an empty OS version when the platform reports none', () async {
+      platform.operatingSystemVersion = null;
+      await init();
+      platform.permissionToken = 'device-token';
+
+      await notificationBackend.askForPermission();
+
+      expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['operating_system_version'], '');
+    });
+
     test('records an unsubscribed device when permission is denied', () async {
       await init();
       platform.permissionToken = null;

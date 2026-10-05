@@ -25,6 +25,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.shadows.ShadowBuild
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
@@ -93,6 +94,17 @@ internal class NotificationBackendPluginTest {
         val result = call("getToken")
 
         Mockito.verify(result).success(null)
+    }
+
+    // MARK: - getOperatingSystemVersion
+
+    @Test
+    fun getOperatingSystemVersion_returnsTheShortReleaseVersion() {
+        ShadowBuild.setVersionRelease("14")
+
+        val result = call("getOperatingSystemVersion")
+
+        Mockito.verify(result).success("14")
     }
 
     // MARK: - askForPermission

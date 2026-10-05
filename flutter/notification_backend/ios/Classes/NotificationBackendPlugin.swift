@@ -30,6 +30,8 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
       Task { @MainActor in
         result(await self.getToken())
       }
+    case "getOperatingSystemVersion":
+      result(UIDevice.current.systemVersion)
     default:
       result(FlutterMethodNotImplemented)
     }

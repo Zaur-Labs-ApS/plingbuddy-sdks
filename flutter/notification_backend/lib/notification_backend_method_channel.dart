@@ -35,4 +35,9 @@ class MethodChannelNotificationBackend extends NotificationBackendPlatform {
     );
     return token;
   }
+
+  @override
+  Future<String?> getOperatingSystemVersion() {
+    return methodChannel.invokeMethod<String>('getOperatingSystemVersion');
+  }
 }

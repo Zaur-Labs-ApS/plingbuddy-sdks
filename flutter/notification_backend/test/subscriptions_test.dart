@@ -44,6 +44,7 @@ void main() {
             applicationId: applicationId,
             baseUrl: baseUrl,
             packageInfo: packageInfo,
+            operatingSystemVersion: '17.5',
           ));
     }
 
@@ -77,8 +78,39 @@ void main() {
           'is_subscribed': true,
           'app_version': '1.2.3',
           'operating_system': Platform.operatingSystem,
-          'operating_system_version': Platform.operatingSystemVersion,
+          'operating_system_version': '17.5',
         });
+      });
+
+      SubscriptionService serviceWithVersions({required String appVersion, required String operatingSystemVersion}) {
+        return SubscriptionService(
+          tokenStore: tokenStore,
+          applicationId: applicationId,
+          baseUrl: baseUrl,
+          packageInfo: PackageInfo(
+            appName: 'Example',
+            packageName: 'dk.zaur.example',
+            version: appVersion,
+            buildNumber: '45',
+          ),
+          operatingSystemVersion: operatingSystemVersion,
+        );
+      }
+
+      test('cuts the version fields to the backend limit', () {
+        final payload = serviceWithVersions(appVersion: '1' * 60, operatingSystemVersion: '2' * 60)
+            .getPayload(recipientId: 'recipient');
+
+        expect(payload['app_version'], '1' * 50);
+        expect(payload['operating_system_version'], '2' * 50);
+      });
+
+      test('keeps version fields at the limit unchanged', () {
+        final payload = serviceWithVersions(appVersion: '1' * 50, operatingSystemVersion: '2' * 50)
+            .getPayload(recipientId: 'recipient');
+
+        expect(payload['app_version'], '1' * 50);
+        expect(payload['operating_system_version'], '2' * 50);
       });
 
       test('is unsubscribed without a token', () {

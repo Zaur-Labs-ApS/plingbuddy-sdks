@@ -24,10 +24,11 @@ class NotificationBackend {
       onResume: _syncToken
     );
     _packageInfo = await PackageInfo.fromPlatform();
+    final operatingSystemVersion = await NotificationBackendPlatform.instance.getOperatingSystemVersion() ?? '';
 
     _tokenStore = TokenStore();
     recipients = RecipientService(tokenStore: _tokenStore, applicationId: applicationId, baseUrl: _baseUrl);
-    subscriptions = SubscriptionService(tokenStore: _tokenStore, applicationId: applicationId, baseUrl: _baseUrl, packageInfo: _packageInfo);
+    subscriptions = SubscriptionService(tokenStore: _tokenStore, applicationId: applicationId, baseUrl: _baseUrl, packageInfo: _packageInfo, operatingSystemVersion: operatingSystemVersion);
 
     await _tokenStore.load();
     await recipients.createUpdateRecipient(externalId: externalId, recipientData: recipientData);

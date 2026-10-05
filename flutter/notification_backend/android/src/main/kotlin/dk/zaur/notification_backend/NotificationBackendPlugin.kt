@@ -68,6 +68,7 @@ class NotificationBackendPlugin :
                 askForPermission(settingsPrompt) { result.success(it) }
             }
             "getToken" -> getToken { result.success(it) }
+            "getOperatingSystemVersion" -> result.success(Build.VERSION.RELEASE)
             else -> result.notImplemented()
         }
     }

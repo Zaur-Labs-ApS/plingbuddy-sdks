@@ -26,6 +26,21 @@ class RunnerTests: XCTestCase {
     waitForExpectations(timeout: 1)
   }
 
+  func testGetOperatingSystemVersionReturnsTheShortSystemVersion() {
+    let plugin = NotificationBackendPlugin()
+    let call = FlutterMethodCall(methodName: "getOperatingSystemVersion", arguments: nil)
+
+    let resultExpectation = expectation(description: "result block must be called")
+    plugin.handle(call) { result in
+      let version = result as? String
+      XCTAssertEqual(version, UIDevice.current.systemVersion)
+      // A dotted number such as "17.5", not a long description of the OS.
+      XCTAssertNotNil(version?.range(of: #"^\d+(\.\d+)*$"#, options: .regularExpression))
+      resultExpectation.fulfill()
+    }
+    waitForExpectations(timeout: 1)
+  }
+
   // MARK: - Settings prompt
 
   func testSettingsPromptUsesDefaultsWithoutArguments() {

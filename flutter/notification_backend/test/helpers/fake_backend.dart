@@ -60,16 +60,18 @@ void useInMemoryPreferences([Map<String, String> values = const {}]) {
   SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.withData(Map<String, Object>.of(values));
 }
 
-/// Native side of the plugin, answering with fixed tokens.
+/// Native side of the plugin, answering with fixed tokens and OS version.
 class FakeNotificationBackendPlatform
     with MockPlatformInterfaceMixin
     implements NotificationBackendPlatform {
-  FakeNotificationBackendPlatform({this.permissionToken, this.token});
+  FakeNotificationBackendPlatform({this.permissionToken, this.token, this.operatingSystemVersion = '17.5'});
 
   String? permissionToken;
   String? token;
+  String? operatingSystemVersion;
   int askForPermissionCalls = 0;
   int getTokenCalls = 0;
+  int getOperatingSystemVersionCalls = 0;
 
   @override
   Future<String?> askForPermission({
@@ -86,5 +88,11 @@ class FakeNotificationBackendPlatform
   Future<String?> getToken() async {
     getTokenCalls++;
     return token;
+  }
+
+  @override
+  Future<String?> getOperatingSystemVersion() async {
+    getOperatingSystemVersionCalls++;
+    return operatingSystemVersion;
   }
 }

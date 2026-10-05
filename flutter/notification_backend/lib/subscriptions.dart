@@ -23,11 +23,19 @@ class SubscriptionData {
   SubscriptionData({this.deviceProperties});
 }
 
+// The backend stores app_version, operating_system and operating_system_version
+// with max_length=50 and rejects the whole subscription when one is longer.
+const int _maxDeviceFieldLength = 50;
+
+String _clampDeviceField(String value) =>
+    value.length > _maxDeviceFieldLength ? value.substring(0, _maxDeviceFieldLength) : value;
+
 class SubscriptionService {
   final http.Client _httpClient = RetryClient(http.Client());
   final Uri _baseUrl;
   final TokenStore _tokenStore;
   final PackageInfo _packageInfo;
+  final String _operatingSystemVersion;
 
   final String _applicationId;
 
@@ -48,6 +56,11 @@ class SubscriptionService {
     return "unknown";
   }
 
+  /// Builds the JSON body describing this device for the subscription
+  /// endpoints: [recipientId], the push [token] (null means unsubscribed),
+  /// the app and OS versions, and any extra [subscriptionData].
+  ///
+  /// The version fields are cut to the backend's 50-character limit.
   Map getPayload({required String recipientId, String? token, SubscriptionData? subscriptionData}) {
     Map payload = {
       "application_id": _applicationId,
@@ -55,9 +68,9 @@ class SubscriptionService {
       "provider": getProviderByPlatform(),
       "provider_token": token,
       "is_subscribed": token != null ? true : false,
-      "app_version": _packageInfo.version,
-      "operating_system": Platform.operatingSystem,
-      "operating_system_version": Platform.operatingSystemVersion,
+      "app_version": _clampDeviceField(_packageInfo.version),
+      "operating_system": _clampDeviceField(Platform.operatingSystem),
+      "operating_system_version": _clampDeviceField(_operatingSystemVersion),
     };
 
     if (subscriptionData != null) {
@@ -115,5 +128,11 @@ class SubscriptionService {
   }
 
 
-  SubscriptionService({required TokenStore tokenStore, required String applicationId, required Uri baseUrl, required PackageInfo packageInfo}) : _packageInfo = packageInfo, _baseUrl = baseUrl, _applicationId = applicationId, _tokenStore = tokenStore;
+  /// Creates a service that registers and updates this device's subscription
+  /// for [applicationId] at [baseUrl], keeping its ids in [tokenStore].
+  ///
+  /// [packageInfo] supplies the app version and [operatingSystemVersion] the
+  /// short OS version (see `NotificationBackendPlatform.getOperatingSystemVersion`)
+  /// sent with every subscription payload.
+  SubscriptionService({required TokenStore tokenStore, required String applicationId, required Uri baseUrl, required PackageInfo packageInfo, required String operatingSystemVersion}) : _packageInfo = packageInfo, _operatingSystemVersion = operatingSystemVersion, _baseUrl = baseUrl, _applicationId = applicationId, _tokenStore = tokenStore;
 }

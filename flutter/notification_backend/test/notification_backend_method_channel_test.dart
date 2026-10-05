@@ -77,4 +77,19 @@ void main() {
       expect(await platform.getToken(), isNull);
     });
   });
+
+  group('getOperatingSystemVersion', () {
+    test('returns the version from the native side', () async {
+      nativeResult = '14';
+
+      expect(await platform.getOperatingSystemVersion(), '14');
+      expect(calls.single.method, 'getOperatingSystemVersion');
+      expect(calls.single.arguments, isNull);
+    });
+
+    test('returns null when the native side has none', () async {
+      nativeResult = null;
+      expect(await platform.getOperatingSystemVersion(), isNull);
+    });
+  });
 }

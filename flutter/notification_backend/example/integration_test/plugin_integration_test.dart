@@ -37,6 +37,14 @@ void main() {
     expect(tokens.first, tokens.last);
   });
 
+  testWidgets('getOperatingSystemVersion returns a short version', (WidgetTester tester) async {
+    final version = await NotificationBackendPlatform.instance.getOperatingSystemVersion();
+
+    expect(version, isNotNull);
+    expect(version, isNotEmpty);
+    expect(version!.length, lessThanOrEqualTo(50));
+  });
+
   testWidgets('unknown methods are not implemented', (WidgetTester tester) async {
     const channel = MethodChannel('notification_backend');
 

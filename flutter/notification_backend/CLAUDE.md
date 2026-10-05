@@ -40,15 +40,16 @@ Run the example against a backend: `cd example && flutter run --dart-define=BACK
 ## Architecture
 
 **Dart flow** (`lib/`):
-- `NotificationBackend` (`notification_backend.dart`) is the public entry point. `init()` loads the `TokenStore`, upserts the recipient, then syncs the token. `askForPermission()` calls native, then upserts the subscription with whatever token came back (null means unsubscribed). An `AppLifecycleListener` re-runs the sync on resume, which is how a user enabling notifications in system Settings gets picked up.
+- `NotificationBackend` (`notification_backend.dart`) is the public entry point. `init()` fetches the app version (`package_info_plus`) and the OS version (native `getOperatingSystemVersion`) once, loads the `TokenStore`, upserts the recipient, then syncs the token. `askForPermission()` calls native, then upserts the subscription with whatever token came back (null means unsubscribed). An `AppLifecycleListener` re-runs the sync on resume, which is how a user enabling notifications in system Settings gets picked up.
 - The sync only sends a subscription update when a recipient and subscription already exist and the native token differs from the last token sent (`lastSeenDeviceTokenSPKey`).
 - `RecipientService` and `SubscriptionService` share one pattern: if an id is stored, `PUT .../<id>/update_info/`, otherwise `POST .../register/` and store the `uuid` from the response (`common.dart`). Each owns a `RetryClient`.
-- Subscription payloads set `provider` from the platform: `apple` on iOS (raw APNs token, hex-encoded, no Firebase), `firebase` on Android (FCM token).
+- Subscription payloads set `provider` from the platform: `apple` on iOS (raw APNs token, hex-encoded, no Firebase), `firebase` on Android (FCM token). `app_version`, `operating_system` and `operating_system_version` are cut to 50 characters, the backend's `max_length`. Don't use `Platform.operatingSystemVersion` for the OS version: on Android it's the ~100-character kernel string, which the backend rejects.
 - `TokenStore` wraps `SharedPreferencesAsync` with an in-memory cache. Setting a value to null removes the key.
 
-**Platform channel** `notification_backend` has two methods, implemented in `android/.../NotificationBackendPlugin.kt` and `ios/Classes/NotificationBackendPlugin.swift`:
+**Platform channel** `notification_backend` has three methods, implemented in `android/.../NotificationBackendPlugin.kt` and `ios/Classes/NotificationBackendPlugin.swift`:
 - `askForPermission`: prompts if the OS still allows it. If permission was permanently denied, it shows a dialog offering to open Settings and returns null. It takes optional `settingsTitle`/`settingsMessage`/`settingsOpenButton`/`settingsCancelButton`. The default texts are duplicated in Kotlin and Swift, so keep them in sync.
 - `getToken`: returns the token only if notifications are already enabled, never prompts.
+- `getOperatingSystemVersion`: returns the short OS version, `Build.VERSION.RELEASE` on Android (e.g. `14`) and `UIDevice.current.systemVersion` on iOS (e.g. `17.5`).
 - Both sides give up on a token after 15 s and return null, because FCM/APNs hang without answering when offline. Several concurrent requests are all resolved by one answer.
 - Android uses its own SharedPreferences flag to tell "never asked" from "permanently denied" on API 33+. If Firebase isn't initialized (no `google-services.json`), it logs and returns null instead of crashing.
 - iOS registers the plugin as an application delegate to receive `didRegisterForRemoteNotificationsWithDeviceToken`.

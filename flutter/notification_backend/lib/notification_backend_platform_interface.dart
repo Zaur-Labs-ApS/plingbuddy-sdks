@@ -38,4 +38,14 @@ abstract class NotificationBackendPlatform extends PlatformInterface {
   Future<String?> getToken() {
     throw UnimplementedError('getToken() has not been implemented.');
   }
+
+  /// Returns the short version of the operating system the app runs on, such
+  /// as `14` on Android or `17.5` on iOS, or null if the platform reports none.
+  ///
+  /// Unlike `Platform.operatingSystemVersion`, which is the full kernel
+  /// description on Android, this is short enough for the backend's
+  /// `operating_system_version` field.
+  Future<String?> getOperatingSystemVersion() {
+    throw UnimplementedError('getOperatingSystemVersion() has not been implemented.');
+  }
 }

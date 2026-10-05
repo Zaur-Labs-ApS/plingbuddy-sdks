@@ -29,6 +29,9 @@ class FakeNotificationBackendPlatform
 
   @override
   Future<String?> getToken() async => token;
+
+  @override
+  Future<String?> getOperatingSystemVersion() async => '17.5';
 }
 
 void main() {
