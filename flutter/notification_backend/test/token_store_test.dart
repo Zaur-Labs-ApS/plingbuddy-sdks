@@ -34,6 +34,50 @@ void main() {
       expect(await store.getToken(key: lastSeenDeviceTokenSPKey), isNull);
     });
 
+    group('scope', () {
+      const storedIds = {
+        recipientSPKey: 'recipient',
+        subscriptionSPKey: 'subscription',
+        lastSeenDeviceTokenSPKey: 'device-token',
+      };
+
+      test('keeps the ids stored for the same application and backend', () async {
+        useInMemoryPreferences({...storedIds, scopeSPKey: 'app-id@api.example.com'});
+
+        final store = TokenStore();
+        await store.load(scope: 'app-id@api.example.com');
+
+        expect(await store.getToken(key: recipientSPKey), 'recipient');
+        expect(await store.getToken(key: subscriptionSPKey), 'subscription');
+      });
+
+      test('clears the ids stored for another application or backend', () async {
+        useInMemoryPreferences({...storedIds, scopeSPKey: 'other-app@api.example.com'});
+
+        final store = TokenStore();
+        await store.load(scope: 'app-id@api.example.com');
+
+        expect(store.tokens.values, everyElement(isNull));
+        expect(await SharedPreferencesAsync().containsKey(recipientSPKey), isFalse);
+        expect(await SharedPreferencesAsync().getString(scopeSPKey), 'app-id@api.example.com');
+      });
+
+      test('adopts ids stored before scopes existed', () async {
+        useInMemoryPreferences(storedIds);
+
+        final store = TokenStore();
+        await store.load(scope: 'app-id@api.example.com');
+
+        expect(await store.getToken(key: recipientSPKey), 'recipient');
+        expect(await SharedPreferencesAsync().getString(scopeSPKey), 'app-id@api.example.com');
+      });
+
+      test('tokenScope combines the application id with the host and port', () {
+        expect(tokenScope(applicationId: 'app-id', baseUrl: Uri.parse('http://localhost:8000/')), 'app-id@localhost:8000');
+        expect(tokenScope(applicationId: 'app-id', baseUrl: Uri.parse('https://api.example.com')), 'app-id@api.example.com');
+      });
+    });
+
     test('getToken falls back to storage before load', () async {
       useInMemoryPreferences({recipientSPKey: 'recipient'});
 

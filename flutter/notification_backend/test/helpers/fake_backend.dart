@@ -36,7 +36,7 @@ class FakeBackend {
   String subscriptionUuid;
   int registerStatus;
   final List<RecordedRequest> requests = [];
-  final List<({String method, String pathSuffix, http.Response Function() respond})> _answers = [];
+  final List<_Answer> _answers = [];
 
   late final http.Client client = MockClient((request) async {
     requests.add(RecordedRequest(
@@ -48,6 +48,11 @@ class FakeBackend {
 
     for (final answer in _answers.reversed) {
       if (answer.method == request.method && request.url.path.endsWith(answer.pathSuffix)) {
+        final remaining = answer.remaining;
+        if (remaining != null) {
+          answer.remaining = remaining - 1;
+          if (remaining == 1) _answers.remove(answer);
+        }
         return answer.respond();
       }
     }
@@ -61,10 +66,11 @@ class FakeBackend {
     return http.Response('', 204);
   });
 
-  /// Answers every later [method] request whose path ends with [pathSuffix]
-  /// with [respond]'s response, or the error it throws. The latest match wins.
-  void answer(String method, String pathSuffix, http.Response Function() respond) {
-    _answers.add((method: method, pathSuffix: pathSuffix, respond: respond));
+  /// Answers later [method] requests whose path ends with [pathSuffix] with
+  /// [respond]'s response, or the error it throws: the next [times] ones, or
+  /// all of them if null. The latest match wins.
+  void answer(String method, String pathSuffix, http.Response Function() respond, {int? times}) {
+    _answers.add(_Answer(method, pathSuffix, respond, times));
   }
 
   /// Runs [body] with every `http.Client()` created inside it talking to this backend.
@@ -83,6 +89,15 @@ class FakeBackend {
 
   /// Throws the error the HTTP client raises when the backend can't be reached.
   static http.Response networkError() => throw http.ClientException('Connection refused');
+}
+
+class _Answer {
+  _Answer(this.method, this.pathSuffix, this.respond, this.remaining);
+
+  final String method;
+  final String pathSuffix;
+  final http.Response Function() respond;
+  int? remaining;
 }
 
 /// Replaces SharedPreferences with an in-memory store holding [values].

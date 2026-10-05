@@ -19,10 +19,16 @@ class NotificationBackend {
   late final SubscriptionService subscriptions;
 
   late final PackageInfo _packageInfo;
+  String? _externalId;
+  RecipientData? _recipientData;
 
   /// Connects this device to the application [applicationId] on the backend
   /// at [baseUrl]: registers or updates the recipient (with [externalId] and
   /// [recipientData]) and syncs the push token if the device is subscribed.
+  ///
+  /// Ids stored for another [applicationId] or backend are discarded. If the
+  /// backend no longer knows the stored recipient, a new one is registered and
+  /// the device's subscription registered again under it.
   ///
   /// Throws a [NotificationBackendException] if the backend refuses a request
   /// or can't be reached, and an [UnsupportedError] on platforms other than
@@ -32,6 +38,8 @@ class NotificationBackend {
     // MissingPluginException that doesn't say what's wrong.
     currentPlatformNames();
     _baseUrl = Uri.parse(baseUrl);
+    _externalId = externalId;
+    _recipientData = recipientData;
 
     _lifecycleListener ??= AppLifecycleListener(
       onResume: _syncToken
@@ -43,8 +51,20 @@ class NotificationBackend {
     recipients = RecipientService(tokenStore: _tokenStore, applicationId: applicationId, baseUrl: _baseUrl);
     subscriptions = SubscriptionService(tokenStore: _tokenStore, applicationId: applicationId, baseUrl: _baseUrl, packageInfo: _packageInfo, operatingSystemVersion: operatingSystemVersion);
 
-    await _tokenStore.load();
+    await _tokenStore.load(scope: tokenScope(applicationId: applicationId, baseUrl: _baseUrl));
+    final hadSubscription = await subscriptions.getSubscriptionId() != null;
     await recipients.createUpdateRecipient(externalId: externalId, recipientData: recipientData);
+
+    final recipientId = await recipients.getRecipientId();
+    if (hadSubscription && recipientId != null && await subscriptions.getSubscriptionId() == null) {
+      // The recipient was registered again, and the backend deleted the old
+      // subscription with the old recipient.
+      await subscriptions.createUpdateSubscription(
+        recipientId: recipientId,
+        token: await NotificationBackendPlatform.instance.getToken(),
+        reregisterRecipient: _reregisterRecipient,
+      );
+    }
     await _syncToken();
   }
 
@@ -62,7 +82,11 @@ class NotificationBackend {
       return false;
     }
 
-    await subscriptions.createUpdateSubscription(recipientId: recipientId, token: token);
+    await subscriptions.createUpdateSubscription(
+      recipientId: recipientId,
+      token: token,
+      reregisterRecipient: _reregisterRecipient,
+    );
     return token != null;
   }
 
@@ -83,8 +107,15 @@ class NotificationBackend {
     final String? lastSeenDeviceToken = await subscriptions.getLastSeenToken();
     if (token == lastSeenDeviceToken) return;
 
-    await subscriptions.createUpdateSubscription(recipientId: recipientId, token: token);
+    await subscriptions.createUpdateSubscription(
+      recipientId: recipientId,
+      token: token,
+      reregisterRecipient: _reregisterRecipient,
+    );
   }
+
+  Future<String> _reregisterRecipient() =>
+      recipients.reregisterRecipient(externalId: _externalId, recipientData: _recipientData);
 
   void dispose() => _lifecycleListener?.dispose();
 }

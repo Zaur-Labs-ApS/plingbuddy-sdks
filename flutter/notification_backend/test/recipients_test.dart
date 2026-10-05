@@ -174,14 +174,48 @@ void main() {
     });
 
     group('updateRecipient', () {
-      test('throws when the backend does not know the recipient', () async {
-        await setUpService({recipientSPKey: 'deleted-recipient'});
+      const deletedRecipient = {
+        recipientSPKey: 'deleted-recipient',
+        subscriptionSPKey: 'deleted-subscription',
+        lastSeenDeviceTokenSPKey: 'device-token',
+      };
+
+      test('registers a new recipient when the backend no longer knows it', () async {
+        await setUpService(deletedRecipient);
         backend.answer('PUT', '/update_info/', () => FakeBackend.json(404, {'detail': 'Not found.'}));
+
+        await service.createUpdateRecipient(externalId: 'user-1');
+
+        final register = backend.requestsTo('POST', '/recipients/register/');
+        expect(register.single.body, {'application_id': applicationId, 'external_id': 'user-1'});
+        expect(await service.getRecipientId(), 'recipient-uuid');
+        // The backend deleted the subscription along with the recipient.
+        expect(await tokenStore.getToken(key: subscriptionSPKey), isNull);
+        expect(await tokenStore.getToken(key: lastSeenDeviceTokenSPKey), isNull);
+      });
+
+      test('registers only once when the new registration fails too', () async {
+        await setUpService(deletedRecipient);
+        backend.answer('PUT', '/update_info/', () => FakeBackend.json(404, {'detail': 'Not found.'}));
+        backend.answer('POST', '/recipients/register/', () => FakeBackend.json(500, {}));
+
+        await expectLater(service.createUpdateRecipient(), throwsA(isA<NotificationBackendException>()));
+        expect(backend.requestsTo('POST', '/recipients/register/'), hasLength(1));
+        expect(await service.getRecipientId(), isNull);
+      });
+
+      test('does not re-register when the application id is unknown', () async {
+        await setUpService(deletedRecipient);
+        backend.answer('PUT', '/update_info/',
+            () => FakeBackend.json(400, {'application_id': ['Invalid pk "app-id" - object does not exist.']}));
 
         await expectLater(
           service.createUpdateRecipient(),
-          throwsA(isA<NotificationBackendException>().having((exception) => exception.isNotFound, 'isNotFound', isTrue)),
+          throwsA(isA<NotificationBackendException>()
+              .having((exception) => exception.isInvalidApplication, 'isInvalidApplication', isTrue)),
         );
+        expect(backend.requestsTo('POST', ''), isEmpty);
+        expect(await service.getRecipientId(), 'deleted-recipient');
       });
 
       test('throws when the backend cannot be reached', () async {

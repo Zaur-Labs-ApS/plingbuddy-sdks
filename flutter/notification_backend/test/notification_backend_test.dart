@@ -134,6 +134,28 @@ void main() {
       expect(backend.requests, isEmpty);
     });
 
+    test('registers the recipient and subscription again when the backend lost them', () async {
+      platform.token = 'device-token';
+      backend.answer('PUT', '/recipients/existing-recipient/update_info/', () => FakeBackend.json(404, {}));
+
+      await init(storedTokens: returningUser, externalId: 'user-1');
+
+      expect(backend.requestsTo('POST', '/recipients/register/').single.body['external_id'], 'user-1');
+      final register = backend.requestsTo('POST', '/subscriptions/register/');
+      expect(register.single.body['recipient_id'], 'recipient-uuid');
+      expect(register.single.body['provider_token'], 'device-token');
+      expect(backend.requestsTo('PUT', '/subscriptions/'), isEmpty);
+      expect(await notificationBackend.subscriptions.getSubscriptionId(), 'subscription-uuid');
+    });
+
+    test('starts over when the stored ids belong to another application', () async {
+      await init(storedTokens: {...returningUser, scopeSPKey: 'other-app@notifications.example.com'});
+
+      expect(backend.requestsTo('POST', '/recipients/register/'), hasLength(1));
+      expect(backend.requestsTo('PUT', ''), isEmpty);
+      expect(await notificationBackend.subscriptions.getSubscriptionId(), isNull);
+    });
+
     test('forwards the language code', () async {
       await init(recipientData: RecipientData(language: Languages.da));
 
@@ -213,6 +235,21 @@ void main() {
 
       await expectLater(notificationBackend.askForPermission(), throwsA(isA<NotificationBackendException>()));
       expect(await notificationBackend.subscriptions.getSubscriptionId(), isNull);
+    });
+
+    test('registers the recipient again when the backend no longer knows it', () async {
+      await init(externalId: 'user-1');
+      platform.permissionToken = 'device-token';
+      backend.answer('POST', '/subscriptions/register/',
+          () => FakeBackend.json(400, {'recipient_id': ['Recipient not found.']}), times: 1);
+      backend.recipientUuid = 'new-recipient';
+
+      expect(await notificationBackend.askForPermission(), isTrue);
+
+      final recipientRegister = backend.requestsTo('POST', '/recipients/register/');
+      expect(recipientRegister.last.body['external_id'], 'user-1');
+      expect(backend.requestsTo('POST', '/subscriptions/register/').last.body['recipient_id'], 'new-recipient');
+      expect(await notificationBackend.recipients.getRecipientId(), 'new-recipient');
     });
 
     test('returns false without a recipient', () async {

@@ -32,6 +32,10 @@ class NotificationBackendException implements Exception {
   /// Whether the backend didn't know the record or application (HTTP 404).
   bool get isNotFound => statusCode == 404;
 
+  /// Whether the application id isn't known to the backend. This is a
+  /// configuration error in the app, so retrying won't help.
+  bool get isInvalidApplication => hasErrorFor('application_id');
+
   /// Whether the backend refused the request because of [field], for example
   /// `recipient_id`, `provider_token` or `application_id`.
   bool hasErrorFor(String field) => errors.containsKey(field);

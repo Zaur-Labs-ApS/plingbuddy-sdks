@@ -96,19 +96,51 @@ class SubscriptionService {
   /// Updates the stored subscription, or registers one for [recipientId] if
   /// none is stored yet, with the push [token] and [subscriptionData].
   ///
+  /// Recovers once from answers that mean the stored ids are stale:
+  /// - the backend no longer knows the subscription: registers a new one;
+  /// - another subscription already has [token] (e.g. an iOS reinstall keeps
+  ///   the APNs token): registers with the token, which moves that
+  ///   subscription to [recipientId], and stores its id;
+  /// - registering is refused because the backend no longer knows
+  ///   [recipientId]: calls [reregisterRecipient] for a new recipient id and
+  ///   registers once more. Without it, the error is thrown.
+  ///
   /// Throws a [NotificationBackendException] if the backend refuses the
-  /// request or can't be reached; the last sent token is then left as it was.
-  Future<void> createUpdateSubscription({required String recipientId, String? token, SubscriptionData? subscriptionData}) async {
+  /// request (including an unknown application id, which is never retried)
+  /// or can't be reached; the last sent token is then left as it was.
+  Future<void> createUpdateSubscription({
+    required String recipientId,
+    String? token,
+    SubscriptionData? subscriptionData,
+    Future<String> Function()? reregisterRecipient,
+  }) async {
     String? subscriptionId = await getSubscriptionId();
 
     if (subscriptionId != null) {
-      await updateSubscription(
-        subscriptionId: subscriptionId,
-        payload: getUpdatePayload(token: token, subscriptionData: subscriptionData),
-      );
-    } else {
+      try {
+        await updateSubscription(
+          subscriptionId: subscriptionId,
+          payload: getUpdatePayload(token: token, subscriptionData: subscriptionData),
+        );
+        return;
+      } on NotificationBackendException catch (error) {
+        final tokenTaken = token != null && error.hasErrorFor('provider_token');
+        if (!error.isNotFound && !tokenTaken) rethrow;
+        await _tokenStore.setToken(key: subscriptionSPKey, value: null);
+      }
+    }
+
+    try {
       await createSubscription(
         payload: getRegisterPayload(recipientId: recipientId, token: token, subscriptionData: subscriptionData),
+      );
+    } on NotificationBackendException catch (error) {
+      final recipientUnknown = error.hasErrorFor('recipient_id') && !error.isInvalidApplication;
+      if (!recipientUnknown || reregisterRecipient == null) rethrow;
+
+      final newRecipientId = await reregisterRecipient();
+      await createSubscription(
+        payload: getRegisterPayload(recipientId: newRecipientId, token: token, subscriptionData: subscriptionData),
       );
     }
   }

@@ -233,15 +233,116 @@ void main() {
           subscriptionSPKey: 'existing-subscription',
           lastSeenDeviceTokenSPKey: 'old-token',
         });
-        backend.answer('PUT', '/update_info/',
-            () => FakeBackend.json(400, {'provider_token': 'Provider token is invalid.'}));
+        backend.answer('PUT', '/update_info/', () => FakeBackend.json(400, {'app_version': ['Too long.']}));
 
         await expectLater(
           service.createUpdateSubscription(recipientId: 'recipient', token: 'new-token'),
-          throwsA(isA<NotificationBackendException>()
-              .having((exception) => exception.hasErrorFor('provider_token'), 'hasErrorFor', isTrue)),
+          throwsA(isA<NotificationBackendException>()),
         );
+        expect(backend.requestsTo('POST', ''), isEmpty);
         expect(await service.getLastSeenToken(), 'old-token');
+      });
+    });
+
+    group('recovery', () {
+      const storedSubscription = {
+        subscriptionSPKey: 'existing-subscription',
+        lastSeenDeviceTokenSPKey: 'old-token',
+      };
+      final recipientNotFound = FakeBackend.json(400, {'recipient_id': ['Recipient not found.']});
+
+      test('registers again when the backend no longer knows the subscription', () async {
+        await setUpService(storedSubscription);
+        backend.answer('PUT', '/update_info/', () => FakeBackend.json(404, {'detail': 'Not found.'}));
+
+        await service.createUpdateSubscription(recipientId: 'recipient', token: 'device-token');
+
+        final register = backend.requestsTo('POST', '/subscriptions/register/');
+        expect(register.single.body['recipient_id'], 'recipient');
+        expect(register.single.body['provider_token'], 'device-token');
+        expect(await service.getSubscriptionId(), 'subscription-uuid');
+        expect(await service.getLastSeenToken(), 'device-token');
+      });
+
+      test('adopts the subscription that already has the token', () async {
+        await setUpService(storedSubscription);
+        backend.answer('PUT', '/update_info/',
+            () => FakeBackend.json(400, {'provider_token': 'Provider token is invalid.'}));
+        backend.subscriptionUuid = 'subscription-with-token';
+        backend.registerStatus = 200;
+
+        await service.createUpdateSubscription(recipientId: 'recipient', token: 'device-token');
+
+        expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['provider_token'], 'device-token');
+        expect(await service.getSubscriptionId(), 'subscription-with-token');
+      });
+
+      test('registers under a new recipient when the backend no longer knows the recipient', () async {
+        await setUpService();
+        backend.answer('POST', '/subscriptions/register/', () => recipientNotFound, times: 1);
+        var reregisterCalls = 0;
+
+        await service.createUpdateSubscription(
+          recipientId: 'deleted-recipient',
+          token: 'device-token',
+          reregisterRecipient: () async {
+            reregisterCalls++;
+            return 'new-recipient';
+          },
+        );
+
+        final register = backend.requestsTo('POST', '/subscriptions/register/');
+        expect(register.map((request) => request.body['recipient_id']), ['deleted-recipient', 'new-recipient']);
+        expect(reregisterCalls, 1);
+        expect(await service.getSubscriptionId(), 'subscription-uuid');
+      });
+
+      test('retries a refused recipient only once', () async {
+        await setUpService();
+        backend.answer('POST', '/subscriptions/register/', () => recipientNotFound);
+        var reregisterCalls = 0;
+
+        await expectLater(
+          service.createUpdateSubscription(
+            recipientId: 'deleted-recipient',
+            reregisterRecipient: () async {
+              reregisterCalls++;
+              return 'new-recipient';
+            },
+          ),
+          throwsA(isA<NotificationBackendException>()),
+        );
+        expect(backend.requestsTo('POST', '/subscriptions/register/'), hasLength(2));
+        expect(reregisterCalls, 1);
+      });
+
+      test('does not retry when the application id is unknown', () async {
+        await setUpService();
+        backend.answer('POST', '/subscriptions/register/', () => FakeBackend.json(400, {
+              'application_id': ['Invalid pk "app-id" - object does not exist.'],
+              'recipient_id': ['Recipient not found.'],
+            }));
+
+        await expectLater(
+          service.createUpdateSubscription(
+            recipientId: 'recipient',
+            reregisterRecipient: () async => fail('must not re-register the recipient'),
+          ),
+          throwsA(isA<NotificationBackendException>()
+              .having((exception) => exception.isInvalidApplication, 'isInvalidApplication', isTrue)),
+        );
+        expect(backend.requestsTo('POST', '/subscriptions/register/'), hasLength(1));
+      });
+
+      test('throws a refused recipient without a way to re-register it', () async {
+        await setUpService();
+        backend.answer('POST', '/subscriptions/register/', () => recipientNotFound);
+
+        await expectLater(
+          service.createUpdateSubscription(recipientId: 'deleted-recipient'),
+          throwsA(isA<NotificationBackendException>()
+              .having((exception) => exception.hasErrorFor('recipient_id'), 'hasErrorFor', isTrue)),
+        );
       });
 
       test('stores nothing when registering fails', () async {

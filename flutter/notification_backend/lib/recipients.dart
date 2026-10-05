@@ -82,17 +82,39 @@ class RecipientService {
   /// Updates the stored recipient, or registers one if none is stored yet,
   /// with the [externalId] and [recipientData] given.
   ///
+  /// If the backend no longer knows the stored recipient, it registers a new
+  /// one once (see [reregisterRecipient]), which also forgets the subscription.
+  ///
   /// Throws a [NotificationBackendException] if the backend refuses the
   /// request or can't be reached.
   Future<void> createUpdateRecipient({String? externalId, RecipientData? recipientData}) async {
     String? recipientId = await getRecipientId();
     Map payload = getPayload(externalId: externalId, recipientData: recipientData);
 
-    if (recipientId != null) {
-      await updateRecipient(recipientId: recipientId, payload: payload);
-    } else {
+    if (recipientId == null) {
       await createRecipient(payload: payload);
+      return;
     }
+
+    try {
+      await updateRecipient(recipientId: recipientId, payload: payload);
+    } on NotificationBackendException catch (error) {
+      if (!error.isNotFound) rethrow;
+      await reregisterRecipient(externalId: externalId, recipientData: recipientData);
+    }
+  }
+
+  /// Forgets the stored recipient and its subscription, registers a new
+  /// recipient with [externalId] and [recipientData], and returns its id.
+  ///
+  /// Used when the backend no longer knows the stored recipient. The backend
+  /// deletes a recipient's subscriptions with it, so the subscription id is
+  /// cleared too and the device has to be registered again.
+  ///
+  /// Throws a [NotificationBackendException] if the registration fails.
+  Future<String> reregisterRecipient({String? externalId, RecipientData? recipientData}) async {
+    await _tokenStore.clear();
+    return createRecipient(payload: getPayload(externalId: externalId, recipientData: recipientData));
   }
 
   /// Registers a recipient with [payload], stores its id and returns it.
