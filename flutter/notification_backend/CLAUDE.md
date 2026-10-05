@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Flutter plugin `notification_backend`: registers a device with the notification backend, the service Zaur Labs hosts for applications (app owners don't run it themselves), and keeps its push token in sync. Dart handles all HTTP and state. The native code asks for permission and returns the push token, the OS version and, on iOS, the APNs environment. See the repo-root `CLAUDE.md` for CI, hooks and the backend repo.
+Flutter plugin `notification_backend`: registers a device with the notification backend, the service Zaur Labs hosts for applications (app owners don't run it themselves), and keeps its push token in sync. Dart handles all HTTP and state. The native code asks for permission and returns the push token, the OS version and, on iOS, the APNs environment. See the repo-root `CLAUDE.md` for CI, Claude Code settings and the backend repo.
 
 ## Commands
 

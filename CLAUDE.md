@@ -84,11 +84,9 @@ Settings and conventions:
 
 The Flutter and Android jobs can run locally with [act](https://github.com/nektos/act). `.actrc` (gitignored, in the main checkout) sets the amd64 container architecture and a pinned `catthehacker/ubuntu` image; in a worktree, pass the same settings as flags. The iOS job can't run under act. `actionlint` checks the workflow file.
 
-## Claude Code hooks
+## Claude Code settings
 
-`.claude/hooks/guard-git-push.sh`, wired up in `.claude/settings.json` (which also enables the Bash sandbox), blocks `git push` everywhere except cloud sessions on a non-main branch without force.
-- It matches any Bash command whose text contains `git` followed later by `push` as words. Even reading the hook by filename with `cat` (`guard-git-push.sh`) gets blocked; use the Read tool for it.
-- The same goes for a commit message containing "push": write the message to a file and use `git commit -F <file>`.
+`.claude/settings.json` enables the Bash sandbox and has no hooks. Its network proxy refuses SSH to GitHub, so `git push` has to run outside the sandbox.
 
 ## Kept out of git
 
