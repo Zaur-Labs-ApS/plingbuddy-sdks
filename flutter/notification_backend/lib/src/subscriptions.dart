@@ -36,6 +36,15 @@ const int _maxDeviceFieldLength = 255;
 String _clampDeviceField(String value) =>
     value.length > _maxDeviceFieldLength ? value.substring(0, _maxDeviceFieldLength) : value;
 
+/// Turns the `aps-environment` entitlement the iOS side reports
+/// (`development` or `production`) into the backend's `environment` value,
+/// `sandbox` or `production`.
+///
+/// Anything other than `development`, including null, is `production`, the
+/// same fallback the iOS side uses for a profile it can't read, so an Apple
+/// subscription always has an environment.
+String apnsEnvironmentFor(String? entitlement) => entitlement == 'development' ? 'sandbox' : 'production';
+
 /// Registers and updates this device's subscription (its push token and
 /// device fields), keeping its id and what was last sent in the [StateStore].
 class SubscriptionService {
@@ -44,7 +53,7 @@ class SubscriptionService {
   final StateStore _stateStore;
   final PackageInfo _packageInfo;
   final String _operatingSystemVersion;
-  final Map<String, Object?>? _providerData;
+  final String? _environment;
 
   final String _applicationId;
 
@@ -103,7 +112,7 @@ class SubscriptionService {
 
   /// Builds the JSON body for `PUT <id>/update_info/` describing this device:
   /// the push [token] (null means unsubscribed), the app and OS versions, the
-  /// provider data (on iOS, the APNs environment) and any extra [subscriptionData].
+  /// APNs environment (on iOS only) and any extra [subscriptionData].
   ///
   /// It has no recipient or provider, since the backend ignores both on
   /// update. The version fields are cut to the backend's 255-character limit.
@@ -116,7 +125,7 @@ class SubscriptionService {
       "app_version": _clampDeviceField(_packageInfo.version),
       "operating_system": _clampDeviceField(currentPlatformNames().operatingSystem),
       "operating_system_version": _clampDeviceField(_operatingSystemVersion),
-      if (_providerData != null) "provider_data": _providerData,
+      if (_environment != null) "environment": _environment,
     };
 
     if (subscriptionData != null) {
@@ -246,7 +255,9 @@ class SubscriptionService {
   ///
   /// [packageInfo] supplies the app version and [operatingSystemVersion] the
   /// short OS version (see `NotificationBackendPlatform.getOperatingSystemVersion`)
-  /// sent with every subscription payload, as is [providerData] if given.
+  /// sent with every subscription payload, as is [environment] if given: the
+  /// APNs environment, `sandbox` or `production` (see [apnsEnvironmentFor]),
+  /// which the backend requires on iOS and refuses on Android.
   /// [baseUrl] must end with `/` (see `normalizedBaseUrl`).
-  SubscriptionService({required StateStore stateStore, required String applicationId, required Uri baseUrl, required PackageInfo packageInfo, required String operatingSystemVersion, Map<String, Object?>? providerData, required BackendClient client}) : _client = client, _packageInfo = packageInfo, _operatingSystemVersion = operatingSystemVersion, _providerData = providerData, _baseUrl = baseUrl, _applicationId = applicationId, _stateStore = stateStore;
+  SubscriptionService({required StateStore stateStore, required String applicationId, required Uri baseUrl, required PackageInfo packageInfo, required String operatingSystemVersion, String? environment, required BackendClient client}) : _client = client, _packageInfo = packageInfo, _operatingSystemVersion = operatingSystemVersion, _environment = environment, _baseUrl = baseUrl, _applicationId = applicationId, _stateStore = stateStore;
 }

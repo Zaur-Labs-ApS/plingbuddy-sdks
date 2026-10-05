@@ -28,9 +28,9 @@ dependencies:
 ## iOS setup
 
 1. In Xcode, add the **Push Notifications** capability to the Runner target. That gives the app the `aps-environment` entitlement APNs needs.
-2. Use a provisioning profile with push enabled. The plugin reads `aps-environment` from the embedded profile and tells the backend whether the token belongs to the APNs `development` or `production` environment:
-   - Simulator builds report `development`.
-   - Builds without an embedded profile (App Store, TestFlight) report `production`.
+2. Use a provisioning profile with push enabled. APNs tokens only work in the environment that issued them, so the plugin reads `aps-environment` from the embedded profile and tells the service which one the token belongs to:
+   - Development profiles (builds run from Xcode) and simulator builds report `sandbox`.
+   - Ad hoc and enterprise profiles report `production`, as do builds without an embedded profile (App Store, TestFlight).
 
 It works with both CocoaPods and Swift Package Manager.
 
@@ -171,7 +171,7 @@ The plugin sends data to the notification service Zaur Labs hosts, at `baseUrl`.
 | App version | `app_version` | iOS, Android |
 | OS name and version | `operating_system`, `operating_system_version` | iOS, Android |
 | Whether notifications are allowed | `is_subscribed` | iOS, Android |
-| APNs environment (`development`/`production`) | `provider_data.apns_environment` | iOS |
+| APNs environment (`sandbox`/`production`) | `environment` | iOS |
 
 All of it is linked to the recipient, used only to deliver notifications, and never used for tracking.
 

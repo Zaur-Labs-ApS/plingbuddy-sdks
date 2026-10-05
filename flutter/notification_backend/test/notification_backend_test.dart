@@ -440,7 +440,7 @@ void main() {
     }
 
     for (final externalId in [null, 'user-1']) {
-      test('is sent as provider data on iOS (external id: $externalId)', () async {
+      test('is sent as the environment on iOS (external id: $externalId)', () async {
         runOnIOS();
         await init(externalId: externalId);
         platform.permissionToken = 'device-token';
@@ -449,9 +449,21 @@ void main() {
 
         final register = backend.requestsTo('POST', '/subscriptions/register/').single;
         expect(register.body['provider'], 'apple');
-        expect(register.body['provider_data'], {'apns_environment': 'development'});
+        expect(register.body['environment'], 'sandbox');
+        expect(register.body, isNot(contains('provider_data')));
       });
     }
+
+    test('is production when the native side reports none', () async {
+      runOnIOS();
+      platform.apnsEnvironment = null;
+      await init();
+      platform.permissionToken = 'device-token';
+
+      await notificationBackend.askForPermission();
+
+      expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['environment'], 'production');
+    });
 
     test('is not asked for or sent on Android', () async {
       await init();
@@ -460,7 +472,9 @@ void main() {
       await notificationBackend.askForPermission();
 
       expect(platform.getApnsEnvironmentCalls, 0);
-      expect(backend.requestsTo('POST', '/subscriptions/register/').single.body, isNot(contains('provider_data')));
+      final register = backend.requestsTo('POST', '/subscriptions/register/').single;
+      expect(register.body, isNot(contains('environment')));
+      expect(register.body, isNot(contains('provider_data')));
     });
 
     test('is fetched once per instance', () async {
@@ -484,7 +498,24 @@ void main() {
 
       final update = backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/');
       expect(update, hasLength(2));
-      expect(update.last.body['provider_data'], {'apns_environment': 'production'});
+      expect(update.last.body['environment'], 'production');
+    });
+
+    test('is sent once to a device last synced as provider data', () async {
+      runOnIOS();
+      platform.token = 'device-token';
+      // What an SDK version that sent the environment in provider_data stored.
+      await init(storedTokens: {
+        ...returningUser,
+        lastSentDeviceSPKey: '{"is_subscribed":true,"app_version":"1.2.3","operating_system":"ios",'
+            '"operating_system_version":"17.5","provider_data":{"apns_environment":"development"}}',
+      });
+      await relaunch();
+
+      final update = backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/');
+      expect(update, hasLength(1));
+      expect(update.single.body['environment'], 'sandbox');
+      expect(update.single.body, isNot(contains('provider_data')));
     });
   });
 
