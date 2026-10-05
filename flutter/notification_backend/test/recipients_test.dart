@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:notification_backend/languages.dart';
-import 'package:notification_backend/notification_backend_exception.dart';
-import 'package:notification_backend/recipients.dart';
-import 'package:notification_backend/token_store.dart';
+import 'package:notification_backend/src/languages.dart';
+import 'package:notification_backend/src/notification_backend_exception.dart';
+import 'package:notification_backend/src/recipients.dart';
+import 'package:notification_backend/src/state_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/fake_backend.dart';
@@ -50,16 +50,16 @@ void main() {
 
   group('RecipientService', () {
     late FakeBackend backend;
-    late TokenStore tokenStore;
+    late StateStore stateStore;
     late RecipientService service;
 
     Future<void> setUpService([Map<String, String> storedTokens = const {}]) async {
       useInMemoryPreferences(storedTokens);
       backend = FakeBackend();
-      tokenStore = TokenStore();
-      await tokenStore.load();
+      stateStore = StateStore();
+      await stateStore.load();
       service = RecipientService(
-        tokenStore: tokenStore,
+        stateStore: stateStore,
         applicationId: applicationId,
         baseUrl: baseUrl,
         client: backend.backendClient(),
@@ -235,8 +235,8 @@ void main() {
         expect(register.single.body, {'application_id': applicationId, 'external_id': 'user-1'});
         expect(await service.getRecipientId(), 'recipient-uuid');
         // The backend deleted the subscription along with the recipient.
-        expect(await tokenStore.getToken(key: subscriptionSPKey), isNull);
-        expect(await tokenStore.getToken(key: lastSeenDeviceTokenSPKey), isNull);
+        expect(await stateStore.getValue(key: subscriptionSPKey), isNull);
+        expect(await stateStore.getValue(key: lastSeenDeviceTokenSPKey), isNull);
       });
 
       test('registers only once when the new registration fails too', () async {

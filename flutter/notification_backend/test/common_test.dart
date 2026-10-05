@@ -2,8 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:notification_backend/common.dart';
-import 'package:notification_backend/notification_backend_exception.dart';
+import 'package:notification_backend/src/common.dart';
+import 'package:notification_backend/src/notification_backend_exception.dart';
 
 import 'helpers/fake_backend.dart';
 

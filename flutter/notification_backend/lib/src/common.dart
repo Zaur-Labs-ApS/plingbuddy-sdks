@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:notification_backend/notification_backend_exception.dart';
+import 'package:notification_backend/src/notification_backend_exception.dart';
 
 /// Returns the backend's names for the platform the app runs on: the push
 /// `provider` (`apple` for APNs on iOS, `firebase` for FCM on Android) and the

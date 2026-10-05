@@ -2,17 +2,20 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
-import 'package:notification_backend/backend_client.dart';
-import 'package:notification_backend/common.dart';
-import 'package:notification_backend/notification_backend_exception.dart';
-import 'package:notification_backend/recipients.dart';
-import 'package:notification_backend/subscriptions.dart';
-import 'package:notification_backend/token_store.dart';
+import 'package:notification_backend/src/backend_client.dart';
+import 'package:notification_backend/src/common.dart';
+import 'package:notification_backend/src/notification_backend_exception.dart';
+import 'package:notification_backend/src/recipients.dart';
+import 'package:notification_backend/src/subscriptions.dart';
+import 'package:notification_backend/src/state_store.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'notification_backend_platform_interface.dart';
 
-export 'notification_backend_exception.dart';
+export 'src/languages.dart';
+export 'src/notification_backend_exception.dart';
+export 'src/recipients.dart' show RecipientData;
+export 'src/subscriptions.dart' show SubscriptionData;
 
 /// Registers this device with the notification backend and keeps its push
 /// token in sync.
@@ -25,8 +28,9 @@ class NotificationBackend {
   /// an `http.Client()` of its own if none is given, which [dispose] closes.
   ///
   /// Each request attempt gives up after [requestTimeout]. Transient failures
-  /// are retried once per entry in [retryDelays], after waiting that long;
-  /// see [BackendClient] for which ones.
+  /// are retried once per entry in [retryDelays], after waiting that long: a
+  /// 503 always, and a network error, timeout, 502 or 504 only when sending
+  /// the request twice can't create a duplicate record.
   NotificationBackend({
     http.Client? httpClient,
     Duration requestTimeout = const Duration(seconds: 20),
@@ -43,8 +47,8 @@ class NotificationBackend {
   BackendClient? _client;
 
   AppLifecycleListener? _lifecycleListener;
-  late RecipientService recipients;
-  late SubscriptionService subscriptions;
+  late RecipientService _recipients;
+  late SubscriptionService _subscriptions;
 
   PackageInfo? _packageInfo;
   String? _operatingSystemVersion;
@@ -94,12 +98,12 @@ class NotificationBackend {
 
     await _enqueue(() async {
       final userChanged = externalId != null &&
-          await recipients.getRecipientId() != null &&
-          externalId != await recipients.getExternalId();
+          await _recipients.getRecipientId() != null &&
+          externalId != await _recipients.getExternalId();
       if (userChanged) {
-        await _moveToNewRecipient(recipients.getPayload(externalId: externalId, recipientData: recipientData));
+        await _moveToNewRecipient(_recipients.getPayload(externalId: externalId, recipientData: recipientData));
       } else {
-        await recipients.createUpdateRecipient(externalId: externalId, recipientData: recipientData);
+        await _recipients.createUpdateRecipient(externalId: externalId, recipientData: recipientData);
       }
       await _syncToken();
     });
@@ -123,7 +127,7 @@ class NotificationBackend {
     await _enqueue(() async {
       _externalId = null;
       _recipientData = null;
-      await _moveToNewRecipient(recipients.getPayload());
+      await _moveToNewRecipient(_recipients.getPayload());
       await _syncToken();
     });
   }
@@ -142,7 +146,7 @@ class NotificationBackend {
     final token = await NotificationBackendPlatform.instance.askForPermission();
 
     return _enqueue(() async {
-      await subscriptions.createUpdateSubscription(
+      await _subscriptions.createUpdateSubscription(
         recipientId: await _ensureRecipient(),
         token: token,
         reregisterRecipient: _reregisterRecipient,
@@ -174,11 +178,11 @@ class NotificationBackend {
     // http.runWithClient around init() supplies the client.
     final client = _client ??= BackendClient(httpClient: _httpClient, timeout: _requestTimeout, retryDelays: _retryDelays);
 
-    final tokenStore = TokenStore();
-    await tokenStore.load(scope: tokenScope(applicationId: applicationId, baseUrl: baseUrl));
-    recipients = RecipientService(tokenStore: tokenStore, applicationId: applicationId, baseUrl: baseUrl, client: client);
-    subscriptions = SubscriptionService(
-      tokenStore: tokenStore,
+    final stateStore = StateStore();
+    await stateStore.load(scope: storeScope(applicationId: applicationId, baseUrl: baseUrl));
+    _recipients = RecipientService(stateStore: stateStore, applicationId: applicationId, baseUrl: baseUrl, client: client);
+    _subscriptions = SubscriptionService(
+      stateStore: stateStore,
       applicationId: applicationId,
       baseUrl: baseUrl,
       packageInfo: packageInfo,
@@ -206,11 +210,11 @@ class NotificationBackend {
   /// Registers a recipient with [payload] and moves this device's
   /// subscription, if it has one, from the stored recipient to it.
   Future<void> _moveToNewRecipient(Map payload) async {
-    final hadSubscription = await subscriptions.getSubscriptionId() != null;
-    final recipientId = await recipients.createRecipient(payload: payload);
+    final hadSubscription = await _subscriptions.getSubscriptionId() != null;
+    final recipientId = await _recipients.createRecipient(payload: payload);
     if (!hadSubscription) return;
 
-    await subscriptions.moveToRecipient(
+    await _subscriptions.moveToRecipient(
       recipientId: recipientId,
       token: await NotificationBackendPlatform.instance.getToken(),
       reregisterRecipient: _reregisterRecipient,
@@ -218,9 +222,9 @@ class NotificationBackend {
   }
 
   Future<String> _ensureRecipient() async {
-    return await recipients.getRecipientId() ??
-        await recipients.createRecipient(
-          payload: recipients.getPayload(externalId: _externalId, recipientData: _recipientData),
+    return await _recipients.getRecipientId() ??
+        await _recipients.createRecipient(
+          payload: _recipients.getPayload(externalId: _externalId, recipientData: _recipientData),
         );
   }
 
@@ -229,17 +233,17 @@ class NotificationBackend {
   /// which happens when permission was granted outside [askForPermission]:
   /// by default below Android 13, or by the user in iOS Settings.
   Future<void> _syncToken() async {
-    final recipientId = await recipients.getRecipientId();
+    final recipientId = await _recipients.getRecipientId();
     if (recipientId == null) return;
 
     final token = await NotificationBackendPlatform.instance.getToken();
-    if (await subscriptions.getSubscriptionId() == null) {
+    if (await _subscriptions.getSubscriptionId() == null) {
       if (token == null) return;
-    } else if (await subscriptions.isUpToDate(token: token)) {
+    } else if (await _subscriptions.isUpToDate(token: token)) {
       return;
     }
 
-    await subscriptions.createUpdateSubscription(
+    await _subscriptions.createUpdateSubscription(
       recipientId: recipientId,
       token: token,
       reregisterRecipient: _reregisterRecipient,
@@ -263,5 +267,5 @@ class NotificationBackend {
   }
 
   Future<String> _reregisterRecipient() =>
-      recipients.reregisterRecipient(externalId: _externalId, recipientData: _recipientData);
+      _recipients.reregisterRecipient(externalId: _externalId, recipientData: _recipientData);
 }

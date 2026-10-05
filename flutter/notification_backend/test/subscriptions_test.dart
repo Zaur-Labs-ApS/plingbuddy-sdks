@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:notification_backend/notification_backend_exception.dart';
-import 'package:notification_backend/subscriptions.dart';
-import 'package:notification_backend/token_store.dart';
+import 'package:notification_backend/src/notification_backend_exception.dart';
+import 'package:notification_backend/src/subscriptions.dart';
+import 'package:notification_backend/src/state_store.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -31,16 +31,16 @@ void main() {
 
   group('SubscriptionService', () {
     late FakeBackend backend;
-    late TokenStore tokenStore;
+    late StateStore stateStore;
     late SubscriptionService service;
 
     Future<void> setUpService([Map<String, String> storedTokens = const {}]) async {
       useInMemoryPreferences(storedTokens);
       backend = FakeBackend();
-      tokenStore = TokenStore();
-      await tokenStore.load();
+      stateStore = StateStore();
+      await stateStore.load();
       service = SubscriptionService(
-        tokenStore: tokenStore,
+        stateStore: stateStore,
         applicationId: applicationId,
         baseUrl: baseUrl,
         packageInfo: packageInfo,
@@ -120,7 +120,7 @@ void main() {
 
       SubscriptionService serviceWithVersions({required String appVersion, required String operatingSystemVersion}) {
         return SubscriptionService(
-          tokenStore: tokenStore,
+          stateStore: stateStore,
           applicationId: applicationId,
           baseUrl: baseUrl,
           packageInfo: PackageInfo(
@@ -188,7 +188,7 @@ void main() {
         await service.createUpdateSubscription(recipientId: 'recipient', token: 'device-token');
 
         expect(await service.getSubscriptionId(), 'subscription-uuid');
-        expect(await tokenStore.getToken(key: lastSeenDeviceTokenSPKey), 'device-token');
+        expect(await stateStore.getValue(key: lastSeenDeviceTokenSPKey), 'device-token');
         expect(await SharedPreferencesAsync().getString(subscriptionSPKey), 'subscription-uuid');
       });
 
@@ -204,7 +204,7 @@ void main() {
         expect(update.single.body, isNot(contains('recipient_id')));
         expect(update.single.body, isNot(contains('provider')));
         expect(backend.requestsTo('POST', ''), isEmpty);
-        expect(await tokenStore.getToken(key: lastSeenDeviceTokenSPKey), 'new-token');
+        expect(await stateStore.getValue(key: lastSeenDeviceTokenSPKey), 'new-token');
       });
 
       test('clears the last seen token when unsubscribing', () async {
@@ -216,7 +216,7 @@ void main() {
         await service.createUpdateSubscription(recipientId: 'recipient', token: null);
 
         expect(backend.requestsTo('PUT', '').single.body['is_subscribed'], isFalse);
-        expect(await tokenStore.getToken(key: lastSeenDeviceTokenSPKey), isNull);
+        expect(await stateStore.getValue(key: lastSeenDeviceTokenSPKey), isNull);
         expect(await SharedPreferencesAsync().containsKey(lastSeenDeviceTokenSPKey), isFalse);
       });
 

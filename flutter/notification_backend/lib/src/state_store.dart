@@ -20,21 +20,24 @@ const List<String> _idKeys = [
   lastSentDeviceSPKey,
 ];
 
-/// Which application and backend the stored ids belong to, see [TokenStore.load].
+/// Which application and backend the stored ids belong to, see [StateStore.load].
 const String scopeSPKey = "notification_backend_scope";
 
 /// Returns the scope that ids registered for [applicationId] on the backend at
 /// [baseUrl] are stored under, e.g. `app-id@api.example.com:8000`.
-String tokenScope({required String applicationId, required Uri baseUrl}) => "$applicationId@${baseUrl.authority}";
+String storeScope({required String applicationId, required Uri baseUrl}) => "$applicationId@${baseUrl.authority}";
 
-class TokenStore {
+/// Keeps the SDK's state across launches (ids, the external id, what was
+/// last sent and the scope) in `SharedPreferencesAsync`, with an in-memory
+/// cache of the loaded values.
+class StateStore {
   final SharedPreferencesAsync _sharedPreferences = SharedPreferencesAsync();
 
-  Map tokens = {};
+  final Map<String, String?> _values = {};
 
   /// Loads the stored ids into memory.
   ///
-  /// With a [scope] (see [tokenScope]), ids stored for another application or
+  /// With a [scope] (see [storeScope]), ids stored for another application or
   /// backend are cleared first, since that backend doesn't know them. Ids
   /// stored before scopes existed are kept and adopted into [scope].
   Future<void> load({String? scope}) async {
@@ -46,34 +49,36 @@ class TokenStore {
       await _sharedPreferences.setString(scopeSPKey, scope);
     }
 
-    tokens = {
-      for (final key in _idKeys) key: await _sharedPreferences.getString(key),
-    };
+    for (final key in _idKeys) {
+      _values[key] = await _sharedPreferences.getString(key);
+    }
   }
-  
-  Future<String?> getToken({required String key}) async {
-    if (tokens.containsKey(key) == true) {
-      return tokens[key];
+
+  /// Returns the value stored under [key], or null if there is none.
+  Future<String?> getValue({required String key}) async {
+    if (_values.containsKey(key)) {
+      return _values[key];
     }
 
     return await _sharedPreferences.getString(key);
   }
 
-  Future<void> setToken({required String key, String? value}) async {
+  /// Stores [value] under [key], or removes the key if [value] is null.
+  Future<void> setValue({required String key, String? value}) async {
     if (value != null) {
       await _sharedPreferences.setString(key, value);
     } else {
       await _sharedPreferences.remove(key);
     }
 
-    tokens[key] = value;
+    _values[key] = value;
   }
 
   /// Forgets everything stored about the recipient and subscription: their
   /// ids, the recipient's external id and what was last sent.
   Future<void> clear() async {
     for (final key in _idKeys) {
-      await setToken(key: key, value: null);
+      await setValue(key: key, value: null);
     }
   }
 }

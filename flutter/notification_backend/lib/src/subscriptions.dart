@@ -1,9 +1,9 @@
 import 'dart:convert';
 
-import 'package:notification_backend/backend_client.dart';
-import 'package:notification_backend/common.dart';
-import 'package:notification_backend/notification_backend_exception.dart';
-import 'package:notification_backend/token_store.dart';
+import 'package:notification_backend/src/backend_client.dart';
+import 'package:notification_backend/src/common.dart';
+import 'package:notification_backend/src/notification_backend_exception.dart';
+import 'package:notification_backend/src/state_store.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 class SubscriptionData {
@@ -32,18 +32,18 @@ String _clampDeviceField(String value) =>
 class SubscriptionService {
   final BackendClient _client;
   final Uri _baseUrl;
-  final TokenStore _tokenStore;
+  final StateStore _stateStore;
   final PackageInfo _packageInfo;
   final String _operatingSystemVersion;
 
   final String _applicationId;
 
   Future<String?> getSubscriptionId() async {
-    return await _tokenStore.getToken(key: subscriptionSPKey);
+    return await _stateStore.getValue(key: subscriptionSPKey);
   }
 
   Future<String?> getLastSeenToken() async {
-    return await _tokenStore.getToken(key: lastSeenDeviceTokenSPKey);
+    return await _stateStore.getValue(key: lastSeenDeviceTokenSPKey);
   }
 
   /// Whether the backend already has [token] and the device fields (app and
@@ -51,7 +51,7 @@ class SubscriptionService {
   /// send now, so an update can be skipped.
   Future<bool> isUpToDate({String? token, SubscriptionData? subscriptionData}) async {
     final fingerprint = _deviceFingerprint(getUpdatePayload(token: token, subscriptionData: subscriptionData));
-    return token == await getLastSeenToken() && fingerprint == await _tokenStore.getToken(key: lastSentDeviceSPKey);
+    return token == await getLastSeenToken() && fingerprint == await _stateStore.getValue(key: lastSentDeviceSPKey);
   }
 
   /// The device fields of [payload], without the ids and provider that only
@@ -66,8 +66,8 @@ class SubscriptionService {
   }
 
   Future<void> _storeSent(Map payload) async {
-    await _tokenStore.setToken(key: lastSeenDeviceTokenSPKey, value: payload["provider_token"]);
-    await _tokenStore.setToken(key: lastSentDeviceSPKey, value: _deviceFingerprint(payload));
+    await _stateStore.setValue(key: lastSeenDeviceTokenSPKey, value: payload["provider_token"]);
+    await _stateStore.setValue(key: lastSentDeviceSPKey, value: _deviceFingerprint(payload));
   }
 
   /// Returns the backend's push provider for this platform: `apple` (APNs)
@@ -149,7 +149,7 @@ class SubscriptionService {
       } on NotificationBackendException catch (error) {
         final tokenTaken = token != null && error.hasErrorFor('provider_token');
         if (!error.isNotFound && !tokenTaken) rethrow;
-        await _tokenStore.setToken(key: subscriptionSPKey, value: null);
+        await _stateStore.setValue(key: subscriptionSPKey, value: null);
       }
     }
 
@@ -184,7 +184,7 @@ class SubscriptionService {
     );
 
     final uuid = uuidFromResponse(response);
-    await _tokenStore.setToken(key: subscriptionSPKey, value: uuid);
+    await _stateStore.setValue(key: subscriptionSPKey, value: uuid);
     await _storeSent(payload);
     return uuid;
   }
@@ -218,7 +218,7 @@ class SubscriptionService {
     SubscriptionData? subscriptionData,
     Future<String> Function()? reregisterRecipient,
   }) async {
-    await _tokenStore.setToken(key: subscriptionSPKey, value: null);
+    await _stateStore.setValue(key: subscriptionSPKey, value: null);
     await createUpdateSubscription(
       recipientId: recipientId,
       token: token,
@@ -229,10 +229,10 @@ class SubscriptionService {
 
 
   /// Creates a service that registers and updates this device's subscription
-  /// for [applicationId] at [baseUrl] over [client], keeping its ids in [tokenStore].
+  /// for [applicationId] at [baseUrl] over [client], keeping its ids in [stateStore].
   ///
   /// [packageInfo] supplies the app version and [operatingSystemVersion] the
   /// short OS version (see `NotificationBackendPlatform.getOperatingSystemVersion`)
   /// sent with every subscription payload.
-  SubscriptionService({required TokenStore tokenStore, required String applicationId, required Uri baseUrl, required PackageInfo packageInfo, required String operatingSystemVersion, required BackendClient client}) : _client = client, _packageInfo = packageInfo, _operatingSystemVersion = operatingSystemVersion, _baseUrl = baseUrl, _applicationId = applicationId, _tokenStore = tokenStore;
+  SubscriptionService({required StateStore stateStore, required String applicationId, required Uri baseUrl, required PackageInfo packageInfo, required String operatingSystemVersion, required BackendClient client}) : _client = client, _packageInfo = packageInfo, _operatingSystemVersion = operatingSystemVersion, _baseUrl = baseUrl, _applicationId = applicationId, _stateStore = stateStore;
 }

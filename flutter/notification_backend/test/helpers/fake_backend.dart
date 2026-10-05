@@ -3,9 +3,10 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:notification_backend/backend_client.dart';
+import 'package:notification_backend/src/backend_client.dart';
 import 'package:notification_backend/notification_backend_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -111,6 +112,9 @@ class _Answer {
   final FutureOr<http.Response> Function() respond;
   int? remaining;
 }
+
+/// Reads what the SDK stored under [key], as it would be after a relaunch.
+Future<String?> storedValue(String key) => SharedPreferencesAsync().getString(key);
 
 /// Replaces SharedPreferences with an in-memory store holding [values].
 void useInMemoryPreferences([Map<String, String> values = const {}]) {

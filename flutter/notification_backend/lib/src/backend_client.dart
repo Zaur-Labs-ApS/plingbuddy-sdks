@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:notification_backend/common.dart';
-import 'package:notification_backend/notification_backend_exception.dart';
+import 'package:notification_backend/src/common.dart';
+import 'package:notification_backend/src/notification_backend_exception.dart';
 
 /// Sends the SDK's JSON requests to the backend over one [http.Client], with
 /// a per-request timeout and a few retries for transient failures.

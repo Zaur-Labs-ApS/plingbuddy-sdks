@@ -1,8 +1,8 @@
-import 'package:notification_backend/backend_client.dart';
-import 'package:notification_backend/common.dart';
-import 'package:notification_backend/languages.dart';
-import 'package:notification_backend/notification_backend_exception.dart';
-import 'package:notification_backend/token_store.dart';
+import 'package:notification_backend/src/backend_client.dart';
+import 'package:notification_backend/src/common.dart';
+import 'package:notification_backend/src/languages.dart';
+import 'package:notification_backend/src/notification_backend_exception.dart';
+import 'package:notification_backend/src/state_store.dart';
 
 class RecipientData {
   final String? email;
@@ -49,18 +49,18 @@ class RecipientData {
 class RecipientService {
   final BackendClient _client;
   final Uri _baseUrl;
-  final TokenStore _tokenStore;
+  final StateStore _stateStore;
 
   final String _applicationId;
 
   Future<String?> getRecipientId() async {
-    return await _tokenStore.getToken(key: recipientSPKey);
+    return await _stateStore.getValue(key: recipientSPKey);
   }
 
   /// Returns the `external_id` the stored recipient was registered with, or
   /// null for an anonymous recipient or none at all.
   Future<String?> getExternalId() async {
-    return await _tokenStore.getToken(key: recipientExternalIdSPKey);
+    return await _stateStore.getValue(key: recipientExternalIdSPKey);
   }
 
   Map getPayload({String? externalId, RecipientData? recipientData}) {
@@ -118,7 +118,7 @@ class RecipientService {
   /// Throws a [NotificationBackendException] if the registration fails.
   Future<String> reregisterRecipient({String? externalId, RecipientData? recipientData}) async {
     final payload = getPayload(externalId: externalId ?? await getExternalId(), recipientData: recipientData);
-    await _tokenStore.clear();
+    await _stateStore.clear();
     return createRecipient(payload: payload);
   }
 
@@ -137,8 +137,8 @@ class RecipientService {
     );
 
     final uuid = uuidFromResponse(response);
-    await _tokenStore.setToken(key: recipientSPKey, value: uuid);
-    await _tokenStore.setToken(key: recipientExternalIdSPKey, value: payload["external_id"]);
+    await _stateStore.setValue(key: recipientSPKey, value: uuid);
+    await _stateStore.setValue(key: recipientExternalIdSPKey, value: payload["external_id"]);
     return uuid;
   }
 
@@ -156,6 +156,6 @@ class RecipientService {
   }
 
   /// Creates a service that registers and updates this device's recipient for
-  /// [applicationId] at [baseUrl] over [client], keeping its ids in [tokenStore].
-  RecipientService({required TokenStore tokenStore, required String applicationId, required Uri baseUrl, required BackendClient client}) : _baseUrl = baseUrl, _applicationId = applicationId, _tokenStore = tokenStore, _client = client;
+  /// [applicationId] at [baseUrl] over [client], keeping its ids in [stateStore].
+  RecipientService({required StateStore stateStore, required String applicationId, required Uri baseUrl, required BackendClient client}) : _baseUrl = baseUrl, _applicationId = applicationId, _stateStore = stateStore, _client = client;
 }
