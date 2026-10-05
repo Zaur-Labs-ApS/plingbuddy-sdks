@@ -9,7 +9,7 @@ Pod::Spec.new do |s|
   s.description      = <<-DESC
 Asks for notification permission and hands the APNs token, OS version and APNs
 environment to the notification_backend Flutter plugin, which registers the
-device with the notification backend.
+device with the notification service hosted by Zaur Labs.
                        DESC
   s.homepage         = 'https://github.com/Zaur-Labs-ApS/notification-sdks'
   s.license          = { :type => 'MIT', :file => '../LICENSE' }

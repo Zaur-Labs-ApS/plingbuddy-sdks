@@ -1,17 +1,31 @@
 # notification_backend_example
 
-Demonstrates how to use the notification_backend plugin.
+A small app for trying the `notification_backend` plugin against the notification service.
 
-## Getting Started
+- It connects on start, without an external id.
+- It asks for notification permission and shows the push token.
+- An "External id" field with "Sign in" and "Log out" buttons tries moving the device between users.
+- Errors are shown on screen, with a "Retry" button if connecting fails.
 
-This project is a starting point for a Flutter application.
+## Run it
 
-A few resources to get you started if this is your first Flutter project:
+```sh
+flutter run \
+  --dart-define=BACKEND_URL=<service URL> \
+  --dart-define=APPLICATION_ID=<application id provided by Zaur Labs>
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+- `BACKEND_URL` is the hosted service's URL, provided by Zaur Labs. It defaults to `http://localhost:8000`, a local development instance of the service for working on the SDK; an Android emulator reaches that at `http://10.0.2.2:8000`.
+- `APPLICATION_ID` defaults to an application in that local development instance.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Getting real tokens
+
+- **Android:** put your Firebase `google-services.json` in `android/app/`. The Google services Gradle plugin is applied only when that file exists, so the app also builds without it, but then gets no token. The file is gitignored; don't commit it.
+- **iOS:** run on a device, with a provisioning profile that has the Push Notifications capability. The simulator reports the `development` APNs environment.
+
+## Tests
+
+```sh
+flutter test                    # widget tests, with a fake backend and platform
+flutter test integration_test   # on a device or simulator, against the real plugin
+```

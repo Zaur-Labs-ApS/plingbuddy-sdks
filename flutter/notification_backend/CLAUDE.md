@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Flutter plugin `notification_backend`: registers a device with the notification backend and keeps its push token in sync. Dart handles all HTTP and state; the native code only asks for permission and fetches the push token. See the repo-root `CLAUDE.md` for CI, hooks and the backend repo.
+Flutter plugin `notification_backend`: registers a device with the notification backend, the service Zaur Labs hosts for applications (app owners don't run it themselves), and keeps its push token in sync. Dart handles all HTTP and state; the native code only asks for permission and fetches the push token. See the repo-root `CLAUDE.md` for CI, hooks and the backend repo.
 
 ## Commands
 
@@ -35,16 +35,17 @@ iOS native tests (XCTest in `example/ios/RunnerTests`, which `@testable import`s
 # one test: add -only-testing:RunnerTests/RunnerTests/testName
 ```
 
-Run the example against a backend:
+Run the example against the service: a local development instance from the backend repo, or the hosted service.
 
 ```sh
 cd example && flutter run \
-  --dart-define=BACKEND_URL=http://<host>:8000 \
-  --dart-define=APPLICATION_ID=<application uuid from the backend>
+  --dart-define=BACKEND_URL=<service URL> \
+  --dart-define=APPLICATION_ID=<application id>
 ```
 
-- `BACKEND_URL` defaults to `http://localhost:8000`; an Android emulator reaches the host at `http://10.0.2.2:8000`.
+- `BACKEND_URL` defaults to `http://localhost:8000`, a local development instance; an Android emulator reaches the host at `http://10.0.2.2:8000`.
 - `APPLICATION_ID` defaults to an application in a local development database.
+- In user-facing docs, `baseUrl` is the hosted service's URL, provided by Zaur Labs. Don't write docs that suggest app owners run or own the backend, and don't invent its production URL; use a marked placeholder.
 - The example connects without an external id. Its "Sign in" field and "Log out" button try moving the device between recipients.
 - Real tokens on Android need `example/android/app/google-services.json`, kept out of git. The app's `build.gradle.kts` applies the `com.google.gms.google-services` plugin only when that file exists, so CI and clones without it still build; the plugin then gets no FCM token.
 - Real tokens on iOS need a device with push entitlements.

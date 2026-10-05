@@ -1,3 +1,17 @@
 ## 0.0.1
 
-* TODO: Describe initial release.
+Unreleased.
+
+* Registers the recipient and the device's subscription with the notification service Zaur Labs hosts, and keeps the push token in sync.
+  * APNs on iOS, FCM on Android.
+  * Sends the token again when it changes, when notifications are turned on or off in Settings, and when the app or OS version changes.
+* `askForPermission()` asks for permission and offers to open Settings once the system won't prompt any more. The dialog texts can be customized.
+* Users:
+  * `init(externalId:)` attaches the device to a user and moves it when another user signs in.
+  * `logout()` moves it to an anonymous recipient.
+* `RecipientData` and `SubscriptionData` send profile fields and device properties.
+* Errors:
+  * Failed requests throw `NotificationBackendException`.
+  * Transient failures are retried when that can't create duplicates.
+  * Records the backend no longer knows are registered again.
+* iOS reports the APNs environment, ships a privacy manifest, and builds with CocoaPods or Swift Package Manager.
