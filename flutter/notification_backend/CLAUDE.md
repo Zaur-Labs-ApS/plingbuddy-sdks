@@ -70,7 +70,7 @@ Run the example against a backend: `cd example && flutter run --dart-define=BACK
 - `RecipientData` upper-cases `countryCode` and asserts it has two letters, since the backend only accepts upper-case ISO 3166-1 alpha-2 codes.
 - `StateStore` (`src/state_store.dart`) wraps `SharedPreferencesAsync` with an in-memory cache (`getValue`/`setValue`). Setting a value to null removes the key. `load(scope:)` stores `storeScope(...)` (`applicationId@host:port`, plus the path prefix if there is one) and clears the ids when the stored scope differs, so switching application or backend starts over instead of sending foreign uuids. Ids without a stored scope are adopted. `clear()` and the scope reset cover every key in `_idKeys`, so add new per-recipient keys there.
 
-**Platform channel** `notification_backend` has four methods, implemented in `android/.../NotificationBackendPlugin.kt` and `ios/Classes/NotificationBackendPlugin.swift`:
+**Platform channel** `notification_backend` has four methods, implemented in `android/.../NotificationBackendPlugin.kt` and `ios/notification_backend/Sources/notification_backend/NotificationBackendPlugin.swift`:
 - `askForPermission`: prompts if the OS still allows it. If permission was permanently denied, it shows a dialog offering to open Settings and returns null. It takes optional `settingsTitle`/`settingsMessage`/`settingsOpenButton`/`settingsCancelButton`. The default texts are duplicated in Kotlin and Swift, so keep them in sync.
 - `getToken`: returns the token only if notifications are already enabled, never prompts.
 - `getOperatingSystemVersion`: returns the short OS version, `Build.VERSION.RELEASE` on Android (e.g. `14`) and `UIDevice.current.systemVersion` on iOS (e.g. `17.5`).
@@ -93,7 +93,11 @@ Run the example against a backend: `cd example && flutter run --dart-define=BACK
 - iOS registers the plugin as an application delegate to receive `didRegisterForRemoteNotificationsWithDeviceToken`.
 - The iOS plugin is `@MainActor`. Flutter and UIKit call in on the main thread, so the `nonisolated` entry points (`register(with:)`, `handle`, the application delegate callbacks) wrap their bodies in `MainActor.assumeIsolated`. The podspec's `swift_version` is 5.9.
 - The iOS plugin's dependencies are injected through an internal initializer whose defaults are the real ones: the notification center (behind `NotificationAuthorizing`), the `registerForRemoteNotifications` call, the token timeout, the alert presenter and the provisioning profile lookup.
-- The podspec ships `Resources/PrivacyInfo.xcprivacy` as the `notification_backend_privacy` resource bundle.
+- iOS builds with both CocoaPods and Swift Package Manager from the same files in `ios/notification_backend/Sources/notification_backend/`.
+  - `ios/notification_backend/Package.swift` is the Swift package. Its library is named `notification-backend` (hyphenated, which is how Flutter refers to plugin products), and it has no Flutter dependency; Flutter's generated packages provide `Flutter`, as in Flutter's plugin template.
+  - `ios/notification_backend.podspec` points `source_files` and `resource_bundles` at the same directory. Move or add files in both.
+  - The example builds with CocoaPods. To try SPM without changing global Flutter config, prefix commands with `FLUTTER_SWIFT_PACKAGE_MANAGER=true` (it doesn't override an explicitly set `flutter config` value), or use a throwaway copy of the example with `flutter: config: enable-swift-package-manager: true` in its pubspec. Don't commit the Xcode project changes that migration makes.
+- Both builds ship `PrivacyInfo.xcprivacy`: CocoaPods as the `notification_backend_privacy` resource bundle, SPM as a processed resource.
   - It declares only what the SDK collects by itself once `init()` runs: the push token (`DeviceID`), and app version, OS name and version, subscription state and APNs environment (`OtherDataTypes`). Both are linked to the recipient, not used for tracking, and for app functionality.
   - Whoever makes the SDK send another field automatically must add it to the manifest.
   - Data the app passes in (`externalId`, `RecipientData`, `SubscriptionData`) is the app owner's to declare.

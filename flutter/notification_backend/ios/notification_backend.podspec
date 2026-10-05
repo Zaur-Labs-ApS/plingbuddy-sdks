@@ -5,15 +5,19 @@
 Pod::Spec.new do |s|
   s.name             = 'notification_backend'
   s.version          = '0.0.1'
-  s.summary          = 'A new Flutter plugin project.'
+  s.summary          = 'iOS side of the notification_backend Flutter plugin.'
   s.description      = <<-DESC
-A new Flutter plugin project.
+Asks for notification permission and hands the APNs token, OS version and APNs
+environment to the notification_backend Flutter plugin, which registers the
+device with the notification backend.
                        DESC
-  s.homepage         = 'http://example.com'
-  s.license          = { :file => '../LICENSE' }
-  s.author           = { 'Your Company' => 'email@example.com' }
+  s.homepage         = 'https://github.com/Zaur-Labs-ApS/notification-sdks'
+  s.license          = { :type => 'MIT', :file => '../LICENSE' }
+  s.author           = 'Zaur Labs ApS'
   s.source           = { :path => '.' }
-  s.source_files = 'Classes/**/*'
+  # The same files the Swift package in notification_backend/ builds, so
+  # CocoaPods and Swift Package Manager apps get identical code.
+  s.source_files = 'notification_backend/Sources/notification_backend/**/*.swift'
   s.dependency 'Flutter'
   s.platform = :ios, '15.0'
 
@@ -28,5 +32,5 @@ A new Flutter plugin project.
   # SubscriptionData) is the app owner's to declare. The plugin doesn't track
   # and uses no required-reason APIs. See
   # https://developer.apple.com/documentation/bundleresources/privacy_manifest_files
-  s.resource_bundles = {'notification_backend_privacy' => ['Resources/PrivacyInfo.xcprivacy']}
+  s.resource_bundles = {'notification_backend_privacy' => ['notification_backend/Sources/notification_backend/PrivacyInfo.xcprivacy']}
 end
