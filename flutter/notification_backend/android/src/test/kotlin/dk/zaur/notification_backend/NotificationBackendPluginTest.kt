@@ -7,7 +7,13 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.content.DialogInterface
+import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
+import android.content.res.Configuration
+import android.net.Uri
+import android.os.Build
 import android.os.Looper
 import android.provider.Settings
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -26,6 +32,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowBuild
+import org.robolectric.shadows.ShadowDialog
 import java.io.File
 import java.time.Duration
 import kotlin.test.assertEquals
@@ -55,6 +62,8 @@ internal class NotificationBackendPluginTest {
     @Before
     fun setUp() {
         application = RuntimeEnvironment.getApplication()
+        // The library's test manifest declares no targetSdk; host apps target 13+.
+        application.applicationInfo.targetSdkVersion = Build.VERSION_CODES.TIRAMISU
         activity = Robolectric.buildActivity(Activity::class.java).setup().get()
 
         flutterBinding = Mockito.mock(FlutterPlugin.FlutterPluginBinding::class.java)
@@ -86,6 +95,17 @@ internal class NotificationBackendPluginTest {
         Mockito.verify(result).success(null)
         assertNull(shadowOf(activity).lastRequestedPermission)
         assertNull(ShadowAlertDialog.getLatestAlertDialog())
+    }
+
+    @Test
+    fun getToken_worksWithoutAnActivity() {
+        plugin.onDetachedFromActivity()
+        setNotificationsEnabled(true)
+        tokenSource.token = "fcm-token"
+
+        val result = call("getToken")
+
+        Mockito.verify(result).success("fcm-token")
     }
 
     @Test
@@ -366,6 +386,113 @@ internal class NotificationBackendPluginTest {
     }
 
     @Test
+    fun settingsDialog_isSharedBetweenConcurrentCalls() {
+        denyPermanently()
+
+        val first = call("askForPermission")
+        val second = call("askForPermission")
+
+        assertEquals(1, ShadowDialog.getShownDialogs().size)
+        latestDialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        Mockito.verify(first).success(null)
+        Mockito.verify(second).success(null)
+    }
+
+    @Test
+    fun settingsDialog_isClosedWhenTheActivityIsRecreated() {
+        denyPermanently()
+        val result = call("askForPermission")
+        val dialog = latestDialog()
+
+        plugin.onDetachedFromActivityForConfigChanges()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertFalse(dialog.isShowing)
+        Mockito.verify(result).success(null)
+        Mockito.verifyNoMoreInteractions(result)
+    }
+
+    @Test
+    fun settingsDialog_isClosedWhenTheActivityGoesAway() {
+        denyPermanently()
+        val result = call("askForPermission")
+        val dialog = latestDialog()
+
+        plugin.onDetachedFromActivity()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertFalse(dialog.isShowing)
+        Mockito.verify(result).success(null)
+        Mockito.verifyNoMoreInteractions(result)
+    }
+
+    @Test
+    fun settingsDialog_fallsBackToTheAppDetailsScreen() {
+        denyPermanently()
+        val result = call("askForPermission")
+        shadowOf(application).checkActivities(true)
+        val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            .setData(Uri.fromParts("package", activity.packageName, null))
+        shadowOf(application.packageManager).addResolveInfoForIntent(appDetails, settingsActivity())
+
+        latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val started = startedActions()
+        assertTrue(Settings.ACTION_APPLICATION_DETAILS_SETTINGS in started)
+        assertFalse(Settings.ACTION_APP_NOTIFICATION_SETTINGS in started)
+        Mockito.verify(result).success(null)
+    }
+
+    @Test
+    fun settingsDialog_survivesNoSettingsScreenAtAll() {
+        denyPermanently()
+        val result = call("askForPermission")
+        shadowOf(application).checkActivities(true)
+
+        latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        Mockito.verify(result).success(null)
+    }
+
+    @Test
+    @Config(sdk = [24])
+    fun settingsDialog_opensTheAppDetailsBeforeAndroid8() {
+        val result = call("askForPermission")
+
+        latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val intent = generateSequence { shadowOf(activity).nextStartedActivity }
+            .single { it.action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS }
+        assertEquals(Uri.fromParts("package", activity.packageName, null), intent.data)
+        Mockito.verify(result).success(null)
+    }
+
+    @Test
+    fun settingsDialog_followsTheSystemDarkMode() {
+        val dark = Configuration().apply { uiMode = Configuration.UI_MODE_NIGHT_YES }
+        val light = Configuration().apply { uiMode = Configuration.UI_MODE_NIGHT_NO }
+
+        assertEquals(android.R.style.Theme_DeviceDefault_Dialog_Alert, settingsDialogTheme(dark))
+        assertEquals(android.R.style.Theme_DeviceDefault_Light_Dialog_Alert, settingsDialogTheme(light))
+    }
+
+    @Test
+    fun askForPermission_showsSettingsDialogWhenTheAppTargetsBelowAndroid13() {
+        // Android ignores the permission request from such an app and prompts on its own.
+        application.applicationInfo.targetSdkVersion = Build.VERSION_CODES.S_V2
+
+        val result = call("askForPermission")
+
+        assertNull(shadowOf(activity).lastRequestedPermission)
+        assertTrue(latestDialog().isShowing)
+        Mockito.verifyNoInteractions(result)
+    }
+
+    @Test
     @Config(sdk = [32])
     fun askForPermission_showsSettingsDialogBeforeAndroid13() {
         // There's no runtime permission before Android 13, so disabled means turned off in Settings.
@@ -439,6 +566,13 @@ internal class NotificationBackendPluginTest {
         return newPlugin
     }
 
+    private fun settingsActivity() = ResolveInfo().apply {
+        activityInfo = ActivityInfo().apply {
+            packageName = "com.android.settings"
+            name = "com.android.settings.AppDetails"
+        }
+    }
+
     private fun bindingFor(activity: Activity): ActivityPluginBinding {
         val binding = Mockito.mock(ActivityPluginBinding::class.java)
         Mockito.`when`(binding.activity).thenReturn(activity)
@@ -451,7 +585,7 @@ internal class NotificationBackendPluginTest {
         return result
     }
 
-    /// Answers the last permission request the way the system would after the user taps.
+    /** Answers the last permission request the way the system would after the user taps. */
     private fun answerPermissionRequest(granted: Boolean) {
         val request = shadowOf(activity).lastRequestedPermission
         val grant = if (granted) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
@@ -462,7 +596,7 @@ internal class NotificationBackendPluginTest {
         )
     }
 
-    /// Asks and denies once; with no rationale, Android won't show its prompt again.
+    /** Asks and denies once; with no rationale, Android won't show its prompt again. */
     private fun denyPermanently() {
         call("askForPermission")
         answerPermissionRequest(granted = false)
@@ -479,7 +613,7 @@ internal class NotificationBackendPluginTest {
             .setShouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS, show)
     }
 
-    /// Robolectric records permission requests as started activities too, so look at all of them.
+    /** Robolectric records permission requests as started activities too, so look at all of them. */
     private fun startedActions(): List<String?> =
         generateSequence { shadowOf(activity).nextStartedActivity }.map { it.action }.toList()
 

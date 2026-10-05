@@ -26,6 +26,10 @@ plugins {
     id("kotlin-android")
 }
 
+// Mockito can't attach its inline mock maker itself on newer JDKs without a
+// warning (and won't at all in a future JDK), so it's loaded as an agent.
+val mockitoAgent: Configuration = configurations.create("mockitoAgent")
+
 android {
     namespace = "dk.zaur.notification_backend"
 
@@ -58,6 +62,7 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.useJUnitPlatform()
+                it.jvmArgs("-javaagent:${mockitoAgent.asPath}")
 
                 it.outputs.upToDateWhen { false }
 
@@ -76,6 +81,7 @@ dependencies {
 
     testImplementation("org.jetbrains.kotlin:kotlin-test")
     testImplementation("org.mockito:mockito-core:5.20.0")
+    mockitoAgent("org.mockito:mockito-core:5.20.0") { isTransitive = false }
     // Robolectric runs on JUnit 4, so the vintage engine lets it run on the JUnit Platform.
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")

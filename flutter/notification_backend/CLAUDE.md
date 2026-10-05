@@ -77,6 +77,13 @@ Run the example against a backend: `cd example && flutter run --dart-define=BACK
 - Android fetches tokens through `TokenSource` (`FirebaseTokenSource` in production). The plugin's public no-argument constructor is what Flutter uses; tests pass a fake to the internal one.
 - Android tells "never asked" from "permanently denied" on API 33+ with a marker file in `noBackupFilesDir`, because Auto Backup would restore a SharedPreferences flag after a reinstall. It's written only when `onRequestPermissionsResult` has non-empty results; empty results mean the request was cancelled.
 - A config-change detach (rotation) keeps pending permission requests waiting for the answer in the recreated activity. Only the final `onDetachedFromActivity` resolves them with null. `onDetachedFromEngine` cancels pending timeouts.
+- The Android Settings dialog is shared: concurrent calls wait for the one showing, and all of them resolve when it's dismissed.
+  - Both detach paths close it and resolve its callers with null, because its window belongs to the old activity. Dart can ask again after a rotation.
+  - It uses `Theme.DeviceDefault(.Light).Dialog.Alert`, chosen by the system's dark mode (`settingsDialogTheme`), not the host activity's launch theme.
+  - "Open Settings" falls back from the app's notification settings to its app details screen, and logs if neither exists.
+- Android only requests `POST_NOTIFICATIONS` when both the device and the host app's `targetSdkVersion` are 13+ (`hasRuntimePermission`). An app targeting 12L or lower gets the Settings dialog instead, because Android ignores its request and prompts by itself when it creates a notification channel.
+- A platform limitation to know about: on Android 11+, dismissing the system prompt (back, or a tap outside it) counts as a denial, and after two Android stops prompting. That user then gets the Settings dialog as if they had denied for good.
+- The plugin manifest declares `INTERNET` (the SDK talks to the backend) and `POST_NOTIFICATIONS`. The plugin's Gradle settings file is `android/settings.gradle.kts`; the build only works inside a host app, such as the example.
 - If Firebase isn't initialized (no `google-services.json`), Android logs and returns null instead of crashing.
 - iOS registers the plugin as an application delegate to receive `didRegisterForRemoteNotificationsWithDeviceToken`.
 
@@ -86,4 +93,7 @@ Run the example against a backend: `cd example && flutter run --dart-define=BACK
 - `flutter_test` reports Android as `defaultTargetPlatform`, so payloads say `firebase`/`android`. Set `debugDefaultTargetPlatformOverride` (and reset it in a tear-down) to test iOS or unsupported platforms.
 - Also in the helpers: `useInMemoryPreferences(...)` seeds stored ids, and `FakeNotificationBackendPlatform` replaces `NotificationBackendPlatform.instance`, and `storedValue(key)` reads what the SDK persisted. Tests also call `PackageInfo.setMockInitialValues`.
 - Kotlin tests run under Robolectric at `sdk = [33]`, with a `FakeTokenSource` that answers right away or holds callbacks for `answer(index, token)`. Use `shadowOf(Looper.getMainLooper()).idleFor(...)` to run the 15 s timeout. Firebase is never initialized there, which the one test using the default constructor relies on.
+  - `setUp` sets the test app's `targetSdkVersion` to 33, because the library's test manifest declares none, and without it no permission is ever requested.
+  - `shadowOf(application).checkActivities(true)` makes unresolvable intents throw, which is how the Settings fallback is tested.
+  - Mockito runs as a `-javaagent` (the `mockitoAgent` configuration in `build.gradle.kts`), so there's no self-attach warning on JDK 21.
 - iOS tests can't exercise real permission prompts or APNs. They cover method dispatch, `SettingsPrompt` parsing and token encoding.

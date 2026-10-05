@@ -3,9 +3,11 @@ package dk.zaur.notification_backend
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -14,7 +16,6 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import com.google.firebase.messaging.FirebaseMessaging
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -27,7 +28,12 @@ import io.flutter.plugin.common.PluginRegistry
 import java.io.File
 import java.io.IOException
 
-/** NotificationBackendPlugin */
+/**
+ * The Android side of the `notification_backend` plugin: asks for notification
+ * permission, falling back to a dialog that opens Settings once Android won't
+ * prompt any more, and hands Dart the FCM token and the OS version. Dart does
+ * all talking to the backend.
+ */
 class NotificationBackendPlugin internal constructor(
     private val tokenSource: TokenSource,
 ) :
@@ -47,8 +53,14 @@ class NotificationBackendPlugin internal constructor(
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    /// Callers waiting for the system permission dialog to be answered.
+    /** Callers waiting for the system permission dialog to be answered. */
     private val pendingPermissionRequests = mutableListOf<(Boolean) -> Unit>()
+
+    /** The "notifications are turned off" dialog while it's showing. */
+    private var settingsDialog: AlertDialog? = null
+
+    /** Callers waiting for [settingsDialog] to be dismissed. */
+    private val pendingSettingsPrompts = mutableListOf<() -> Unit>()
 
     /** Callers waiting for the token from the FCM request in flight. */
     private val pendingTokenRequests = mutableListOf<(String?) -> Unit>()
@@ -93,9 +105,17 @@ class NotificationBackendPlugin internal constructor(
         }
     }
 
-    /// Prompts for permission if Android still allows it. If the user has permanently
-    /// denied it, shows a dialog offering to open the app's notification settings.
-    /// Calls back with the FCM token when notifications are enabled, otherwise null.
+    /**
+     * Prompts for permission if Android still allows it. If the user has
+     * permanently denied it, shows a dialog offering to open the app's
+     * notification settings. Calls back with the FCM token when notifications
+     * are enabled, otherwise null.
+     *
+     * Android 11+ counts dismissing the system prompt (back, or a tap outside
+     * it) as a denial and, after two, stops prompting, so a user who never
+     * really answered then gets the Settings dialog too. Apps can't tell the
+     * two apart.
+     */
     private fun askForPermission(settingsPrompt: SettingsPrompt, callback: (String?) -> Unit) {
         if (notificationsEnabled()) {
             fetchToken(callback)
@@ -113,20 +133,21 @@ class NotificationBackendPlugin internal constructor(
         // mistaking the not-yet-answered request for a permanent denial.
         val requestInFlight = pendingPermissionRequests.isNotEmpty()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (requestInFlight || canRequestPermission(activity))) {
+        if (hasRuntimePermission() && (requestInFlight || canRequestPermission(activity))) {
             requestPermission(activity) { granted ->
                 if (granted) fetchToken(callback) else callback(null)
             }
             return
         }
 
-        // Below Android 13 notifications are on by default, so they were switched off
-        // in Settings; on 13+ the system won't show its prompt again. Either way the
-        // user has to go to Settings, and the resume check picks up the token after.
+        // Without the runtime permission, notifications are on by default, so they
+        // were switched off in Settings; with it, the system won't show its prompt
+        // again. Either way the user has to go to Settings, and the resume check
+        // picks up the token after.
         showSettingsPrompt(activity, settingsPrompt) { callback(null) }
     }
 
-    /// Calls back with the FCM token if notifications are enabled, without ever prompting.
+    /** Calls back with the FCM token if notifications are enabled, without ever prompting. */
     private fun getToken(callback: (String?) -> Unit) {
         if (notificationsEnabled()) fetchToken(callback) else callback(null)
     }
@@ -134,8 +155,20 @@ class NotificationBackendPlugin internal constructor(
     private fun notificationsEnabled(): Boolean =
         NotificationManagerCompat.from(context).areNotificationsEnabled()
 
-    /// Android silently denies requests once the user has declined twice, so only ask
-    /// when we never have, or when Android says a rationale is appropriate (declined once).
+    /**
+     * Whether the app can request `POST_NOTIFICATIONS`. That needs Android 13+
+     * and a host app targeting 13+: for an app targeting 12L or lower, Android
+     * ignores the request and prompts on its own when the app creates its
+     * first notification channel.
+     */
+    private fun hasRuntimePermission(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.TIRAMISU
+
+    /**
+     * Android silently denies requests once the user has declined twice, so only ask
+     * when we never have, or when Android says a rationale is appropriate (declined once).
+     */
     private fun canRequestPermission(activity: Activity): Boolean {
         return !permissionRequestedMarker().exists() ||
             ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
@@ -209,27 +242,68 @@ class NotificationBackendPlugin internal constructor(
         requests.forEach { it(token) }
     }
 
-    /// Shows a dialog explaining that notifications are off, and opens Settings
-    /// if the user chooses to. Calls back once the dialog has been dismissed.
+    /**
+     * Shows a dialog explaining that notifications are off, and opens Settings
+     * if the user chooses to. Calls back once the dialog has been dismissed.
+     * While it's showing, further calls wait for the same dialog.
+     */
     private fun showSettingsPrompt(activity: Activity, prompt: SettingsPrompt, onDismiss: () -> Unit) {
-        AlertDialog.Builder(activity)
+        pendingSettingsPrompts.add(onDismiss)
+        if (settingsDialog != null) return
+
+        val dialog = AlertDialog.Builder(activity, settingsDialogTheme(activity.resources.configuration))
             .setTitle(prompt.title)
             .setMessage(prompt.message)
             .setNegativeButton(prompt.cancelButton, null)
             .setPositiveButton(prompt.openSettingsButton) { _, _ -> openNotificationSettings(activity) }
-            .setOnDismissListener { onDismiss() }
-            .show()
+            .create()
+        dialog.setOnDismissListener {
+            // A dialog dismissed on detach was already resolved there.
+            if (settingsDialog === dialog) completeSettingsPrompts()
+        }
+        settingsDialog = dialog
+        dialog.show()
     }
 
+    /** Closes [settingsDialog], whose window doesn't outlive its activity, and answers its callers. */
+    private fun dismissSettingsPrompt() {
+        val dialog = settingsDialog ?: return
+        completeSettingsPrompts()
+        dialog.dismiss()
+    }
+
+    private fun completeSettingsPrompts() {
+        settingsDialog = null
+        val prompts = pendingSettingsPrompts.toList()
+        pendingSettingsPrompts.clear()
+        prompts.forEach { it() }
+    }
+
+    /**
+     * Opens the app's notification settings, or its app details screen where
+     * those aren't available, e.g. below Android 8 or on devices without them.
+     */
     private fun openNotificationSettings(activity: Activity) {
-        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+        val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            .setData(Uri.fromParts("package", activity.packageName, null))
+        val intents = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            listOf(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName),
+                appDetails,
+            )
         } else {
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                .setData(Uri.fromParts("package", activity.packageName, null))
+            listOf(appDetails)
         }
-        activity.startActivity(intent)
+
+        for (intent in intents) {
+            try {
+                activity.startActivity(intent)
+                return
+            } catch (error: ActivityNotFoundException) {
+                Log.w(TAG, "No activity handles ${intent.action}", error)
+            }
+        }
     }
 
     /**
@@ -258,11 +332,13 @@ class NotificationBackendPlugin internal constructor(
     /**
      * The activity is being recreated, e.g. on rotation. A system permission
      * dialog survives that and answers the new activity, so pending requests
-     * keep waiting.
+     * keep waiting. The Settings dialog belongs to the old activity's window,
+     * so it's closed and its callers get null; Dart can ask again.
      */
     override fun onDetachedFromActivityForConfigChanges() {
         activityBinding?.removeRequestPermissionsResultListener(this)
         activityBinding = null
+        dismissSettingsPrompt()
     }
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) =
@@ -313,7 +389,21 @@ internal object FirebaseTokenSource : TokenSource {
     private const val TAG = "notification_backend"
 }
 
-/// Text for the dialog shown when notifications were previously denied.
+/**
+ * Returns the theme for the Settings dialog: the device's own alert dialog
+ * style, dark or light to match the system, rather than the host activity's
+ * theme, which a Flutter app usually leaves at a bare launch theme.
+ */
+internal fun settingsDialogTheme(configuration: Configuration): Int {
+    val nightMode = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+    return if (nightMode == Configuration.UI_MODE_NIGHT_YES) {
+        android.R.style.Theme_DeviceDefault_Dialog_Alert
+    } else {
+        android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+    }
+}
+
+/** Text for the dialog shown when notifications were previously denied. */
 private data class SettingsPrompt(
     val title: String,
     val message: String,
