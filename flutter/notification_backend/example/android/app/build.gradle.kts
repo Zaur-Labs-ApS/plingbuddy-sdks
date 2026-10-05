@@ -5,6 +5,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Firebase needs google-services.json, which is kept out of git. Without it
+// the app still builds (as in CI), and the plugin just gets no FCM token.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "dk.zaur.notification_backend_example"
     compileSdk = flutter.compileSdkVersion

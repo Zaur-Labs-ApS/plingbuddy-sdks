@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -39,7 +40,9 @@ class FakeNotificationBackendPlatform
 
 void main() {
   late FakeNotificationBackendPlatform platform;
-  final backend = MockClient((request) async => http.Response(jsonEncode({'uuid': 'uuid'}), 201));
+  late List<http.Request> requests;
+  late int failuresLeft;
+  late http.Client backend;
 
   setUp(() {
     platform = FakeNotificationBackendPlatform();
@@ -52,32 +55,110 @@ void main() {
       buildNumber: '1',
       buildSignature: '',
     );
+    requests = [];
+    failuresLeft = 0;
+    backend = MockClient((request) async {
+      requests.add(request);
+      if (failuresLeft > 0) {
+        failuresLeft--;
+        return http.Response(jsonEncode({'detail': 'Server error'}), 500);
+      }
+      return http.Response(jsonEncode({'uuid': 'uuid-${requests.length}'}), 201);
+    });
   });
 
+  Future<void> startApp(WidgetTester tester) => http.runWithClient(() async {
+        await tester.pumpWidget(const MyApp());
+        await tester.pumpAndSettle();
+      }, () => backend);
+
+  Finder button(String label) =>
+      find.ancestor(of: find.text(label), matching: find.byWidgetPredicate((widget) => widget is ButtonStyleButton));
+
+  bool isEnabled(WidgetTester tester, String label) =>
+      tester.widget<ButtonStyleButton>(button(label)).onPressed != null;
+
+  List<Map<String, Object?>> recipientRegistrations() => [
+        for (final request in requests)
+          if (request.method == 'POST' && request.url.path.endsWith('/recipients/register/'))
+            Map<String, Object?>.from(jsonDecode(request.body) as Map),
+      ];
+
   testWidgets('asks for permission and shows the token', (WidgetTester tester) async {
+    await startApp(tester);
+
+    expect(find.textContaining("hasn't given permissions"), findsOneWidget);
+
     await http.runWithClient(() async {
-      await tester.pumpWidget(const MyApp());
+      await tester.tap(button('Ask for permission'));
       await tester.pumpAndSettle();
-
-      expect(find.textContaining("hasn't given permissions"), findsOneWidget);
-
-      await tester.tap(find.text('Ask for permission'));
-      await tester.pumpAndSettle();
-
-      expect(find.textContaining('Token: device-token'), findsOneWidget);
-      expect(find.text('Ask for permission'), findsNothing);
     }, () => backend);
+
+    expect(find.textContaining('Token: device-token'), findsOneWidget);
+    expect(button('Ask for permission'), findsNothing);
   });
 
   testWidgets('shows the token right away when already granted', (WidgetTester tester) async {
     platform.token = 'device-token';
 
+    await startApp(tester);
+
+    expect(find.textContaining('Token: device-token'), findsOneWidget);
+    expect(button('Ask for permission'), findsNothing);
+  });
+
+  testWidgets('keeps the buttons disabled until connected', (WidgetTester tester) async {
+    await http.runWithClient(() => tester.pumpWidget(const MyApp()), () => backend);
+
+    expect(find.textContaining('Connecting to'), findsOneWidget);
+    expect(isEnabled(tester, 'Ask for permission'), isFalse);
+    expect(isEnabled(tester, 'Sign in'), isFalse);
+
+    await http.runWithClient(() => tester.pumpAndSettle(), () => backend);
+
+    expect(find.textContaining('Connected to'), findsOneWidget);
+    expect(isEnabled(tester, 'Ask for permission'), isTrue);
+  });
+
+  testWidgets('shows a failed connection and connects on retry', (WidgetTester tester) async {
+    failuresLeft = 1;
+
+    await startApp(tester);
+
+    expect(find.text('Not connected'), findsOneWidget);
+    expect(find.textContaining('HTTP 500'), findsOneWidget);
+    expect(isEnabled(tester, 'Ask for permission'), isFalse);
+
     await http.runWithClient(() async {
-      await tester.pumpWidget(const MyApp());
+      await tester.tap(button('Retry'));
       await tester.pumpAndSettle();
     }, () => backend);
 
-    expect(find.textContaining('Token: device-token'), findsOneWidget);
-    expect(find.text('Ask for permission'), findsNothing);
+    expect(find.textContaining('Connected to'), findsOneWidget);
+    expect(button('Retry'), findsNothing);
+    expect(isEnabled(tester, 'Ask for permission'), isTrue);
+  });
+
+  testWidgets('starts without an external id, signs in and logs out', (WidgetTester tester) async {
+    await startApp(tester);
+    expect(recipientRegistrations().single, isNot(contains('external_id')));
+
+    await http.runWithClient(() async {
+      await tester.enterText(find.byType(TextField), 'user-1');
+      await tester.tap(button('Sign in'));
+      await tester.pumpAndSettle();
+    }, () => backend);
+
+    expect(find.text('Signed in as user-1'), findsOneWidget);
+    expect(recipientRegistrations().last['external_id'], 'user-1');
+
+    await http.runWithClient(() async {
+      await tester.tap(button('Log out'));
+      await tester.pumpAndSettle();
+    }, () => backend);
+
+    expect(find.text('No user signed in this session.'), findsOneWidget);
+    expect(recipientRegistrations(), hasLength(3));
+    expect(recipientRegistrations().last, isNot(contains('external_id')));
   });
 }

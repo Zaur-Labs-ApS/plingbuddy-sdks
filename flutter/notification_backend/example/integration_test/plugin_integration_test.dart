@@ -6,11 +6,13 @@
 // For more information about Flutter integration tests, please see
 // https://flutter.dev/to/integration-testing
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'package:notification_backend/notification_backend_platform_interface.dart';
+import 'package:notification_backend_example/main.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -43,6 +45,28 @@ void main() {
     expect(version, isNotNull);
     expect(version, isNotEmpty);
     expect(version!.length, lessThanOrEqualTo(50));
+  });
+
+  testWidgets('getApnsEnvironment names an APNs environment on iOS', (WidgetTester tester) async {
+    final environment = await NotificationBackendPlatform.instance.getApnsEnvironment();
+
+    expect(environment, anyOf('development', 'production'));
+  }, skip: defaultTargetPlatform != TargetPlatform.iOS);
+
+  testWidgets('the example app connects or says why not', (WidgetTester tester) async {
+    // Whether a backend runs at BACKEND_URL is up to whoever runs this, so
+    // either outcome passes; the app must just not hang or crash.
+    await tester.pumpWidget(const MyApp());
+
+    final deadline = DateTime.now().add(const Duration(seconds: 30));
+    while (find.textContaining('Connecting to').evaluate().isNotEmpty && DateTime.now().isBefore(deadline)) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    expect(
+      find.textContaining('Connected to').evaluate().isNotEmpty || find.text('Not connected').evaluate().isNotEmpty,
+      isTrue,
+    );
   });
 
   testWidgets('unknown methods are not implemented', (WidgetTester tester) async {

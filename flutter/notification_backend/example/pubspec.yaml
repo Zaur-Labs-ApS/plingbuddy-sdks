@@ -4,6 +4,9 @@ description: "Demonstrates how to use the notification_backend plugin."
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 
+# Sent to the backend as the subscription's app_version.
+version: 1.0.0+1
+
 environment:
   sdk: ^3.11.5
 

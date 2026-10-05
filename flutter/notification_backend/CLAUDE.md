@@ -35,7 +35,20 @@ iOS native tests (XCTest in `example/ios/RunnerTests`, which `@testable import`s
 # one test: add -only-testing:RunnerTests/RunnerTests/testName
 ```
 
-Run the example against a backend: `cd example && flutter run --dart-define=BACKEND_URL=http://<host>:8000` (defaults to `http://localhost:8000`). Real tokens need `google-services.json` in `example/android/app/` for Android, and a device with push entitlements for iOS.
+Run the example against a backend:
+
+```sh
+cd example && flutter run \
+  --dart-define=BACKEND_URL=http://<host>:8000 \
+  --dart-define=APPLICATION_ID=<application uuid from the backend>
+```
+
+- `BACKEND_URL` defaults to `http://localhost:8000`; an Android emulator reaches the host at `http://10.0.2.2:8000`.
+- `APPLICATION_ID` defaults to an application in a local development database.
+- The example connects without an external id. Its "Sign in" field and "Log out" button try moving the device between recipients.
+- Real tokens on Android need `example/android/app/google-services.json`, kept out of git. The app's `build.gradle.kts` applies the `com.google.gms.google-services` plugin only when that file exists, so CI and clones without it still build; the plugin then gets no FCM token.
+- Real tokens on iOS need a device with push entitlements.
+- The Gradle wrapper pins `distributionSha256Sum`. When bumping Gradle, take the new value from `https://services.gradle.org/distributions/gradle-<version>-all.zip.sha256`.
 
 ## Architecture
 
