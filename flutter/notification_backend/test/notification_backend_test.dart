@@ -199,16 +199,46 @@ void main() {
       expect(update.single.body['provider_token'], 'rotated-token');
     });
 
-    test('leaves the subscription alone when nothing changed', () async {
+    // The backend's last_seen_at only moves on a subscription write.
+    test('checks in on every launch, even when nothing changed', () async {
       platform.token = 'device-token';
       await init(storedTokens: returningUser);
-      // What the device sent wasn't recorded before, so the first launch sends it once.
-      expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(1));
       backend.requests.clear();
 
       await relaunch();
 
-      expect(backend.requestsTo('PUT', '/subscriptions/'), isEmpty);
+      final update = backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/');
+      expect(update, hasLength(1));
+      expect(update.single.body['provider_token'], 'device-token');
+      expect(update.single.body['is_subscribed'], isTrue);
+      expect(update.single.body['app_version'], '1.2.3');
+      expect(backend.requestsTo('POST', '/subscriptions/register/'), isEmpty);
+    });
+
+    test('checks in an unsubscribed device too', () async {
+      await init(storedTokens: {recipientSPKey: 'existing-recipient', subscriptionSPKey: 'existing-subscription'});
+      backend.requests.clear();
+
+      await relaunch();
+
+      final update = backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/');
+      expect(update, hasLength(1));
+      expect(update.single.body['provider_token'], isNull);
+      expect(update.single.body['is_subscribed'], isFalse);
+    });
+
+    test('registers the device again when the check-in finds it gone', () async {
+      platform.token = 'device-token';
+      await init(storedTokens: returningUser);
+      backend.requests.clear();
+      backend.answer('PUT', '/subscriptions/existing-subscription/update_info/', () => FakeBackend.json(404, {}));
+
+      await relaunch();
+
+      final register = backend.requestsTo('POST', '/subscriptions/register/');
+      expect(register.single.body['recipient_id'], 'existing-recipient');
+      expect(register.single.body['provider_token'], 'device-token');
+      expect(await storedValue(subscriptionSPKey), 'subscription-uuid');
     });
 
     test('updates the subscription when the app version changed', () async {
@@ -251,7 +281,7 @@ void main() {
       final register = backend.requestsTo('POST', '/subscriptions/register/');
       expect(register.single.body['recipient_id'], 'recipient-uuid');
       expect(register.single.body['provider_token'], 'device-token');
-      expect(backend.requestsTo('PUT', '/subscriptions/'), isEmpty);
+      expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), isEmpty);
       expect(await storedValue(subscriptionSPKey), 'subscription-uuid');
     });
 
@@ -489,19 +519,17 @@ void main() {
       runOnIOS();
       platform.token = 'device-token';
       await init(storedTokens: returningUser);
-      await relaunch();
-      expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(1));
+      expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/').last.body['environment'], 'sandbox');
 
       // E.g. the same device moved from a development build to a TestFlight build.
       platform.apnsEnvironment = 'production';
       await relaunch();
 
       final update = backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/');
-      expect(update, hasLength(2));
       expect(update.last.body['environment'], 'production');
     });
 
-    test('is sent once to a device last synced as provider data', () async {
+    test('is sent to a device last synced as provider data', () async {
       runOnIOS();
       platform.token = 'device-token';
       // What an SDK version that sent the environment in provider_data stored.
@@ -510,7 +538,6 @@ void main() {
         lastSentDeviceSPKey: '{"is_subscribed":true,"app_version":"1.2.3","operating_system":"ios",'
             '"operating_system_version":"17.5","provider_data":{"apns_environment":"development"}}',
       });
-      await relaunch();
 
       final update = backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/');
       expect(update, hasLength(1));
@@ -562,13 +589,11 @@ void main() {
       platform.token = 'device-token';
       useInMemoryPreferences(returningUser);
       await initWith(pixel);
-      await initWith(pixel);
-      expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(1));
+      expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/').last.body['device_properties'], {'model': 'Pixel 9'});
 
       await initWith(SubscriptionData(deviceProperties: {'model': 'Pixel 10'}));
 
       final update = backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/');
-      expect(update, hasLength(2));
       expect(update.last.body['device_properties'], {'model': 'Pixel 10'});
     });
 
@@ -593,7 +618,7 @@ void main() {
 
       await init(storedTokens: signedInUser, externalId: 'user-2');
 
-      expect(backend.requestsTo('PUT', '/recipients/'), isEmpty);
+      expect(backend.requestsTo('PUT', '/update_info/'), isEmpty);
       expect(backend.requestsTo('POST', '/recipients/register/').single.body['external_id'], 'user-2');
       final register = backend.requestsTo('POST', '/subscriptions/register/');
       expect(register.single.body['recipient_id'], 'user-2-recipient');
@@ -737,6 +762,7 @@ void main() {
 
         expect(backend.requestsTo('POST', '/recipients/register/').single.body['external_id'], 'user-2');
         expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['recipient_id'], 'user-2-recipient');
+        expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), isEmpty);
         expectNothingSentFor('existing-recipient');
       });
 
@@ -838,6 +864,7 @@ void main() {
           await relaunch();
 
           expectLoggedOut();
+          expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), isEmpty);
           expect(await storedValue(pendingLogoutRecipientSPKey), isNull);
           expect(await storedValue(recipientExternalIdSPKey), isNull);
         });
@@ -955,6 +982,16 @@ void main() {
       await resumeApp();
 
       expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['provider_token'], 'device-token');
+    });
+
+    test('sends nothing when nothing changed', () async {
+      platform.token = 'device-token';
+      await init(storedTokens: returningUser);
+      backend.requests.clear();
+
+      await resumeApp();
+
+      expect(backend.requests, isEmpty);
     });
 
     test('does nothing while notifications stay disabled', () async {

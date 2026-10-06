@@ -67,6 +67,8 @@ class NotificationBackend {
   /// Connects this device to the application [applicationId] on the backend
   /// at [baseUrl]: registers or updates the recipient (with [externalId] and
   /// [recipientData]) and syncs the push token if notifications are enabled.
+  /// A registered subscription is updated on every call, even when nothing
+  /// changed, so the backend sees that the device is still in use.
   ///
   /// [baseUrl] is the backend's root, which may include a path prefix such as
   /// `https://example.com/push`; the SDK's endpoints are resolved under it.
@@ -120,10 +122,12 @@ class NotificationBackend {
       if (externalId != null) _externalId = externalId;
       _recipientData = recipientData;
       _subscriptionData = subscriptionData;
-      if (!await _finishRecipientChange()) {
+      final change = await _finishRecipientChange();
+      if (change != _RecipientChange.switchedUser) {
         await _recipients.createUpdateRecipient(externalId: _externalId, recipientData: recipientData);
       }
-      await _syncToken();
+      // A move already wrote the subscription, or left none to check in.
+      await _syncToken(checkIn: change == _RecipientChange.none);
     });
   }
 
@@ -260,27 +264,27 @@ class NotificationBackend {
 
   /// Finishes a user switch or [logout] that failed earlier, so that nothing
   /// is written under the recipient the device was meant to leave. Returns
-  /// whether the device moved to the user [init] named. Throws, without
-  /// writing anything else, if the move fails again.
+  /// which of the two it finished, if any. Throws, without writing anything
+  /// else, if the move fails again.
   ///
   /// A user named since the logout replaces it: the device either moves to
   /// that user, which leaves the previous one too, or already belongs to them.
-  Future<bool> _finishRecipientChange() async {
+  Future<_RecipientChange> _finishRecipientChange() async {
     if (_externalId != null) {
       final moved = await _finishUserSwitch();
       await _recipients.setPendingLogoutRecipientId(null);
-      return moved;
+      return moved ? _RecipientChange.switchedUser : _RecipientChange.none;
     }
 
     final loggedOutRecipientId = await _recipients.getPendingLogoutRecipientId();
-    if (loggedOutRecipientId == null) return false;
+    if (loggedOutRecipientId == null) return _RecipientChange.none;
     // Once another recipient is stored, the logout got as far as a failed
     // subscription move, which the next write's register finishes.
     if (loggedOutRecipientId == await _recipients.getRecipientId()) {
       await _moveToNewRecipient(_recipients.getPayload());
     }
     await _recipients.setPendingLogoutRecipientId(null);
-    return false;
+    return _RecipientChange.finishedLogout;
   }
 
   /// Moves the device to the recipient of the user the latest [init] named,
@@ -326,18 +330,19 @@ class NotificationBackend {
   }
 
   /// Sends the native push token and device fields to the backend if they
-  /// changed since they were last sent. Registers the device if it has a
-  /// token but no subscription, which happens when permission was granted
-  /// outside [askForPermission]:
+  /// changed since they were last sent, or always with [checkIn], since every
+  /// subscription write tells the backend the device is still in use.
+  /// Registers the device if it has a token but no subscription, which happens
+  /// when permission was granted outside [askForPermission]:
   /// by default below Android 13, or by the user in iOS Settings.
-  Future<void> _syncToken() async {
+  Future<void> _syncToken({bool checkIn = false}) async {
     final recipientId = await _recipients.getRecipientId();
     if (recipientId == null) return;
 
     final token = await NotificationBackendPlatform.instance.getToken();
     if (await _subscriptions.getSubscriptionId() == null) {
       if (token == null) return;
-    } else if (await _subscriptions.isUpToDate(token: token, subscriptionData: _subscriptionData)) {
+    } else if (!checkIn && await _subscriptions.isUpToDate(token: token, subscriptionData: _subscriptionData)) {
       return;
     }
 
@@ -371,3 +376,6 @@ class NotificationBackend {
   Future<String> _reregisterRecipient() =>
       _recipients.reregisterRecipient(externalId: _externalId, recipientData: _recipientData);
 }
+
+/// What `_finishRecipientChange` finished before a write.
+enum _RecipientChange { none, switchedUser, finishedLogout }
