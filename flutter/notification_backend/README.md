@@ -9,6 +9,7 @@ The plugin:
 - asks the user for notification permission. If the user turned notifications off for good, it offers to open the app's settings instead.
 - registers a *recipient* (the person using the app) and a *subscription* (this device and its push token) with the backend.
 - sends the token again whenever it changes, when notifications are turned on or off in system Settings, and when the app or OS version changes.
+- updates the subscription on every `init()`, even when nothing changed, so the service can see which devices are still in use.
 - can move the device from one user to another, for example when users sign in and out.
 
 Supported platforms: iOS 15+ and Android 7.0 (API 24)+. Other platforms throw `UnsupportedError`.
