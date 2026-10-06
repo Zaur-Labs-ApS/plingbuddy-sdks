@@ -136,6 +136,35 @@ class RecipientService {
     }
   }
 
+  /// Gives the stored recipient [externalId], sending [recipientData] with it,
+  /// and stores the external id. Meant for an anonymous recipient whose user
+  /// has just signed in, so the device keeps its recipient and subscription.
+  ///
+  /// Returns true once the recipient has the external id. Returns false,
+  /// storing nothing, when it can't get it: another recipient already has
+  /// [externalId], or the backend no longer knows the stored recipient. The
+  /// caller should then move the device to that user's recipient instead.
+  ///
+  /// Throws a [NotificationBackendException] for any other refusal, or if
+  /// the backend can't be reached; nothing is stored then either.
+  Future<bool> claimRecipient({required String externalId, RecipientData? recipientData}) async {
+    final recipientId = await getRecipientId();
+    if (recipientId == null) return false;
+
+    try {
+      await updateRecipient(
+        recipientId: recipientId,
+        payload: getPayload(externalId: externalId, recipientData: recipientData),
+      );
+    } on NotificationBackendException catch (error) {
+      if (error.errorCode == 'does_already_exist' || error.isNotFound) return false;
+      rethrow;
+    }
+
+    await _stateStore.setValue(key: recipientExternalIdSPKey, value: externalId);
+    return true;
+  }
+
   /// Forgets the stored recipient and its subscription, registers a new
   /// recipient with [externalId] (or, if null, the external id the stored
   /// recipient had) and [recipientData], and returns its id.

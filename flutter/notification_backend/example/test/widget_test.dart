@@ -84,6 +84,12 @@ void main() {
             Map<String, Object?>.from(jsonDecode(request.body) as Map),
       ];
 
+  List<Map<String, Object?>> recipientUpdates() => [
+        for (final request in requests)
+          if (request.method == 'PUT' && request.url.path.contains('/recipients/'))
+            Map<String, Object?>.from(jsonDecode(request.body) as Map),
+      ];
+
   testWidgets('asks for permission and shows the token', (WidgetTester tester) async {
     await startApp(tester);
 
@@ -150,7 +156,8 @@ void main() {
     }, () => backend);
 
     expect(find.text('Signed in as user-1'), findsOneWidget);
-    expect(recipientRegistrations().last['external_id'], 'user-1');
+    expect(recipientRegistrations(), hasLength(1));
+    expect(recipientUpdates().last['external_id'], 'user-1');
 
     await http.runWithClient(() async {
       await tester.tap(button('Log out'));
@@ -158,7 +165,7 @@ void main() {
     }, () => backend);
 
     expect(find.text('No user signed in this session.'), findsOneWidget);
-    expect(recipientRegistrations(), hasLength(3));
+    expect(recipientRegistrations(), hasLength(2));
     expect(recipientRegistrations().last, isNot(contains('external_id')));
   });
 
@@ -181,7 +188,7 @@ void main() {
 
     expect(find.text('Signed in as user-1'), findsOneWidget);
     expect(button('Retry sign-in'), findsNothing);
-    expect(recipientRegistrations().last['external_id'], 'user-1');
+    expect(recipientUpdates().last['external_id'], 'user-1');
 
     await tester.enterText(find.byType(TextField), 'user-2');
     failuresLeft = 1;
@@ -229,6 +236,6 @@ void main() {
     }, () => backend);
 
     expect(find.text('Signed in as user-1'), findsOneWidget);
-    expect(recipientRegistrations().last['external_id'], 'user-1');
+    expect(recipientUpdates().last['external_id'], 'user-1');
   });
 }

@@ -610,6 +610,79 @@ void main() {
   group('switching users', () {
     const signedInUser = {...returningUser, recipientExternalIdSPKey: 'user-1'};
 
+    http.Response externalIdInUse() => FakeBackend.json(400, {
+          'error': 'The supplied external_id does already exist on the application.',
+          'error_code': 'does_already_exist',
+        });
+
+    group('signing in on an anonymous recipient', () {
+      Future<void> signIn() => init(
+            storedTokens: returningUser,
+            externalId: 'user-1',
+            recipientData: RecipientData(email: 'jane@example.com'),
+          );
+
+      test('gives the recipient the external id and keeps the device on it', () async {
+        platform.token = 'device-token';
+
+        await signIn();
+
+        final claim = backend.requestsTo('PUT', '/recipients/existing-recipient/update_info/');
+        expect(claim.single.body['external_id'], 'user-1');
+        expect(claim.single.body['email'], 'jane@example.com');
+        expect(backend.requestsTo('POST', ''), isEmpty);
+        expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(1));
+        expect(await storedValue(recipientSPKey), 'existing-recipient');
+        expect(await storedValue(recipientExternalIdSPKey), 'user-1');
+        expect(await storedValue(subscriptionSPKey), 'existing-subscription');
+      });
+
+      test('later inits with the same external id just update the recipient', () async {
+        await signIn();
+        backend.requests.clear();
+
+        await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl, externalId: 'user-1'));
+
+        expect(backend.requestsTo('PUT', '/recipients/existing-recipient/update_info/').single.body['external_id'], 'user-1');
+        expect(backend.requestsTo('POST', ''), isEmpty);
+      });
+
+      test("moves the device to the user's recipient when another one already has the external id", () async {
+        platform.token = 'device-token';
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', externalIdInUse);
+        backend.recipientUuid = 'user-1-recipient';
+        backend.subscriptionUuid = 'existing-subscription';
+        backend.registerStatus = 200;
+
+        await signIn();
+
+        expect(backend.requestsTo('PUT', '/recipients/existing-recipient/update_info/'), hasLength(1));
+        expect(backend.requestsTo('POST', '/recipients/register/').single.body['external_id'], 'user-1');
+        final register = backend.requestsTo('POST', '/subscriptions/register/');
+        expect(register.single.body['recipient_id'], 'user-1-recipient');
+        expect(register.single.body['provider_token'], 'device-token');
+        expect(await storedValue(recipientSPKey), 'user-1-recipient');
+        expect(await storedValue(recipientExternalIdSPKey), 'user-1');
+      });
+
+      test('askForPermission claims the recipient first after a failed claim', () async {
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', FakeBackend.networkError);
+        await expectLater(signIn(), throwsA(isA<NotificationBackendException>()));
+        expect(await storedValue(recipientExternalIdSPKey), isNull);
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', () => http.Response('', 204));
+        backend.requests.clear();
+        platform.permissionToken = 'device-token';
+
+        expect(await notificationBackend.askForPermission(), isTrue);
+
+        expect(backend.requests.first.path, endsWith('/recipients/existing-recipient/update_info/'));
+        expect(backend.requests.first.body['external_id'], 'user-1');
+        expect(backend.requestsTo('POST', '/recipients/register/'), isEmpty);
+        expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(1));
+        expect(await storedValue(recipientExternalIdSPKey), 'user-1');
+      });
+    });
+
     test('moves the device to the new user instead of renaming the recipient', () async {
       platform.token = 'device-token';
       backend.recipientUuid = 'user-2-recipient';
@@ -682,13 +755,14 @@ void main() {
           ));
       await loggingOut;
 
-      final recipientRegister = backend.requestsTo('POST', '/recipients/register/');
-      expect(recipientRegister.map((request) => request.body['external_id']), [null, 'user-2']);
-      expect(recipientRegister.last.body['email'], 'jane@example.com');
-      final subscriptionRegister = backend.requestsTo('POST', '/subscriptions/register/');
-      expect(subscriptionRegister.last.body['recipient_id'], 'user-2-recipient');
-      expect(subscriptionRegister.last.body['device_properties'], {'model': 'Pixel 10'});
-      expect(await storedValue(recipientSPKey), 'user-2-recipient');
+      // The logout's anonymous recipient is then claimed by the user signing in.
+      expect(backend.requestsTo('POST', '/recipients/register/').single.body, {'application_id': applicationId});
+      final claim = backend.requestsTo('PUT', '/recipients/anonymous-recipient/update_info/');
+      expect(claim.single.body['external_id'], 'user-2');
+      expect(claim.single.body['email'], 'jane@example.com');
+      expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['recipient_id'], 'anonymous-recipient');
+      expect(backend.requestsTo('PUT', '/subscriptions/subscription-uuid/update_info/').last.body['device_properties'], {'model': 'Pixel 10'});
+      expect(await storedValue(recipientSPKey), 'anonymous-recipient');
       expect(await storedValue(recipientExternalIdSPKey), 'user-2');
     });
 
@@ -716,32 +790,30 @@ void main() {
     group('after a failed switch', () {
       /// Lets init(externalId: 'user-2') fail on a device stored as [storedTokens],
       /// then makes the backend answer again for the user's recipient.
-      Future<void> failSwitch({Map<String, String> storedTokens = signedInUser}) async {
+      Future<void> failSwitch() async {
         platform.token = 'device-token';
         backend.answer('POST', '/recipients/register/', FakeBackend.networkError);
-        await expectLater(init(storedTokens: storedTokens, externalId: 'user-2'), throwsA(isA<NotificationBackendException>()));
+        await expectLater(init(storedTokens: signedInUser, externalId: 'user-2'), throwsA(isA<NotificationBackendException>()));
         backend.answer('POST', '/recipients/register/', () => FakeBackend.json(200, {'uuid': 'user-2-recipient'}));
         backend.subscriptionUuid = 'existing-subscription';
         backend.registerStatus = 200;
         backend.requests.clear();
       }
 
-      for (final previousUser in [null, 'user-1']) {
-        test('askForPermission moves the device first (previous external id: $previousUser)', () async {
-          await failSwitch(storedTokens: {...returningUser, recipientExternalIdSPKey: ?previousUser});
-          platform.permissionToken = 'device-token';
+      test('askForPermission moves the device first', () async {
+        await failSwitch();
+        platform.permissionToken = 'device-token';
 
-          expect(await notificationBackend.askForPermission(), isTrue);
+        expect(await notificationBackend.askForPermission(), isTrue);
 
-          expect(backend.requests.first.path, endsWith('/recipients/register/'));
-          expect(backend.requestsTo('POST', '/recipients/register/').single.body['external_id'], 'user-2');
-          expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['recipient_id'], 'user-2-recipient');
-          expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(1));
-          expectNothingSentFor('existing-recipient');
-          expect(await storedValue(recipientSPKey), 'user-2-recipient');
-          expect(await storedValue(recipientExternalIdSPKey), 'user-2');
-        });
-      }
+        expect(backend.requests.first.path, endsWith('/recipients/register/'));
+        expect(backend.requestsTo('POST', '/recipients/register/').single.body['external_id'], 'user-2');
+        expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['recipient_id'], 'user-2-recipient');
+        expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(1));
+        expectNothingSentFor('existing-recipient');
+        expect(await storedValue(recipientSPKey), 'user-2-recipient');
+        expect(await storedValue(recipientExternalIdSPKey), 'user-2');
+      });
 
       test('askForPermission throws without writing when the move fails again', () async {
         await failSwitch();
@@ -816,6 +888,7 @@ void main() {
       await init(storedTokens: signedInUser, externalId: 'user-1');
       await notificationBackend.logout();
       backend.requests.clear();
+      backend.answer('PUT', '/recipients/recipient-uuid/update_info/', externalIdInUse);
 
       await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl, externalId: 'user-1'));
 
@@ -904,6 +977,18 @@ void main() {
 
         await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl, externalId: 'user-2'));
 
+        expect(backend.requestsTo('POST', '/recipients/register/').single.body['external_id'], 'user-2');
+        expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['recipient_id'], 'user-2-recipient');
+        expect(await storedValue(pendingLogoutRecipientSPKey), isNull);
+      });
+
+      test('init with an external id moves the device instead of claiming the anonymous recipient it leaves', () async {
+        await failLogout(previousUser: null);
+        backend.answer('POST', '/recipients/register/', () => FakeBackend.json(200, {'uuid': 'user-2-recipient'}));
+
+        await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl, externalId: 'user-2'));
+
+        expectNothingSentFor('existing-recipient');
         expect(backend.requestsTo('POST', '/recipients/register/').single.body['external_id'], 'user-2');
         expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['recipient_id'], 'user-2-recipient');
         expect(await storedValue(pendingLogoutRecipientSPKey), isNull);
