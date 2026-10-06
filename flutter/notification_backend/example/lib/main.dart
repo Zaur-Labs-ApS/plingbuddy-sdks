@@ -17,7 +17,8 @@ void main() {
 }
 
 /// Demonstrates the plugin: connects on start, asks for permission, and signs
-/// a user in and out to try moving the device between recipients.
+/// a user in and out to try attaching the device to users and moving it
+/// between recipients.
 class MyApp extends StatefulWidget {
   /// Creates the example app.
   const MyApp({super.key});

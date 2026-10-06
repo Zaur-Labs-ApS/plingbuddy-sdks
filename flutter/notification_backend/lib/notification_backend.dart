@@ -78,15 +78,19 @@ class NotificationBackend {
   /// It's safe to call again, for example to retry after it failed or to send
   /// changed [recipientData] or [subscriptionData].
   ///
-  /// [externalId] identifies the user in the app. When it differs from the
-  /// one the stored recipient was registered with (another user signed in),
-  /// the device is moved to that user's recipient instead of renaming the
-  /// stored one. A null [externalId] keeps the user an earlier call on this
-  /// instance named, until [logout], or else the current recipient, whoever
-  /// it belongs to; use [logout] to detach the device from a user. If moving
-  /// the device fails, it stays with the stored recipient, and [askForPermission],
-  /// the sync on resume and later [init] calls, with or without [externalId],
-  /// try the move again before writing anything.
+  /// [externalId] identifies the user in the app. When the stored recipient
+  /// is anonymous (the user signed in), it gets [externalId] and keeps the
+  /// device, unless another recipient already has it; then the device is
+  /// moved to that recipient. When the stored recipient has another external
+  /// id (another user signed in), the device is moved to that user's
+  /// recipient instead of renaming the stored one.
+  ///
+  /// A null [externalId] keeps the user an earlier call on this instance
+  /// named, until [logout], or else the current recipient, whoever it belongs
+  /// to; use [logout] to detach the device from a user. If attaching the
+  /// device to the user fails, it stays with the stored recipient as it was,
+  /// and [askForPermission], the sync on resume and later [init] calls, with
+  /// or without [externalId], try again before writing anything.
   ///
   /// Ids stored for another [applicationId] or
   /// backend are discarded. If the backend no longer knows the stored
@@ -123,11 +127,12 @@ class NotificationBackend {
       _recipientData = recipientData;
       _subscriptionData = subscriptionData;
       final change = await _finishRecipientChange();
-      if (change != _RecipientChange.switchedUser) {
+      // A claim already sent the recipient's fields along with its external id.
+      if (change != _RecipientChange.switchedUser && change != _RecipientChange.claimedRecipient) {
         await _recipients.createUpdateRecipient(externalId: _externalId, recipientData: recipientData);
       }
       // A move already wrote the subscription, or left none to check in.
-      await _syncToken(checkIn: change == _RecipientChange.none);
+      await _syncToken(checkIn: change == _RecipientChange.none || change == _RecipientChange.claimedRecipient);
     });
   }
 
@@ -271,9 +276,9 @@ class NotificationBackend {
   /// that user, which leaves the previous one too, or already belongs to them.
   Future<_RecipientChange> _finishRecipientChange() async {
     if (_externalId != null) {
-      final moved = await _finishUserSwitch();
+      final change = await _finishUserSwitch();
       await _recipients.setPendingLogoutRecipientId(null);
-      return moved ? _RecipientChange.switchedUser : _RecipientChange.none;
+      return change;
     }
 
     final loggedOutRecipientId = await _recipients.getPendingLogoutRecipientId();
@@ -287,24 +292,36 @@ class NotificationBackend {
     return _RecipientChange.finishedLogout;
   }
 
-  /// Moves the device to the recipient of the user the latest [init] named,
-  /// if it's still stored with another recipient because that move failed.
-  /// Returns whether it moved. Runs before every write (see
-  /// [_finishRecipientChange]), so nothing is written under the previous user
-  /// while the app has switched.
+  /// Attaches the device to the user the latest [init] named, if the stored
+  /// recipient isn't theirs yet, for example because that failed before.
+  /// Runs before every write (see [_finishRecipientChange]), so nothing is
+  /// written under the previous user while the app has switched.
+  ///
+  /// An anonymous recipient is claimed: it gets the external id and keeps the
+  /// device. If another recipient already has that external id, the stored
+  /// one belongs to another user, or a logout is leaving it, the device is
+  /// moved to the user's recipient instead.
   ///
   /// The switch is finished once the new recipient is stored: the move clears
   /// the subscription id first, so if moving the subscription fails, the next
   /// write registers it under the new recipient, which moves it if it has a token.
-  Future<bool> _finishUserSwitch() async {
+  Future<_RecipientChange> _finishUserSwitch() async {
     final externalId = _externalId;
-    final switchPending = externalId != null &&
-        await _recipients.getRecipientId() != null &&
-        externalId != await _recipients.getExternalId();
-    if (!switchPending) return false;
+    final recipientId = await _recipients.getRecipientId();
+    final storedExternalId = await _recipients.getExternalId();
+    if (externalId == null || recipientId == null || externalId == storedExternalId) {
+      return _RecipientChange.none;
+    }
+
+    final isLeavingRecipient = await _recipients.getPendingLogoutRecipientId() == recipientId;
+    if (storedExternalId == null &&
+        !isLeavingRecipient &&
+        await _recipients.claimRecipient(externalId: externalId, recipientData: _recipientData)) {
+      return _RecipientChange.claimedRecipient;
+    }
 
     await _moveToNewRecipient(_recipients.getPayload(externalId: externalId, recipientData: _recipientData));
-    return true;
+    return _RecipientChange.switchedUser;
   }
 
   /// Registers a recipient with [payload] and moves this device's
@@ -378,4 +395,4 @@ class NotificationBackend {
 }
 
 /// What `_finishRecipientChange` finished before a write.
-enum _RecipientChange { none, switchedUser, finishedLogout }
+enum _RecipientChange { none, claimedRecipient, switchedUser, finishedLogout }

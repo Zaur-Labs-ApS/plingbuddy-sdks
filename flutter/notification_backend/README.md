@@ -109,9 +109,10 @@ await notificationBackend.init(
 );
 ```
 
+- An `externalId` on a device without one (the user signed in) is added to its anonymous recipient, which keeps the device. If another recipient already has that `externalId`, for example because the user signed in on another device first, the device moves to that recipient instead.
 - A different `externalId` from the one the device was registered with (another user signed in) moves the device to that user's recipient. The previous user's recipient isn't renamed.
 - A null `externalId` keeps the current user, or the one an earlier `init()` on the same instance named.
-- If moving the device fails, `init()` throws and the device stays with the previous user. `askForPermission()`, the sync on resume and the next `init()` try the move again before sending anything, so nothing is recorded for the previous user meanwhile.
+- If attaching the device to the user fails, `init()` throws and the device stays with its recipient as it was. `askForPermission()`, the sync on resume and the next `init()` try again before sending anything, so nothing is recorded for the previous user meanwhile.
 - `logout()` moves the device to a new anonymous recipient, so the previous user no longer receives its notifications and the device stays reachable.
 - If `logout()` fails, the plugin remembers it, also across launches. The next `init()`, `askForPermission()` or sync on resume finishes the logout before sending anything. An `init()` with an `externalId` replaces it, since moving to that user also leaves the previous one.
 

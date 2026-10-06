@@ -218,6 +218,58 @@ void main() {
       });
     });
 
+    group('claimRecipient', () {
+      const anonymousRecipient = {recipientSPKey: 'anonymous-recipient'};
+
+      test('gives the stored recipient the external id and stores it', () async {
+        await setUpService(anonymousRecipient);
+
+        final claimed = await service.claimRecipient(externalId: 'user-1', recipientData: RecipientData(email: 'jane@example.com'));
+
+        expect(claimed, isTrue);
+        final update = backend.requestsTo('PUT', '/recipients/anonymous-recipient/update_info/');
+        expect(update.single.body, {'application_id': applicationId, 'external_id': 'user-1', 'email': 'jane@example.com'});
+        expect(backend.requestsTo('POST', ''), isEmpty);
+        expect(await service.getExternalId(), 'user-1');
+        expect(await service.getRecipientId(), 'anonymous-recipient');
+      });
+
+      final unclaimable = {
+        'another recipient has the external id': () => FakeBackend.json(400, {
+              'error': 'The supplied external_id does already exist on the application.',
+              'error_code': 'does_already_exist',
+            }),
+        'the backend no longer knows the recipient': () => FakeBackend.json(404, {'detail': 'Not found.'}),
+      };
+      for (final MapEntry(key: reason, value: respond) in unclaimable.entries) {
+        test('returns false and stores nothing when $reason', () async {
+          await setUpService(anonymousRecipient);
+          backend.answer('PUT', '/update_info/', respond);
+
+          expect(await service.claimRecipient(externalId: 'user-1'), isFalse);
+
+          expect(backend.requestsTo('POST', ''), isEmpty);
+          expect(await service.getExternalId(), isNull);
+          expect(await service.getRecipientId(), 'anonymous-recipient');
+        });
+      }
+
+      final failures = {
+        'cannot be reached': FakeBackend.networkError,
+        'fails': () => FakeBackend.json(500, {}),
+      };
+      for (final MapEntry(key: reason, value: respond) in failures.entries) {
+        test('throws and stores nothing when the backend $reason', () async {
+          await setUpService(anonymousRecipient);
+          backend.answer('PUT', '/update_info/', respond);
+
+          await expectLater(service.claimRecipient(externalId: 'user-1'), throwsA(isA<NotificationBackendException>()));
+
+          expect(await service.getExternalId(), isNull);
+        });
+      }
+    });
+
     group('updateRecipient', () {
       const deletedRecipient = {
         recipientSPKey: 'deleted-recipient',
