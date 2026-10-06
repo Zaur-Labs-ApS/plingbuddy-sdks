@@ -7,7 +7,7 @@ Unreleased.
   * Sends the token again when it changes, when notifications are turned on or off in Settings, and when the app or OS version changes.
 * `askForPermission()` asks for permission and offers to open Settings once the system won't prompt any more. The dialog texts can be customized.
 * Users:
-  * `init(externalId:)` attaches the device to a user and moves it when another user signs in.
+  * `init(externalId:)` attaches the device to a user: it gives an anonymous recipient the external id, or moves the device when that user already has a recipient or another user signs in.
   * `logout()` moves it to an anonymous recipient.
 * `RecipientData` and `SubscriptionData` send profile fields and device properties.
 * Errors:
