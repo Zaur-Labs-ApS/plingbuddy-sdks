@@ -62,7 +62,19 @@ This is the behaviour of the backend's `main` plus the **Unreleased** entries in
   - An `external_id` already used by another recipient is refused on update with 400 `{"error": ..., "error_code": "does_already_exist"}`, also when another request takes it at the same moment.
   - A blank `external_id` is never in use: `""` on update is accepted and clears it.
 - **`language`** must be one of `en`, `da`, `sv`, `no`, `fi`, `de`, matching the SDKs' `Languages` enum.
-- **Sending:** the backend only sends a test notification to a single subscription, from the dashboard. There's no API for apps to send yet.
+- **Sending:** the dashboard saves *campaigns*, which a background worker sends, to every reachable subscribed device or, for a test campaign, to the application's test devices. *Send test now* sends one to the ticked test devices right away; test devices are added from a device's recipient page. There's no API for apps to send yet.
+
+### Push payloads
+
+Built in the backend's `src/applications/providers.py`. Every notification carries a `notification_id`, a UUID: the backend's `Notification` row, one per campaign and subscription. Delivery is at least once, because the backend retries a send whose outcome it didn't hear back, so the same id can arrive twice and must count as one notification.
+
+- **FCM (Android)** sends data-only messages, with no `notification` or `apns` block, so Android shows nothing by itself and the SDK builds the notification.
+  - `data` holds strings: `title`, `body`, `notification_id`, and `image`, a URL, when one is set. The provider supports `image`, but campaigns have no image field yet, so nothing sends one.
+  - It's sent with `android.priority = "high"` and `collapse_key = notification_id`, and FCM's default TTL of 4 weeks.
+- **APNs (iOS)** sends an alert push: `aps.alert` with `title` and `body`, plus `"mutable-content": 1`.
+  - `notification_id` is a top-level key next to `aps`.
+  - The `apns-id` and `apns-collapse-id` headers are the same id, and the push expires after 4 weeks.
+  - There's no image.
 
 ## CI
 
