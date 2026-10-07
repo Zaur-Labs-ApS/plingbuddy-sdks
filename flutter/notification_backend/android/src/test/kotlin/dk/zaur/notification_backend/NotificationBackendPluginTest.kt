@@ -37,6 +37,7 @@ import java.io.File
 import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -246,6 +247,34 @@ internal class NotificationBackendPluginTest {
 
         Mockito.verify(result).success(null)
         assertNull(ShadowAlertDialog.getLatestAlertDialog())
+    }
+
+    @Test
+    fun askForPermission_createsTheChannelWhenAlreadyEnabled() {
+        setNotificationsEnabled(true)
+
+        call("askForPermission")
+
+        assertNotNull(notificationManager().getNotificationChannel(NOTIFICATION_CHANNEL_ID))
+    }
+
+    @Test
+    fun askForPermission_createsTheChannelOnceGranted() {
+        call("askForPermission")
+        assertNull(notificationManager().getNotificationChannel(NOTIFICATION_CHANNEL_ID))
+
+        answerPermissionRequest(granted = true)
+
+        assertNotNull(notificationManager().getNotificationChannel(NOTIFICATION_CHANNEL_ID))
+    }
+
+    @Test
+    fun askForPermission_createsNoChannelWhenDenied() {
+        call("askForPermission")
+
+        answerPermissionRequest(granted = false)
+
+        assertNull(notificationManager().getNotificationChannel(NOTIFICATION_CHANNEL_ID))
     }
 
     @Test
@@ -490,6 +519,8 @@ internal class NotificationBackendPluginTest {
         assertNull(shadowOf(activity).lastRequestedPermission)
         assertTrue(latestDialog().isShowing)
         Mockito.verifyNoInteractions(result)
+        // Creating it would make Android show its own prompt on top of the dialog.
+        assertNull(notificationManager().getNotificationChannel(NOTIFICATION_CHANNEL_ID))
     }
 
     @Test
@@ -629,9 +660,11 @@ internal class NotificationBackendPluginTest {
     }
 
     private fun setNotificationsEnabled(enabled: Boolean) {
-        val manager = application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        shadowOf(manager).setNotificationsEnabled(enabled)
+        shadowOf(notificationManager()).setNotificationsEnabled(enabled)
     }
+
+    private fun notificationManager() =
+        application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     private fun setShouldShowRationale(show: Boolean) {
         shadowOf(application.packageManager)

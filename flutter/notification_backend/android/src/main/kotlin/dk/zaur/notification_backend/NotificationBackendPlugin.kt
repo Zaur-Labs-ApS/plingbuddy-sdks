@@ -127,9 +127,13 @@ class NotificationBackendPlugin internal constructor(
      * it) as a denial and, after two, stops prompting, so a user who never
      * really answered then gets the Settings dialog too. Apps can't tell the
      * two apart.
+     *
+     * Once notifications are enabled, it also creates the SDK's notification
+     * channel, so users can adjust it before the first push arrives.
      */
     private fun askForPermission(settingsPrompt: SettingsPrompt, callback: (String?) -> Unit) {
         if (notificationsEnabled()) {
+            ensureNotificationChannel(context)
             fetchToken(callback)
             return
         }
@@ -147,11 +151,18 @@ class NotificationBackendPlugin internal constructor(
 
         if (hasRuntimePermission() && (requestInFlight || canRequestPermission(activity))) {
             requestPermission(activity) { granted ->
-                if (granted) fetchToken(callback) else callback(null)
+                if (granted) {
+                    ensureNotificationChannel(context)
+                    fetchToken(callback)
+                } else {
+                    callback(null)
+                }
             }
             return
         }
 
+        // The channel isn't created here: for an app targeting 12L or lower,
+        // creating the first one makes Android show its own prompt on top of ours.
         // Without the runtime permission, notifications are on by default, so they
         // were switched off in Settings; with it, the system won't show its prompt
         // again. Either way the user has to go to Settings, and the resume check
