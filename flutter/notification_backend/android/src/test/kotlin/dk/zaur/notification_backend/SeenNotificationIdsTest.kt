@@ -22,12 +22,14 @@ internal class SeenNotificationIdsTest {
     }
 
     @Test
-    fun add_isTrueOnlyTheFirstTime() {
+    fun contains_isTrueOnlyForAddedIds() {
         val seenIds = SeenNotificationIds(application)
 
-        assertTrue(seenIds.add("id-1"))
-        assertFalse(seenIds.add("id-1"))
-        assertTrue(seenIds.add("id-2"))
+        assertFalse(seenIds.contains("id-1"))
+        seenIds.add("id-1")
+
+        assertTrue(seenIds.contains("id-1"))
+        assertFalse(seenIds.contains("id-2"))
     }
 
     @Test
@@ -35,18 +37,19 @@ internal class SeenNotificationIdsTest {
         val seenIds = SeenNotificationIds(application, capacity = 2)
         seenIds.add("id-1")
         seenIds.add("id-2")
+        seenIds.add("id-2")
         seenIds.add("id-3")
 
-        assertFalse(seenIds.add("id-3"))
-        assertFalse(seenIds.add("id-2"))
-        assertTrue(seenIds.add("id-1"))
+        assertFalse(seenIds.contains("id-1"))
+        assertTrue(seenIds.contains("id-2"))
+        assertTrue(seenIds.contains("id-3"))
     }
 
     @Test
-    fun add_startsOverWhenTheStoredIdsAreUnreadable() {
+    fun contains_startsOverWhenTheStoredIdsAreUnreadable() {
         application.getSharedPreferences("notification_backend_seen_notifications", Context.MODE_PRIVATE)
             .edit().putString("ids", "not json").commit()
 
-        assertTrue(SeenNotificationIds(application).add("id-1"))
+        assertFalse(SeenNotificationIds(application).contains("id-1"))
     }
 }

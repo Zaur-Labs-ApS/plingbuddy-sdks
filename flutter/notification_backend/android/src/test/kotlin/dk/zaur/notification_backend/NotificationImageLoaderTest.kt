@@ -14,6 +14,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -72,6 +73,33 @@ internal class NotificationImageLoaderTest {
     }
 
     @Test
+    fun load_givesUpWhenItsThreadIsInterrupted() {
+        val downloadStarted = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val loader = HttpsImageLoader(timeoutMillis = 5_000, download = {
+            downloadStarted.countDown()
+            release.await(5, TimeUnit.SECONDS)
+            png(10, 10)
+        })
+        var image: Bitmap? = null
+        var stillInterrupted = false
+        val caller = Thread {
+            image = loader.load("https://example.com/a.png")
+            stillInterrupted = Thread.currentThread().isInterrupted
+        }
+
+        caller.start()
+        downloadStarted.await(5, TimeUnit.SECONDS)
+        caller.interrupt()
+        caller.join(5_000)
+        release.countDown()
+
+        assertFalse(caller.isAlive)
+        assertNull(image)
+        assertTrue(stillInterrupted)
+    }
+
+    @Test
     fun load_isNullWhenTheDownloadFails() {
         val loader = HttpsImageLoader(download = { throw IOException("offline") })
 
@@ -110,6 +138,14 @@ internal class NotificationImageLoaderTest {
 
         assertEquals(1024, image.width)
         assertEquals(512, image.height)
+    }
+
+    @Test
+    fun scaledToFit_keepsTheAspectRatio() {
+        val thumbnail = Bitmap.createBitmap(500, 1000, Bitmap.Config.ARGB_8888).scaledToFit(64)
+
+        assertEquals(32, thumbnail.width)
+        assertEquals(64, thumbnail.height)
     }
 
     @Test

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.graphics.drawable.Icon
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,7 +18,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -30,6 +30,7 @@ import kotlin.test.assertTrue
 internal class NotificationDisplayerTest {
     private lateinit var application: Application
     private lateinit var notificationManager: NotificationManager
+    private lateinit var seenIds: SeenNotificationIds
     private lateinit var imageLoader: FakeImageLoader
     private lateinit var displayer: NotificationDisplayer
 
@@ -40,7 +41,8 @@ internal class NotificationDisplayerTest {
         shadowOf(notificationManager).setNotificationsEnabled(true)
         registerLaunchActivity()
         imageLoader = FakeImageLoader()
-        displayer = NotificationDisplayer(application, SeenNotificationIds(application), imageLoader)
+        seenIds = SeenNotificationIds(application)
+        displayer = NotificationDisplayer(application, seenIds, imageLoader)
     }
 
     @Test
@@ -72,16 +74,6 @@ internal class NotificationDisplayerTest {
 
         assertEquals(DisplayOutcome.Ignored, outcome)
         assertTrue(notificationManager.activeNotifications.isEmpty())
-    }
-
-    @Test
-    fun show_givesMessagesWithoutAnIdTheirOwnTag() {
-        displayer.show(message(notificationId = null, title = "First"))
-        displayer.show(message(notificationId = null, title = "First"))
-
-        val tags = notificationManager.activeNotifications.map { it.tag }
-        assertEquals(2, tags.size)
-        assertNotEquals(tags[0], tags[1])
     }
 
     @Test
@@ -139,6 +131,28 @@ internal class NotificationDisplayerTest {
     }
 
     @Test
+    fun show_createsNoChannelWhileNotificationsAreOff() {
+        // For an app targeting 12L or lower, creating the first channel makes Android prompt.
+        shadowOf(notificationManager).setNotificationsEnabled(false)
+
+        displayer.show(message(notificationId = "id-1"))
+
+        assertNull(notificationManager.getNotificationChannel(NOTIFICATION_CHANNEL_ID))
+    }
+
+    @Test
+    fun show_recordsTheIdOnlyOnceThePictureHasLoaded() {
+        // If the process is killed while the picture loads, a copy must still be shown.
+        var seenWhileLoading: Boolean? = null
+        imageLoader.onLoad = { seenWhileLoading = seenIds.contains("id-1") }
+
+        displayer.show(message(notificationId = "id-1", imageUrl = "https://example.com/picture.png"))
+
+        assertEquals(false, seenWhileLoading)
+        assertTrue(seenIds.contains("id-1"))
+    }
+
+    @Test
     fun show_suppressesWhenTheUserTurnedTheChannelOff() {
         ensureNotificationChannel(application)
         notificationManager.getNotificationChannel(NOTIFICATION_CHANNEL_ID).importance =
@@ -179,12 +193,13 @@ internal class NotificationDisplayerTest {
     }
 
     @Test
-    fun show_opensTheAppWithoutAnIdForOtherSenders() {
-        displayer.show(message(notificationId = null))
+    fun show_keepsEachNotificationsOwnIdOnTapWhenTheirHashesCollide() {
+        assertEquals("Aa".hashCode(), "BB".hashCode())
+        displayer.show(message(notificationId = "Aa"))
+        displayer.show(message(notificationId = "BB"))
 
-        val posted = notificationManager.activeNotifications.single()
-        val intent = shadowOf(posted.notification.contentIntent).savedIntent
-        assertFalse(intent.hasExtra(EXTRA_NOTIFICATION_ID))
+        assertEquals("Aa", tapIntent("Aa").getStringExtra(EXTRA_NOTIFICATION_ID))
+        assertEquals("BB", tapIntent("BB").getStringExtra(EXTRA_NOTIFICATION_ID))
     }
 
     @Test
@@ -197,6 +212,21 @@ internal class NotificationDisplayerTest {
         val extras = notificationManager.activeNotifications.single().notification.extras
         assertEquals(BIG_PICTURE_TEMPLATE, extras.getString(Notification.EXTRA_TEMPLATE))
         assertEquals("Body", extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT).toString())
+    }
+
+    @Test
+    fun show_usesASmallThumbnailAsTheLargeIcon() {
+        imageLoader.image = Bitmap.createBitmap(1000, 500, Bitmap.Config.ARGB_8888)
+
+        displayer.show(message(notificationId = "id-1", imageUrl = "https://example.com/picture.png"))
+
+        val largeIcon = notificationManager.activeNotifications.single().notification.getLargeIcon()
+        // Icon.getBitmap() is hidden API, which Robolectric's android-all jar still has.
+        val thumbnail = Icon::class.java.getMethod("getBitmap").invoke(largeIcon) as Bitmap
+        // Android 9+ shrinks it further itself, so only check that it fits.
+        val maxSize = application.resources.getDimensionPixelSize(android.R.dimen.notification_large_icon_width)
+        assertTrue(thumbnail.width <= maxSize, "thumbnail is ${thumbnail.width} px wide")
+        assertEquals(thumbnail.width / 2, thumbnail.height)
     }
 
     @Test
@@ -231,7 +261,7 @@ internal class NotificationDisplayerTest {
     }
 
     private fun message(
-        notificationId: String?,
+        notificationId: String,
         title: String? = "Title",
         body: String? = "Body",
         imageUrl: String? = null,
@@ -260,13 +290,15 @@ internal class NotificationDisplayerTest {
     }
 }
 
-/** Answers every load with [image] and records the requested URLs. */
+/** Answers every load with [image], after calling [onLoad], and records the requested URLs. */
 private class FakeImageLoader : ImageLoader {
     var image: Bitmap? = null
+    var onLoad: () -> Unit = {}
     val requestedUrls = mutableListOf<String>()
 
     override fun load(url: String): Bitmap? {
         requestedUrls.add(url)
+        onLoad()
         return image
     }
 }

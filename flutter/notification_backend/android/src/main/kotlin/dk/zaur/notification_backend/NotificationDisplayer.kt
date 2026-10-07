@@ -7,11 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import java.util.UUID
 
 /** The id of the one notification channel the SDK posts to. */
 internal const val NOTIFICATION_CHANNEL_ID = "notification_backend_default"
@@ -32,6 +33,9 @@ internal sealed interface DisplayOutcome {
 
     /** The message was meant to be shown, but the user turned notifications off. */
     data class Suppressed(val reason: SuppressionReason) : DisplayOutcome
+
+    /** Android refused to post the notification. */
+    data object Failed : DisplayOutcome
 }
 
 /** Why a notification wasn't shown. */
@@ -81,9 +85,8 @@ internal class NotificationDisplayer(
      * Posts a notification for [message], unless it has nothing to show, was
      * received before or the user turned notifications off.
      *
-     * The backend's notification id is the notification's tag, so it's the
-     * notification's identity. A message without one, from another sender, gets
-     * a random tag and is never treated as a duplicate.
+     * The notification id is the notification's tag, so it's the notification's
+     * identity: an id that was shown or suppressed before isn't shown again.
      *
      * Blocks while the message's picture loads, so don't call it on the main
      * thread. Without a picture, or if it can't be loaded, the notification is
@@ -95,28 +98,44 @@ internal class NotificationDisplayer(
     @SuppressLint("MissingPermission")
     fun show(message: PushMessage): DisplayOutcome {
         if (!message.hasContent) return DisplayOutcome.Ignored
-
-        // Recorded before the checks below: a copy arriving after the user turns
-        // notifications back on is still the same notification.
         val notificationId = message.notificationId
-        if (notificationId != null && !seenIds.add(notificationId)) return DisplayOutcome.Duplicate
+        if (seenIds.contains(notificationId)) return DisplayOutcome.Duplicate
 
-        ensureNotificationChannel(context)
+        // Checked before the channel is created: for an app targeting 12L or
+        // lower, creating its first channel makes Android prompt for permission.
         if (!notificationManager.areNotificationsEnabled()) {
-            return DisplayOutcome.Suppressed(SuppressionReason.PERMISSION_DENIED)
+            return suppressed(notificationId, SuppressionReason.PERMISSION_DENIED)
         }
+        ensureNotificationChannel(context)
         val channel = notificationManager.getNotificationChannelCompat(NOTIFICATION_CHANNEL_ID)
         if (channel?.importance == NotificationManagerCompat.IMPORTANCE_NONE) {
-            return DisplayOutcome.Suppressed(SuppressionReason.CHANNEL_DISABLED)
+            return suppressed(notificationId, SuppressionReason.CHANNEL_DISABLED)
         }
 
-        val tag = notificationId ?: UUID.randomUUID().toString()
         val image = message.imageUrl?.let(imageLoader::load)
-        notificationManager.notify(tag, NOTIFICATION_NUMBER, buildNotification(message, tag, image))
+        try {
+            notificationManager.notify(notificationId, NOTIFICATION_NUMBER, buildNotification(message, image))
+        } catch (error: RuntimeException) {
+            // E.g. the system server restarting. Not recorded, so a copy can still be shown.
+            Log.e(TAG, "Could not post the notification", error)
+            return DisplayOutcome.Failed
+        }
+        // Recorded only once posted: if the process is killed while the picture
+        // loads, a copy of the same notification can still be shown.
+        seenIds.add(notificationId)
         return DisplayOutcome.Displayed
     }
 
-    private fun buildNotification(message: PushMessage, tag: String, image: Bitmap?): Notification {
+    /**
+     * Records [notificationId] as seen, so a copy arriving after the user turns
+     * notifications back on is still the same notification, not shown late.
+     */
+    private fun suppressed(notificationId: String, reason: SuppressionReason): DisplayOutcome {
+        seenIds.add(notificationId)
+        return DisplayOutcome.Suppressed(reason)
+    }
+
+    private fun buildNotification(message: PushMessage, image: Bitmap?): Notification {
         val builder = NotificationCompat.Builder(context, NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(R.drawable.notification_backend_ic_notification)
             .setContentTitle(message.title)
@@ -125,16 +144,18 @@ internal class NotificationDisplayer(
             // The channel sets this from Android 8; below that, the notification does.
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
-            // If a copy ever gets past seenIds, replacing the first doesn't sound again.
+            // If a copy is ever posted again, replacing the first doesn't sound again.
             .setOnlyAlertOnce(true)
 
         val color = ContextCompat.getColor(context, R.color.notification_backend_color)
         if (Color.alpha(color) != 0) builder.setColor(color)
 
         if (image != null) {
-            // Collapsed: a thumbnail. Expanded: the full picture, with the body
-            // as its caption, and no thumbnail repeating it.
-            builder.setLargeIcon(image).setStyle(
+            // Collapsed: a thumbnail, scaled down on its own so the notification
+            // doesn't carry the full picture twice. Expanded: the full picture,
+            // with the body as its caption, and no thumbnail repeating it.
+            val thumbnailSize = context.resources.getDimensionPixelSize(android.R.dimen.notification_large_icon_width)
+            builder.setLargeIcon(image.scaledToFit(thumbnailSize)).setStyle(
                 NotificationCompat.BigPictureStyle()
                     .bigPicture(image)
                     .bigLargeIcon(null as Bitmap?)
@@ -142,7 +163,7 @@ internal class NotificationDisplayer(
             )
         }
 
-        openAppIntent(message.notificationId, tag)?.let(builder::setContentIntent)
+        openAppIntent(message.notificationId)?.let(builder::setContentIntent)
         return builder.build()
     }
 
@@ -150,25 +171,30 @@ internal class NotificationDisplayer(
      * Opens the app's launch activity, with the notification id as
      * [EXTRA_NOTIFICATION_ID]. Null if the app has no launch activity.
      */
-    private fun openAppIntent(notificationId: String?, tag: String): PendingIntent? {
+    private fun openAppIntent(notificationId: String): PendingIntent? {
         val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
         // Like FCM's own notifications: a running app gets the intent in
         // onNewIntent instead of a second copy of its activity.
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        if (notificationId != null) intent.putExtra(EXTRA_NOTIFICATION_ID, notificationId)
+        intent.putExtra(EXTRA_NOTIFICATION_ID, notificationId)
 
-        // Android reuses a PendingIntent with the same request code and intent,
-        // so each notification needs its own code, or tapping an older one would
-        // carry the newest one's id.
+        // Android reuses a PendingIntent whose request code and intent match,
+        // ignoring extras, so tapping an older notification would carry the
+        // newest one's id. The identifier makes each intent distinct; below
+        // Android 10 only the request code does, so two ids with the same hash
+        // would still share one. Not a data URI: Flutter reads that as a deep link.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) intent.setIdentifier(notificationId)
         return PendingIntent.getActivity(
             context,
-            tag.hashCode(),
+            notificationId.hashCode(),
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }
 
     private companion object {
+        const val TAG = "notification_backend"
+
         /** Notifications are told apart by tag, so they all share this number. */
         const val NOTIFICATION_NUMBER = 0
     }

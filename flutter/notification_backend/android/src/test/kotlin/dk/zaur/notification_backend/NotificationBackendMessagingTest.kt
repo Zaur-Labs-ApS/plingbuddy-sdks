@@ -61,7 +61,10 @@ internal class NotificationBackendMessagingTest {
 
     @Test
     fun handleMessage_isTrueWhenItShowsTheMessage() {
-        val handled = NotificationBackendMessaging.handleMessage(application, message("body" to "World"))
+        val handled = NotificationBackendMessaging.handleMessage(
+            application,
+            message("notification_id" to "id-1", "body" to "World"),
+        )
 
         assertTrue(handled)
         assertEquals(1, notificationManager.activeNotifications.size)
@@ -71,7 +74,10 @@ internal class NotificationBackendMessagingTest {
     fun handleMessage_isTrueWhenNotificationsAreOff() {
         shadowOf(notificationManager).setNotificationsEnabled(false)
 
-        val handled = NotificationBackendMessaging.handleMessage(application, message("body" to "World"))
+        val handled = NotificationBackendMessaging.handleMessage(
+            application,
+            message("notification_id" to "id-1", "body" to "World"),
+        )
 
         assertTrue(handled)
         assertTrue(notificationManager.activeNotifications.isEmpty())
@@ -92,7 +98,18 @@ internal class NotificationBackendMessagingTest {
 
     @Test
     fun handleMessage_leavesAMessageWithoutTitleOrBodyToTheApp() {
-        val handled = NotificationBackendMessaging.handleMessage(application, message("action" to "sync"))
+        val handled = NotificationBackendMessaging.handleMessage(
+            application,
+            message("notification_id" to "id-1", "action" to "sync"),
+        )
+
+        assertFalse(handled)
+        assertTrue(notificationManager.activeNotifications.isEmpty())
+    }
+
+    @Test
+    fun handleMessage_leavesAnotherSendersMessageToTheApp() {
+        val handled = NotificationBackendMessaging.handleMessage(application, message("title" to "Hello", "body" to "World"))
 
         assertFalse(handled)
         assertTrue(notificationManager.activeNotifications.isEmpty())

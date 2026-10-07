@@ -7,6 +7,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -33,52 +34,30 @@ internal class PushMessageTest {
 
     @Test
     fun from_treatsBlankValuesAsMissing() {
-        val message = dataMessage("notification_id" to " ", "title" to "", "body" to "World")
+        val message = dataMessage("notification_id" to "id-1", "title" to " ", "body" to "World", "image" to "")
 
         assertEquals(
-            PushMessage(notificationId = null, title = null, body = "World", imageUrl = null),
+            PushMessage(notificationId = "id-1", title = null, body = "World", imageUrl = null),
             PushMessage.from(message),
         )
     }
 
     @Test
-    fun from_isEmptyForADataMessageWithoutKnownKeys() {
-        val message = dataMessage("something" to "else")
-
-        assertEquals(PushMessage(null, null, null, null), PushMessage.from(message))
+    fun from_leavesAnotherSendersDataMessageAlone() {
+        assertNull(PushMessage.from(dataMessage("title" to "Hello", "body" to "World")))
+        assertNull(PushMessage.from(dataMessage("notification_id" to " ", "title" to "Hello")))
     }
 
     @Test
-    fun from_fallsBackToTheNotificationBlock() {
+    fun from_leavesANotificationBlockMessageAlone() {
         val message = notificationMessage(
             Bundle().apply {
                 putString("gcm.n.title", "Console title")
                 putString("gcm.n.body", "Console body")
-                putString("gcm.n.image", "https://example.com/console.png")
             },
         )
 
-        assertEquals(
-            PushMessage(
-                notificationId = null,
-                title = "Console title",
-                body = "Console body",
-                imageUrl = "https://example.com/console.png",
-            ),
-            PushMessage.from(message),
-        )
-    }
-
-    @Test
-    fun from_prefersDataOverTheNotificationBlock() {
-        val message = notificationMessage(
-            Bundle().apply {
-                putString("gcm.n.title", "Console title")
-                putString("title", "Data title")
-            },
-        )
-
-        assertEquals("Data title", PushMessage.from(message).title)
+        assertNull(PushMessage.from(message))
     }
 
     /** A message as FCM delivers one with a `notification` block; `gcm.n.e` marks that block. */

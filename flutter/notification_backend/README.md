@@ -71,9 +71,9 @@ The notification service sends Android *data messages*, which Android doesn't sh
 
 - **Duplicates:** every notification has an id. The service may send a notification again when it didn't hear back from FCM, and a copy of one the device already received isn't shown again, even if the user dismissed the first.
 - **Turned off:** nothing is shown while notifications, or the plugin's channel, are turned off for the app.
-- **Pictures:** a notification with a picture shows it when expanded. The picture is downloaded over https only, at most 5 MB and within 10 seconds; otherwise the notification is shown without it.
+- **Pictures:** a notification with a picture shows it when expanded. The picture is downloaded over https only, at most 5 MB and within 5 seconds; otherwise the notification is shown without it.
 - **Tapping** opens the app's launch activity, with the notification's id in the `dk.zaur.notification_backend.notification_id` intent extra. A running app gets the intent in `onNewIntent`, and native activities on top of the launch activity are closed.
-- **Other senders:** an FCM message from another sender is shown too if its `data` has a `title` or `body`. While the app is in the foreground, so is a message with a `notification` block; in the background, Android shows those itself.
+- **Only the service's messages** are shown: those whose `data` has a `notification_id`. Messages from other senders, including ones with a `notification` block, are left to the app.
 
 ### Channel, icon and colour
 
@@ -135,7 +135,7 @@ Then declare it in `android/app/src/main/AndroidManifest.xml` and remove both pl
 
 This was checked against `firebase_messaging` 15.2.10. The service's messages also reach your `onMessage` and `onBackgroundMessage` handlers. If those show notifications themselves, skip messages whose `data` has a `notification_id`, or users get them twice.
 
-Any other SDK with its own messaging service works the same way: call `NotificationBackendMessaging.handleMessage(context, message)` from the one service you keep. It blocks while a picture loads, so call it from `onMessageReceived` or another background thread. It returns `false` for a message with no title or body, which the plugin left alone.
+Any other SDK with its own messaging service works the same way: call `NotificationBackendMessaging.handleMessage(context, message)` from the one service you keep. It blocks while a picture loads, so call it from `onMessageReceived` or another background thread. It returns `false` for a message that isn't the service's, or has no title or body, which the plugin left alone.
 
 ## Usage
 

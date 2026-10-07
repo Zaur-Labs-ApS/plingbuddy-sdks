@@ -22,14 +22,13 @@ internal class SeenNotificationIds(
 ) {
     private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
-    /**
-     * Records [notificationId] as seen.
-     *
-     * @return true if it's new, false if it was seen before.
-     */
-    fun add(notificationId: String): Boolean = synchronized(lock) {
+    /** Whether [notificationId] was recorded as seen. */
+    fun contains(notificationId: String): Boolean = synchronized(lock) { notificationId in load() }
+
+    /** Records [notificationId] as seen. Recording it again changes nothing. */
+    fun add(notificationId: String): Unit = synchronized(lock) {
         val ids = load()
-        if (notificationId in ids) return false
+        if (notificationId in ids) return
 
         ids.add(notificationId)
         while (ids.size > capacity) ids.removeAt(0)
@@ -37,7 +36,6 @@ internal class SeenNotificationIds(
         if (!preferences.edit().putString(IDS_KEY, JSONArray(ids).toString()).commit()) {
             Log.w(TAG, "Could not save the seen notification ids")
         }
-        return true
     }
 
     private fun load(): MutableList<String> {

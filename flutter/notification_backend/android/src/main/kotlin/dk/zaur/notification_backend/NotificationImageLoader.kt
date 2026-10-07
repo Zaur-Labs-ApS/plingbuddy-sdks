@@ -68,6 +68,12 @@ internal class HttpsImageLoader(
         } catch (error: ExecutionException) {
             Log.w(TAG, "Could not load the notification's image", error.cause)
             null
+        } catch (error: InterruptedException) {
+            // The messaging service is being stopped; give up on the picture
+            // and keep the interrupt for whoever stops it.
+            task.cancel(true)
+            Thread.currentThread().interrupt()
+            null
         } ?: return null
 
         return decodeScaled(bytes, maxDimension)
@@ -75,7 +81,7 @@ internal class HttpsImageLoader(
 
     private companion object {
         const val TAG = "notification_backend"
-        const val DEFAULT_TIMEOUT_MILLIS = 10_000L
+        const val DEFAULT_TIMEOUT_MILLIS = 5_000L
         const val DEFAULT_MAX_BYTES = 5 * 1024 * 1024
         const val DEFAULT_MAX_DIMENSION = 1024
     }
@@ -148,14 +154,21 @@ internal fun decodeScaled(bytes: ByteArray, maxDimension: Int): Bitmap? {
         bytes.size,
         BitmapFactory.Options().apply { inSampleSize = sampleSize },
     ) ?: return null
+    return decoded.scaledToFit(maxDimension)
+}
 
-    val longestSide = max(decoded.width, decoded.height)
-    if (longestSide <= maxDimension) return decoded
+/**
+ * Returns this picture scaled down, keeping its aspect ratio, so its longest
+ * side is at most [maxDimension] pixels, or the picture itself if it already fits.
+ */
+internal fun Bitmap.scaledToFit(maxDimension: Int): Bitmap {
+    val longestSide = max(width, height)
+    if (longestSide <= maxDimension) return this
     val scale = maxDimension.toFloat() / longestSide
     return Bitmap.createScaledBitmap(
-        decoded,
-        (decoded.width * scale).roundToInt().coerceAtLeast(1),
-        (decoded.height * scale).roundToInt().coerceAtLeast(1),
+        this,
+        (width * scale).roundToInt().coerceAtLeast(1),
+        (height * scale).roundToInt().coerceAtLeast(1),
         true,
     )
 }

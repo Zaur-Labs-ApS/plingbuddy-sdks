@@ -15,25 +15,27 @@ import com.google.firebase.messaging.RemoteMessage
  */
 object NotificationBackendMessaging {
     /**
-     * Shows [message] as a notification, with its picture if it has one.
-     * Messages are read from their `data`, or from their `notification` block
-     * when `data` has no title or body. A notification id received before isn't
+     * Shows [message] as a notification, with its picture if it has one, if
+     * it's from the notification backend: its `data` has a `notification_id`.
+     * Any other message is left alone. A notification id received before isn't
      * shown again, and nothing is shown while notifications or the SDK's
      * channel are turned off.
      *
-     * Blocks while the picture loads, for up to 10 seconds, so call it from a
+     * Blocks while the picture loads, for up to 5 seconds, so call it from a
      * background thread. `onMessageReceived` already runs on one.
      *
      * @param context Any context, e.g. the messaging service.
      * @param message The message FCM delivered.
-     * @return true if the SDK took care of the message: it showed it, or
-     *   deliberately didn't (a duplicate, or notifications turned off). false if
-     *   it had no title or body, so the app may handle it itself.
+     * @return true if the message was the notification backend's: the SDK showed
+     *   it, or deliberately didn't (a duplicate, or notifications turned off).
+     *   false if it's another sender's, or has no title or body, so the app may
+     *   handle it itself.
      */
     @JvmStatic
     fun handleMessage(context: Context, message: RemoteMessage): Boolean {
+        val pushMessage = PushMessage.from(message) ?: return false
         val displayer = NotificationDisplayer(context, SeenNotificationIds(context), HttpsImageLoader())
-        return displayer.show(PushMessage.from(message)) != DisplayOutcome.Ignored
+        return displayer.show(pushMessage) != DisplayOutcome.Ignored
     }
 }
 
