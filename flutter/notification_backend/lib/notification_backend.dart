@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:notification_backend/src/backend_client.dart';
 import 'package:notification_backend/src/common.dart';
+import 'package:notification_backend/src/events.dart';
 import 'package:notification_backend/src/notification_backend_exception.dart';
 import 'package:notification_backend/src/recipients.dart';
 import 'package:notification_backend/src/subscriptions.dart';
@@ -48,6 +49,16 @@ class NotificationBackend {
   late RecipientService _recipients;
   late SubscriptionService _subscriptions;
 
+  /// Sends the native event queue; null until the first setup succeeded.
+  EventService? _events;
+
+  /// The send of queued events in progress, see [_sendQueuedEvents].
+  Future<void>? _sendingEvents;
+
+  /// Whether queued events were asked to be sent while [_sendingEvents] ran,
+  /// so it sends once more when it's done.
+  bool _sendEventsAgain = false;
+
   PackageInfo? _packageInfo;
   String? _operatingSystemVersion;
   String? _apnsEnvironment;
@@ -85,6 +96,10 @@ class NotificationBackend {
   ///
   /// It's safe to call again, for example to retry after it failed or to send
   /// changed [recipientData] or [subscriptionData].
+  ///
+  /// Afterwards, also when it failed, events waiting on the device (such as a
+  /// notification being opened) are sent in the background. Failing to send
+  /// them never fails [init]; they wait for the next try.
   ///
   /// [externalId] identifies the user in the app. When the stored recipient
   /// is anonymous (the user signed in), it gets [externalId] and keeps the
@@ -141,7 +156,7 @@ class NotificationBackend {
       }
       // A move already wrote the subscription, or left none to check in.
       await _syncToken(checkIn: change == _RecipientChange.none || change == _RecipientChange.claimedRecipient);
-    });
+    }).whenComplete(_sendQueuedEvents);
   }
 
   /// Detaches this device from the current user, for example when they sign
@@ -214,7 +229,7 @@ class NotificationBackend {
         reregisterRecipient: _reregisterRecipient,
       );
       return token != null;
-    });
+    }).whenComplete(_sendQueuedEvents);
   }
 
   /// Returns this device's push token if notifications are enabled, otherwise
@@ -258,6 +273,7 @@ class NotificationBackend {
       client: client,
     );
     _sharedStateScope = (applicationId: applicationId, baseUrl: baseUrl.toString());
+    _events = EventService(applicationId: applicationId, baseUrl: baseUrl, client: client);
   }
 
   Future<void> _whenReady() {
@@ -428,7 +444,7 @@ class NotificationBackend {
     unawaited(_whenReady().then((_) => _enqueue(() async {
           await _finishRecipientChange();
           await _syncToken();
-        })).catchError((Object error, StackTrace stackTrace) {
+        }).whenComplete(_sendQueuedEvents)).catchError((Object error, StackTrace stackTrace) {
       FlutterError.reportError(FlutterErrorDetails(
         exception: error,
         stack: stackTrace,
@@ -437,6 +453,41 @@ class NotificationBackend {
         silent: error is NotificationBackendException && error.statusCode == null,
       ));
     }));
+  }
+
+  /// Sends the events waiting in the native queue in the background, under
+  /// the stored subscription. A call while a send is running doesn't start a
+  /// second one, which could send the same batch twice; the running one sends
+  /// once more when it's done, to pick up what was queued since.
+  ///
+  /// Runs outside [_enqueue], so a slow events endpoint never holds up a
+  /// registration write. Errors go to [FlutterError.onError], like the resume
+  /// sync's, and the events stay queued for the next call.
+  void _sendQueuedEvents() {
+    final events = _events;
+    if (events == null) return;
+    if (_sendingEvents != null) {
+      _sendEventsAgain = true;
+      return;
+    }
+    _sendingEvents = _sendUntilNothingNew(events).whenComplete(() => _sendingEvents = null);
+  }
+
+  Future<void> _sendUntilNothingNew(EventService events) async {
+    do {
+      _sendEventsAgain = false;
+      try {
+        await events.sendQueued(subscriptionId: await _subscriptions.getSubscriptionId());
+      } catch (error, stackTrace) {
+        FlutterError.reportError(FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'notification_backend',
+          context: ErrorDescription('while sending queued events'),
+          silent: error is NotificationBackendException && error.statusCode == null,
+        ));
+      }
+    } while (_sendEventsAgain);
   }
 
   Future<String> _reregisterRecipient() =>
