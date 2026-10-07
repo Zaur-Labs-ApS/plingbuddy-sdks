@@ -1,0 +1,4 @@
+// The extension's CocoaPods settings, plus Flutter's generated build name and
+// number, so its version always matches the app's, as iOS requires.
+#include? "../Pods/Target Support Files/Pods-NotificationService/Pods-NotificationService.debug.xcconfig"
+#include "../Flutter/Generated.xcconfig"

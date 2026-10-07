@@ -4,6 +4,7 @@ PODS:
     - Flutter
   - notification_backend (0.0.1):
     - Flutter
+  - notification_backend_extension (0.0.1)
   - package_info_plus (0.4.5):
     - Flutter
   - shared_preferences_foundation (0.0.1):
@@ -14,6 +15,7 @@ DEPENDENCIES:
   - Flutter (from `Flutter`)
   - integration_test (from `.symlinks/plugins/integration_test/ios`)
   - notification_backend (from `.symlinks/plugins/notification_backend/ios`)
+  - notification_backend_extension (from `.symlinks/plugins/notification_backend/ios`)
   - package_info_plus (from `.symlinks/plugins/package_info_plus/ios`)
   - shared_preferences_foundation (from `.symlinks/plugins/shared_preferences_foundation/darwin`)
 
@@ -24,6 +26,8 @@ EXTERNAL SOURCES:
     :path: ".symlinks/plugins/integration_test/ios"
   notification_backend:
     :path: ".symlinks/plugins/notification_backend/ios"
+  notification_backend_extension:
+    :path: ".symlinks/plugins/notification_backend/ios"
   package_info_plus:
     :path: ".symlinks/plugins/package_info_plus/ios"
   shared_preferences_foundation:
@@ -33,9 +37,10 @@ SPEC CHECKSUMS:
   Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
   integration_test: 4a889634ef21a45d28d50d622cf412dc6d9f586e
   notification_backend: cb9acf2658eccf816bcf011a43c17c5e211b9d2c
+  notification_backend_extension: d4925beef14410673faad87ee76100a63b630cf6
   package_info_plus: af8e2ca6888548050f16fa2f1938db7b5a5df499
   shared_preferences_foundation: 7036424c3d8ec98dfe75ff1667cb0cd531ec82bb
 
-PODFILE CHECKSUM: 30d505a55b9838f3cd050f155dedca6853864f4d
+PODFILE CHECKSUM: 79aa78d9f47ca39e823d6a57aa670bb9f8882705
 
 COCOAPODS: 1.16.2
