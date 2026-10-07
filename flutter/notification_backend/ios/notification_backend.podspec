@@ -16,8 +16,14 @@ device with the notification service hosted by Zaur Labs.
   s.author           = 'Zaur Labs ApS'
   s.source           = { :path => '.' }
   # The same files the Swift package in notification_backend/ builds, so
-  # CocoaPods and Swift Package Manager apps get identical code.
-  s.source_files = 'notification_backend/Sources/notification_backend/**/*.swift'
+  # CocoaPods and Swift Package Manager apps get identical code. The
+  # extension's sources are compiled in too, since the plugin writes the state
+  # the extension reads; in the Swift package that's a target dependency.
+  # Without it, an app that doesn't add the extension pod couldn't build.
+  s.source_files = [
+    'notification_backend/Sources/notification_backend/**/*.swift',
+    'notification_backend/Sources/notification_backend_extension/**/*.swift',
+  ]
   s.dependency 'Flutter'
   s.platform = :ios, '15.0'
 
