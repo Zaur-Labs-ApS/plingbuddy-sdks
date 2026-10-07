@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Flutter plugin `notification_backend`: registers a device with the notification backend, the service Zaur Labs hosts for applications (app owners don't run it themselves), and keeps its push token in sync. Dart handles all HTTP and state. The native code asks for permission and returns the push token, the OS version and, on iOS, the APNs environment. See the repo-root `CLAUDE.md` for CI, Claude Code settings and the backend repo.
+Flutter plugin `notification_backend`: registers a device with the notification backend, the service Zaur Labs hosts for applications (app owners don't run it themselves), and keeps its push token in sync. Dart handles all talking to the backend and the registration state. The native code asks for permission and returns the push token, the OS version and, on iOS, the APNs environment. On Android it also shows the push notifications, without Flutter (see "Android notifications" below). See the repo-root `CLAUDE.md` for CI, Claude Code settings and the backend repo.
 
 ## Commands
 
@@ -108,8 +108,9 @@ cd example && flutter run \
   - "Open Settings" falls back from the app's notification settings to its app details screen, and logs if neither exists.
 - Android only requests `POST_NOTIFICATIONS` when both the device and the host app's `targetSdkVersion` are 13+ (`hasRuntimePermission`). An app targeting 12L or lower gets the Settings dialog instead, because Android ignores its request and prompts by itself when it creates a notification channel.
 - A platform limitation to know about: on Android 11+, dismissing the system prompt (back, or a tap outside it) counts as a denial, and after two Android stops prompting. That user then gets the Settings dialog as if they had denied for good.
-- The plugin manifest declares `INTERNET` (the SDK talks to the backend) and `POST_NOTIFICATIONS`. The plugin's Gradle settings file is `android/settings.gradle.kts`; the build only works inside a host app, such as the example.
+- The plugin manifest declares `INTERNET` (the SDK talks to the backend), `POST_NOTIFICATIONS` and `NotificationBackendMessagingService`. The plugin's Gradle settings file is `android/settings.gradle.kts`; the build only works inside a host app, such as the example.
 - If Firebase isn't initialized (no `google-services.json`), Android logs and returns null instead of crashing.
+- `askForPermission` creates the notification channel once notifications are enabled (already, or just granted), so users see it in Settings before the first push. Never before: for an app targeting 12L or lower, creating the first channel makes Android show its own prompt on top of the Settings dialog.
 - iOS registers the plugin as an application delegate to receive `didRegisterForRemoteNotificationsWithDeviceToken`.
 - The iOS plugin is `@MainActor`. Flutter and UIKit call in on the main thread, so the `nonisolated` entry points (`register(with:)`, `handle`, the application delegate callbacks) wrap their bodies in `MainActor.assumeIsolated`. The podspec's `swift_version` is 5.9.
 - The iOS plugin's dependencies are injected through an internal initializer whose defaults are the real ones: the notification center (behind `NotificationAuthorizing`), the `registerForRemoteNotifications` call, the token timeout, the alert presenter and the provisioning profile lookup.
@@ -128,6 +129,24 @@ cd example && flutter run \
   - If there's no presenter, or the presenter isn't in a window or is being dismissed, or presenting fails, the callers are resumed right away, so Dart can't hang.
   - `topViewController()` prefers the `.foregroundActive` scene and its key window, falls back to the first scene and window, and logs when there's none.
 
+**Android notifications** (`android/src/main/kotlin/dk/zaur/notification_backend/`). The backend sends FCM data-only messages (payload in the repo-root `CLAUDE.md`), which Android doesn't show by itself, so the plugin does, with no Flutter engine and nothing from Dart:
+- `NotificationBackendMessagingService` (declared in the plugin manifest) calls the public `NotificationBackendMessaging.handleMessage(context, message)`, which apps with their own messaging service call instead (README: `firebase_messaging`). It returns false for a message without a `notification_id` (another sender's, left to the app) or with no title or body. `onNewToken` isn't overridden; Dart's resume sync picks up a new token.
+  - Android delivers to one service. `firebase-messaging` declares an empty fallback service at priority -500, which ours (0) beats; `firebase_messaging`'s Flutter plugin declares one at 0, a tie decided by manifest merge order. That plugin gets messages through its own broadcast receiver, so its service only matters for `onTokenRefresh`.
+- `PushMessage.from` reads `data` (`notification_id`, `title`, `body`, `image`) and returns null without a `notification_id`: only the backend's messages are shown, so an app that shows its own FCM messages doesn't get them twice. A `notification` block is never read. Blank values count as missing.
+- `NotificationDisplayer.show` returns a `DisplayOutcome` (`Displayed`, `Duplicate`, `Ignored`, `Suppressed(PERMISSION_DENIED | CHANNEL_DISABLED)`, `Failed`), the seam for reporting events later. In order:
+  - No title or body: `Ignored`, and the id isn't recorded.
+  - An id `SeenNotificationIds` has: `Duplicate`.
+  - `areNotificationsEnabled()` false (also without `POST_NOTIFICATIONS` on 13+): `Suppressed`. This is checked before the channel is created, because for an app targeting 12L or lower, creating the first channel makes Android prompt for permission.
+  - It ensures the channel, then checks its importance: `NONE` is `Suppressed`.
+  - Both suppressions record the id, so a copy arriving after the user turns notifications back on still counts as the same notification.
+  - Only then does it load the picture, so a skipped notification downloads nothing, and posts with `notify(tag = notification id, 0, ...)`. A `RuntimeException` from `notify()` is logged and gives `Failed` instead of crashing the app's background process.
+  - A posted id is recorded only after `notify()`, so if the process is killed while the picture loads, or posting fails, a copy can still be shown. Check (`contains`) and record (`add`) are separate calls; FCM runs `onMessageReceived` one message at a time, so only an app calling the helper from several threads at once could post one id twice, and the tag then replaces the first copy silently.
+- The tap `PendingIntent` opens the launch activity with `EXTRA_NOTIFICATION_ID` and `CLEAR_TOP | SINGLE_TOP` (like FCM's own notifications, so a running app gets `onNewIntent`). Android reuses a `PendingIntent` whose request code and intent match, ignoring extras, so a shared one would hand an older notification the newest one's id. Each intent gets the notification id as its identifier (Android 10+) and its hash as the request code; below Android 10 two ids with the same hash still share one. Never a data URI: Flutter reads that as a deep link.
+- `SeenNotificationIds` keeps the last 100 ids as a JSON array in its own SharedPreferences file. `add()` is a read-modify-write under one process-wide lock, since instances share the file, and writes with `commit()`, because the process is often killed right after a push. Auto Backup restoring it is harmless: ids are unique.
+- `HttpsImageLoader` takes https URLs only and runs the download on its own daemon thread, abandoned after 5 s in total, like FCM's own image download (connection timeouts are per step and don't cover DNS). Being interrupted (the service stopping) also gives up, keeping the interrupt flag. It refuses more than 5 MB, by `Content-Length` or while reading, and `decodeScaled` subsamples while decoding, then scales the longest side to 1024 px (`scaledToFit`). Any failure means a text-only notification. `show()` therefore blocks; never call it on the main thread.
+- The large icon is a separate thumbnail scaled to `notification_large_icon_width`, so the notification doesn't carry the full picture twice. Android 9+ shrinks it further itself (`reduceImageSizes`), which matters to the tests.
+- The channel is `notification_backend_default`, `IMPORTANCE_HIGH`, created through `NotificationChannelCompat` (a no-op below Android 8). Its name, the small icon and the accent colour are resources apps override by name: `notification_backend_channel_name` (translated in `values-da`/`-sv`/`-nb`/`-fi`/`-de`), `drawable/notification_backend_ic_notification`, and `notification_backend_color`, transparent for none.
+
 ## Testing patterns
 
 - Dart tests never hit the network. `test/helpers/fake_backend.dart` provides `FakeBackend`, which records requests and answers like the backend does: `register/` with configurable UUIDs and `registerStatus` (201, or 200 for existing records), and `update_info/` with an empty 204. Like the backend, it answers a subscription register with 400 keyed `environment` unless an Apple one carries `sandbox` or `production` and any other carries none. `answer(method, pathSuffix, ..., times:)` overrides matching requests (all of them, or the next `times`) with `FakeBackend.json(status, body)`, `FakeBackend.html(status)` or `FakeBackend.networkError`. `FakeBackend.noAnswer` never answers, to test timeouts. It injects itself through `http.runWithClient`, and `NotificationBackend` creates its `http.Client` in the first `init()`, so that must run inside `backend.run(...)`. Alternatively pass `httpClient: backend.client`. Service tests use `backend.backendClient()`. Construct test instances with `retryDelays: instantRetryDelays`, so retries don't wait for real.
@@ -136,9 +155,21 @@ cd example && flutter run \
 - Kotlin tests run under Robolectric at `sdk = [33]`, with a `FakeTokenSource` that answers right away or holds callbacks for `answer(index, token)`. Use `shadowOf(Looper.getMainLooper()).idleFor(...)` to run the 15 s timeout. Firebase is never initialized there, which the one test using the default constructor relies on.
   - `setUp` sets the test app's `targetSdkVersion` to 33, because the library's test manifest declares none, and without it no permission is ever requested.
   - `shadowOf(application).checkActivities(true)` makes unresolvable intents throw, which is how the Settings fallback is tested.
+  - The notification tests (`NotificationDisplayerTest`, `NotificationBackendMessagingTest`) check Robolectric's `NotificationManager` (`activeNotifications`, tags, extras, `shadowOf(contentIntent).savedIntent`). The test app has no activities, so `registerLaunchActivity()` adds a launcher one. `FakeImageLoader` replaces the download.
+  - Build FCM messages with `RemoteMessage.Builder(...).setData(...)`. A message with a `notification` block is a `RemoteMessage(Bundle)` with `gcm.n.*` keys plus `gcm.n.e=1`, the marker without which FCM ignores the block.
+  - `"Aa"` and `"BB"` have the same `hashCode()`, which tests the `PendingIntent` identifier. `FakeImageLoader.onLoad` runs while the picture "loads", to check what's recorded by then. The large icon's bitmap is read through the hidden `Icon.getBitmap()`, which Robolectric's android-all jar has.
+  - The library manifest is merged into the test app's, so `resolveService` checks the messaging service's declaration.
+  - `NotificationImageLoaderTest` uses `@GraphicsMode(NATIVE)` to decode real PNGs. It passes `HttpsImageLoader` a `download` function instead of the network; the real download (`downloadImage`) is only exercised on a device.
   - Mockito runs as a `-javaagent` (the `mockitoAgent` configuration in `build.gradle.kts`), so there's no self-attach warning on JDK 21.
 - iOS tests (`RunnerTests`, a `@MainActor` XCTestCase) build the plugin with a `FakeNotificationCenter`, a registration closure that answers right away or never, a short timeout and a presenter.
   - They cover the authorization branches, token coalescing, timeouts and no double resume, Settings alert coalescing and the cases where the alert can't be shown, the APNs environment from fixture provisioning profiles, plus `SettingsPrompt` parsing and token encoding.
   - `FakeRegistrar` checks that `register(with:)` adds the method call and application delegates.
   - `completeSettingsPrompts()` stands in for tapping an alert button, since `UIAlertAction` handlers can't be triggered from tests.
   - Real prompts and APNs are left to the integration test.
+
+## Accepted trade-offs
+
+Deliberate choices that reviews shouldn't raise again.
+
+- Android ensures the notification channel on every push, an extra call to the system per message. It's also what renames the channel after the user changes language or the app changes its name string.
+- Each Kotlin file that logs declares its own private `TAG = "notification_backend"` instead of sharing one constant.
