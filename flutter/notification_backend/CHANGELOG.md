@@ -15,3 +15,6 @@ Unreleased.
   * Transient failures are retried when that can't create duplicates.
   * Records the backend no longer knows are registered again.
 * iOS sends the APNs environment (`sandbox` or `production`) the service needs for Apple tokens, ships a privacy manifest, and builds with CocoaPods or Swift Package Manager.
+* iOS Notification Service Extension helper, `notification_backend_extension` (a pod and a Swift package product, without Flutter):
+  * `NotificationBackendExtension` reads the push's `notification_id` and shows the service's pushes unchanged.
+  * The plugin shares the application, service URL and subscription with the extension through the App Group named by the `NotificationBackendAppGroup` Info.plist key.
