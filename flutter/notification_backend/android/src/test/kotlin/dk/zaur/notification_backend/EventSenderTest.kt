@@ -1,0 +1,148 @@
+package dk.zaur.notification_backend
+
+import android.app.Application
+import org.json.JSONObject
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.IOException
+import java.net.URL
+import java.util.TimeZone
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Answers every request with [status], or throws [error], and records what was sent. */
+private class FakeTransport(var status: Int = 204, var error: IOException? = null) : EventTransport {
+    val requests = mutableListOf<Pair<URL, JSONObject>>()
+
+    override fun post(url: URL, body: String): Int {
+        requests.add(url to JSONObject(body))
+        error?.let { throw it }
+        return status
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+internal class EventSenderTest {
+    private lateinit var application: Application
+    private lateinit var transport: FakeTransport
+    private lateinit var queue: EventQueue
+    private lateinit var sharedStateStore: SharedStateStore
+    private lateinit var reporter: EventReporter
+
+    private val state = SharedState("application-id", "https://example.com/push/", "subscription-id")
+    private val received = JSONObject()
+        .put("notification_id", "notification-id")
+        .put("event_type", "received")
+        .put("occurred_at", "2026-10-07T11:30:00.000+02:00")
+
+    @Before
+    fun setUp() {
+        application = RuntimeEnvironment.getApplication()
+        transport = FakeTransport()
+        queue = EventQueue(application)
+        sharedStateStore = SharedStateStore(application)
+        reporter = EventReporter(queue, sharedStateStore, EventSender(transport))
+    }
+
+    // MARK: - EventSender
+
+    @Test
+    fun send_postsTheBatchUnderTheBaseUrl() {
+        EventSender(transport).send(state, EventEndpoint.NOTIFICATIONS, listOf(received))
+
+        val (url, body) = transport.requests.single()
+        assertEquals("https://example.com/push/sdk/v1/events/notifications/", url.toString())
+        assertEquals("application-id", body.getString("application_id"))
+        assertEquals("subscription-id", body.getString("subscription_id"))
+        assertEquals("received", body.getJSONArray("events").getJSONObject(0).getString("event_type"))
+    }
+
+    @Test
+    fun send_isSentOn200_201And204() {
+        for (status in listOf(200, 201, 204)) {
+            transport.status = status
+
+            assertEquals(SendOutcome.SENT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))
+        }
+    }
+
+    @Test
+    fun send_isRejectedOn400() {
+        transport.status = 400
+
+        assertEquals(SendOutcome.REJECTED, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))
+    }
+
+    @Test
+    fun send_isKeptOn5xxAndOtherStatuses_likeDart() {
+        for (status in listOf(500, 502, 503, 404, 202)) {
+            transport.status = status
+
+            assertEquals(SendOutcome.KEPT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))
+        }
+    }
+
+    @Test
+    fun send_isKeptWhenTheBackendCantBeReached() {
+        transport.error = IOException("Connection refused")
+
+        assertEquals(SendOutcome.KEPT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))
+    }
+
+    // MARK: - EventReporter
+
+    @Test
+    fun report_sendsTheEventAndRemovesItWhenStored() {
+        sharedStateStore.write(state)
+
+        reporter.report(EventEndpoint.NOTIFICATIONS, received)
+
+        assertEquals(1, transport.requests.size)
+        assertTrue(queue.pending().isEmpty())
+    }
+
+    @Test
+    fun report_removesTheEventWhenRefused() {
+        sharedStateStore.write(state)
+        transport.status = 400
+
+        reporter.report(EventEndpoint.NOTIFICATIONS, received)
+
+        assertTrue(queue.pending().isEmpty())
+    }
+
+    @Test
+    fun report_keepsTheEventStampedWithTheSubscriptionWhenNotStored() {
+        sharedStateStore.write(state)
+        transport.error = IOException("Connection refused")
+
+        reporter.report(EventEndpoint.NOTIFICATIONS, received)
+
+        val queued = queue.pending().single()
+        assertEquals("subscription-id", queued.subscriptionId)
+        assertEquals("received", queued.event.getString("event_type"))
+    }
+
+    @Test
+    fun report_withoutASharedSubscription_onlyQueuesTheEvent() {
+        reporter.report(EventEndpoint.NOTIFICATIONS, received)
+
+        assertTrue(transport.requests.isEmpty())
+        assertEquals(null, queue.pending().single().subscriptionId)
+    }
+
+    // MARK: - occurredAt
+
+    @Test
+    fun occurredAt_hasMillisecondsAndTheTimeZonesOffset() {
+        val millis = 1_791_365_400_123L // 2026-10-07T09:30:00.123Z
+
+        assertEquals("2026-10-07T11:30:00.123+02:00", occurredAt(millis, TimeZone.getTimeZone("Europe/Copenhagen")))
+        assertEquals("2026-10-07T09:30:00.123Z", occurredAt(millis, TimeZone.getTimeZone("UTC")))
+    }
+}

@@ -27,15 +27,25 @@ import io.flutter.plugin.common.MethodChannel.Result
 import io.flutter.plugin.common.PluginRegistry
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * The Android side of the `notification_backend` plugin: asks for notification
  * permission, falling back to a dialog that opens Settings once Android won't
  * prompt any more, and hands Dart the FCM token and the OS version. Dart does
- * all talking to the backend.
+ * all talking to the backend, and shares the subscription with the native side
+ * through `shareState` ([SharedStateStore]). Dart also adds events to the
+ * [EventQueue] and sends what's queued.
+ *
+ * @param backgroundExecutor Runs the event queue's file work off the main
+ *   thread; tests run it right away.
  */
 class NotificationBackendPlugin internal constructor(
     private val tokenSource: TokenSource,
+    private val backgroundExecutor: Executor = eventQueueExecutor,
 ) :
     FlutterPlugin,
     MethodCallHandler,
@@ -47,6 +57,8 @@ class NotificationBackendPlugin internal constructor(
 
     private lateinit var channel: MethodChannel
     private lateinit var context: Context
+    private lateinit var sharedStateStore: SharedStateStore
+    private lateinit var eventQueue: EventQueue
 
     private var activityBinding: ActivityPluginBinding? = null
     private val activity: Activity? get() = activityBinding?.activity
@@ -73,6 +85,8 @@ class NotificationBackendPlugin internal constructor(
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         context = flutterPluginBinding.applicationContext
+        sharedStateStore = SharedStateStore(context)
+        eventQueue = EventQueue(context)
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "notification_backend")
         channel.setMethodCallHandler(this)
     }
@@ -113,7 +127,38 @@ class NotificationBackendPlugin internal constructor(
             }
             "getToken" -> getToken { result.success(it) }
             "getOperatingSystemVersion" -> result.success(Build.VERSION.RELEASE)
+            "shareState" -> shareState(call, result)
+            "queueEvent" -> queueEvent(call, result)
+            "pendingEvents" -> inBackground(result) { pendingEvents() }
+            "removeEvents" -> {
+                val names = call.argument<List<String>>("names").orEmpty()
+                inBackground(result) { eventQueue.remove(names) }
+            }
             else -> result.notImplemented()
+        }
+    }
+
+    /**
+     * Stores the application, base URL and subscription sent from Dart, so
+     * the native side can report to the service without Flutter, or removes
+     * them when there's no subscription.
+     *
+     * Answers an error, changing nothing, if the application id or base URL
+     * is missing, and also if the state couldn't be saved. Dart then doesn't
+     * count the state as shared and sends it again after its next write.
+     */
+    private fun shareState(call: MethodCall, result: Result) {
+        val applicationId = call.argument<String>("applicationId")
+        val baseUrl = call.argument<String>("baseUrl")
+        if (applicationId == null || baseUrl == null) {
+            result.error("invalid_arguments", "shareState needs an applicationId and a baseUrl", null)
+            return
+        }
+        val state = call.argument<String>("subscriptionId")?.let { SharedState(applicationId, baseUrl, it) }
+        if (sharedStateStore.write(state)) {
+            result.success(null)
+        } else {
+            result.error("write_failed", "Could not save the shared state", null)
         }
     }
 
@@ -373,12 +418,74 @@ class NotificationBackendPlugin internal constructor(
         completePermissionRequests(false)
     }
 
+    /**
+     * Adds the event Dart sends to the queue and answers its name. Answers an
+     * error if the endpoint or event is missing or the event couldn't be saved.
+     */
+    private fun queueEvent(call: MethodCall, result: Result) {
+        val endpoint = EventEndpoint.fromWireName(call.argument<String>("endpoint"))
+        val event = call.argument<Map<String, Any?>>("event")
+        if (endpoint == null || event == null) {
+            result.error("invalid_arguments", "queueEvent needs a known endpoint and an event", null)
+            return
+        }
+        val subscriptionId = call.argument<String>("subscriptionId")
+        inBackground(result) {
+            eventQueue.add(endpoint, subscriptionId, JSONObject(event))
+                ?: throw IOException("Could not queue the event")
+        }
+    }
+
+    /** The queued events as the channel carries them, oldest first. */
+    private fun pendingEvents(): List<Map<String, Any?>> = eventQueue.pending().map { queued ->
+        mapOf(
+            "name" to queued.name,
+            "endpoint" to queued.endpoint.wireName,
+            "subscriptionId" to queued.subscriptionId,
+            "event" to jsonToValue(queued.event),
+        )
+    }
+
+    /**
+     * Runs [work] on [backgroundExecutor] and answers its result on the main
+     * thread, where Flutter expects answers. An exception is answered as a
+     * `failed` error: uncaught on that thread, it would end the app's
+     * process, and Dart would wait for an answer forever.
+     */
+    private fun inBackground(result: Result, work: () -> Any?) {
+        backgroundExecutor.execute {
+            val answer = runCatching(work).onFailure { error -> Log.w(TAG, "Event queue call failed", error) }
+            mainHandler.post {
+                answer.fold(
+                    onSuccess = { value -> result.success(value.takeUnless { it == Unit }) },
+                    onFailure = { error -> result.error("failed", error.message, null) },
+                )
+            }
+        }
+    }
+
     private companion object {
         const val TAG = "notification_backend"
         const val PERMISSION_REQUEST_CODE = 0x4E42
         const val TOKEN_REQUEST_TIMEOUT_MS = 15_000L
         const val PERMISSION_REQUESTED_MARKER = "notification_backend_permission_requested"
+
+        /**
+         * One thread for the whole process, so queue operations from every
+         * plugin instance run in the order they were asked for.
+         */
+        val eventQueueExecutor: Executor by lazy {
+            Executors.newSingleThreadExecutor { task -> Thread(task, "notification_backend_events").apply { isDaemon = true } }
+        }
     }
+}
+
+/** Turns parsed JSON into the maps, lists and values a method channel carries. */
+internal fun jsonToValue(json: Any?): Any? = when (json) {
+    is JSONObject -> json.keys().asSequence().associateWith { key -> jsonToValue(json.get(key)) }
+    is JSONArray -> List(json.length()) { index -> jsonToValue(json.get(index)) }
+    JSONObject.NULL -> null
+    else -> json
 }
 
 /**

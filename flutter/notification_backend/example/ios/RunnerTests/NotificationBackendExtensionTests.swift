@@ -181,3 +181,418 @@ class NotificationBackendExtensionTests: XCTestCase {
     XCTAssertEqual(deliveries, 1)
   }
 }
+
+// Tests for the on-disk event queue the app and its extension share. Each test
+// gets a throwaway directory instead of an App Group container.
+class EventQueueTests: XCTestCase {
+  private var directory: URL!
+  private var now = Date()
+
+  override func setUp() {
+    directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("notification_backend_tests.\(UUID().uuidString)", isDirectory: true)
+    now = Date()
+  }
+
+  override func tearDown() {
+    try? FileManager.default.removeItem(at: directory)
+  }
+
+  private func queue(capacity: Int = 1000) -> EventQueue {
+    EventQueue(directory: directory, capacity: capacity, clock: { [unowned self] in self.now })
+  }
+
+  private func deviceEvent(_ eventType: String) -> [String: Any] {
+    ["event_type": eventType, "occurred_at": "2026-10-07T11:30:00.000+02:00"]
+  }
+
+  private func eventTypes(_ events: [QueuedEvent]) -> [String] {
+    events.map { $0.event["event_type"] as? String ?? "" }
+  }
+
+  private func write(_ name: String, _ contents: String) -> URL {
+    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appendingPathComponent(name)
+    FileManager.default.createFile(atPath: url.path, contents: Data(contents.utf8))
+    return url
+  }
+
+  private func exists(_ url: URL) -> Bool {
+    FileManager.default.fileExists(atPath: url.path)
+  }
+
+  func testPendingReturnsWhatAnotherInstanceAdded() {
+    queue().add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent("app_opened"))
+
+    let event = queue().pending().first
+
+    XCTAssertEqual(queue().pending().count, 1)
+    XCTAssertEqual(event?.endpoint, .devices)
+    XCTAssertEqual(event?.subscriptionId, "subscription-id")
+    XCTAssertEqual(event?.event["event_type"] as? String, "app_opened")
+    XCTAssertEqual(event?.event["occurred_at"] as? String, "2026-10-07T11:30:00.000+02:00")
+  }
+
+  func testPendingKeepsAMissingSubscription() {
+    queue().add(endpoint: .notifications, subscriptionId: nil, event: deviceEvent("received"))
+
+    let event = queue().pending().first
+
+    XCTAssertEqual(event?.endpoint, .notifications)
+    XCTAssertNotNil(event)
+    XCTAssertNil(event?.subscriptionId)
+  }
+
+  func testPendingIsOldestFirst() {
+    let queue = queue()
+    for eventType in ["first", "second", "third"] {
+      queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent(eventType))
+      now += 0.001
+    }
+
+    XCTAssertEqual(eventTypes(queue.pending()), ["first", "second", "third"])
+  }
+
+  func testAddingPastTheCapacityDropsTheOldest() {
+    let queue = queue(capacity: 2)
+    for eventType in ["first", "second", "third"] {
+      queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent(eventType))
+      now += 0.001
+    }
+
+    XCTAssertEqual(eventTypes(queue.pending()), ["second", "third"])
+  }
+
+  func testPendingDropsEventsOlderThan30Days() {
+    let queue = queue()
+    queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent("old"))
+    now += 24 * 60 * 60
+    queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent("recent"))
+
+    now += 30 * 24 * 60 * 60 - 1
+
+    XCTAssertEqual(eventTypes(queue.pending()), ["recent"])
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).count, 1)
+  }
+
+  func testRemoveDeletesOnlyTheNamedEvents() {
+    let queue = queue()
+    let sent = queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent("sent"))
+    queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent("waiting"))
+
+    queue.remove([sent!])
+
+    XCTAssertEqual(eventTypes(queue.pending()), ["waiting"])
+  }
+
+  func testRemoveIgnoresAnEventThatIsAlreadyGone() {
+    let queue = queue()
+    let sent = queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent("sent"))!
+    queue.remove([sent])
+
+    queue.remove([sent])
+
+    XCTAssertTrue(queue.pending().isEmpty)
+  }
+
+  func testRemoveIgnoresNamesOutsideTheQueue() {
+    let outside = directory.appendingPathComponent("keep.json")
+    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    FileManager.default.createFile(atPath: outside.path, contents: Data("{}".utf8))
+    let queue = EventQueue(directory: directory.appendingPathComponent("events", isDirectory: true))
+
+    queue.remove(["../keep.json", outside.path])
+
+    XCTAssertTrue(exists(outside))
+  }
+
+  func testPendingDeletesUnreadableFiles() {
+    let queue = queue()
+    queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent("readable"))
+    let notJson = write("\(Int64(now.timeIntervalSince1970 * 1000))-00000000-0000-0000-0000-000000000001.json", "not json")
+    let unknownEndpoint = write(
+      "\(Int64(now.timeIntervalSince1970 * 1000))-00000000-0000-0000-0000-000000000002.json",
+      #"{"endpoint": "other", "subscription_id": null, "event": {}}"#
+    )
+    let notAnEventName = write("notes.txt", "{}")
+
+    XCTAssertEqual(eventTypes(queue.pending()), ["readable"])
+    XCTAssertFalse(exists(notJson))
+    XCTAssertFalse(exists(unknownEndpoint))
+    XCTAssertFalse(exists(notAnEventName))
+  }
+
+  private func temporaryFile(createdAt: Date) -> URL {
+    let millis = Int64((createdAt.timeIntervalSince1970 * 1000).rounded(.down))
+    return write(String(format: "%013lld", millis) + "-0a1b2c3d-0000-4000-8000-000000000000.json.tmp", "{")
+  }
+
+  func testPendingDeletesStaleTemporaryFilesButKeepsFreshOnesByTheTimeInTheirName() {
+    let stale = temporaryFile(createdAt: now - 120)
+    let fresh = temporaryFile(createdAt: now)
+    let unnamed = write("other.json.tmp", "{")
+
+    XCTAssertTrue(queue().pending().isEmpty)
+    XCTAssertFalse(exists(stale))
+    XCTAssertTrue(exists(fresh))
+    XCTAssertFalse(exists(unnamed))
+  }
+
+  func testAddReturnsNilForAnEventJsonCantHold() {
+    let queue = queue()
+
+    XCTAssertNil(queue.add(endpoint: .devices, subscriptionId: nil, event: ["value": Double.nan]))
+    XCTAssertTrue(queue.pending().isEmpty)
+  }
+
+  func testAddReturnsNilWhenTheDirectoryCantBeCreated() {
+    try? FileManager.default.createDirectory(
+      at: directory.deletingLastPathComponent(),
+      withIntermediateDirectories: true
+    )
+    FileManager.default.createFile(atPath: directory.path, contents: Data("a file".utf8))
+
+    XCTAssertNil(queue().add(endpoint: .devices, subscriptionId: nil, event: deviceEvent("app_opened")))
+  }
+
+  func testTheQueueDirectoryIsExcludedFromBackups() throws {
+    queue().add(endpoint: .devices, subscriptionId: nil, event: deviceEvent("app_opened"))
+
+    XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+  }
+
+  func testPendingIsEmptyBeforeAnythingWasAdded() {
+    XCTAssertTrue(queue().pending().isEmpty)
+  }
+
+  func testEventNamesAreTimestampAndLowercaseUuid() {
+    XCTAssertTrue(EventQueue.isEventName("1760000000000-0a1b2c3d-0000-4000-8000-000000000000.json"))
+    XCTAssertFalse(EventQueue.isEventName("1760000000000-0A1B2C3D-0000-4000-8000-000000000000.json"))
+    XCTAssertFalse(EventQueue.isEventName("176000000000-0a1b2c3d-0000-4000-8000-000000000000.json"))
+    XCTAssertFalse(EventQueue.isEventName("../1760000000000-0a1b2c3d-0000-4000-8000-0000000000.json"))
+    XCTAssertFalse(EventQueue.isEventName("1760000000000-0a1b2c3d-0000-4000-8000-000000000000.json.tmp"))
+  }
+
+  func testTheAppGroupQueueIsInItsContainer() {
+    let container = directory!
+
+    XCTAssertNil(EventQueue.forAppGroup(nil, containerURL: { _ in container }))
+    XCTAssertNil(EventQueue.forAppGroup(" ", containerURL: { _ in container }))
+    XCTAssertNil(EventQueue.forAppGroup("group.example", containerURL: { _ in nil }))
+
+    let queue = EventQueue.forAppGroup("group.example", containerURL: { _ in container })
+    queue?.add(endpoint: .devices, subscriptionId: nil, event: deviceEvent("app_opened"))
+
+    XCTAssertTrue(exists(container.appendingPathComponent("notification_backend_events", isDirectory: true)))
+  }
+}
+
+/// Answers every request with `answer` instead of the network, and records them.
+final class StubURLProtocol: URLProtocol {
+  static var answer: Result<Int, URLError> = .success(204)
+  static var requests: [(url: URL, body: [String: Any])] = []
+
+  /// A session whose requests this protocol answers.
+  static func session() -> URLSession {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [StubURLProtocol.self]
+    return URLSession(configuration: configuration)
+  }
+
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+  override func startLoading() {
+    // URLSession hands the body over as a stream.
+    var body = Data()
+    if let stream = request.httpBodyStream {
+      stream.open()
+      var buffer = [UInt8](repeating: 0, count: 4096)
+      while stream.hasBytesAvailable {
+        let count = stream.read(&buffer, maxLength: buffer.count)
+        if count <= 0 { break }
+        body.append(buffer, count: count)
+      }
+      stream.close()
+    }
+    let decoded = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+    Self.requests.append((url: request.url!, body: decoded))
+
+    switch Self.answer {
+    case .success(let status):
+      let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+      client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+      client?.urlProtocolDidFinishLoading(self)
+    case .failure(let error):
+      client?.urlProtocol(self, didFailWithError: error)
+    }
+  }
+
+  override func stopLoading() {}
+}
+
+// Tests for sending events once and for the reporter the hooks call, with the
+// network replaced by StubURLProtocol.
+class EventSenderTests: XCTestCase {
+  private var directory: URL!
+  private var suiteName: String!
+  private var queue: EventQueue!
+  private var sharedStateStore: SharedStateStore!
+  private var reporter: EventReporter!
+
+  private let state = SharedState(
+    applicationId: "application-id",
+    baseUrl: "https://example.com/push/",
+    subscriptionId: "subscription-id"
+  )
+  private let received: [String: Any] = [
+    "notification_id": "notification-id",
+    "event_type": "received",
+    "occurred_at": "2026-10-07T11:30:00.000+02:00",
+  ]
+
+  override func setUp() {
+    StubURLProtocol.answer = .success(204)
+    StubURLProtocol.requests = []
+    directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("notification_backend_tests.\(UUID().uuidString)", isDirectory: true)
+    suiteName = "notification_backend_tests.\(UUID().uuidString)"
+    queue = EventQueue(directory: directory)
+    sharedStateStore = SharedStateStore(defaults: UserDefaults(suiteName: suiteName)!)
+    reporter = EventReporter(
+      queue: queue,
+      sharedStateStore: sharedStateStore,
+      sender: EventSender(session: StubURLProtocol.session())
+    )
+  }
+
+  override func tearDown() {
+    try? FileManager.default.removeItem(at: directory)
+    UserDefaults().removePersistentDomain(forName: suiteName)
+  }
+
+  private func send(_ events: [[String: Any]], to endpoint: EventEndpoint = .notifications) -> SendOutcome? {
+    var outcome: SendOutcome?
+    let done = expectation(description: "sent")
+    EventSender(session: StubURLProtocol.session()).send(events, to: endpoint, for: state) {
+      outcome = $0
+      done.fulfill()
+    }
+    wait(for: [done], timeout: 5)
+    return outcome
+  }
+
+  private func report(_ event: [String: Any]) {
+    let done = expectation(description: "reported")
+    reporter.report(event, to: .notifications) { done.fulfill() }
+    wait(for: [done], timeout: 5)
+  }
+
+  // MARK: - EventSender
+
+  func testSendPostsTheBatchUnderTheBaseUrl() {
+    _ = send([received])
+
+    let request = StubURLProtocol.requests.first
+    XCTAssertEqual(StubURLProtocol.requests.count, 1)
+    XCTAssertEqual(request?.url.absoluteString, "https://example.com/push/sdk/v1/events/notifications/")
+    XCTAssertEqual(request?.body["application_id"] as? String, "application-id")
+    XCTAssertEqual(request?.body["subscription_id"] as? String, "subscription-id")
+    let events = request?.body["events"] as? [[String: Any]]
+    XCTAssertEqual(events?.first?["event_type"] as? String, "received")
+  }
+
+  func testSendIsSentOn200201And204() {
+    for status in [200, 201, 204] {
+      StubURLProtocol.answer = .success(status)
+
+      XCTAssertEqual(send([received]), .sent, "status \(status)")
+    }
+  }
+
+  func testSendIsRejectedOn400() {
+    StubURLProtocol.answer = .success(400)
+
+    XCTAssertEqual(send([received]), .rejected)
+  }
+
+  func testSendIsKeptOn5xxAndOtherStatuses() {
+    for status in [500, 502, 503, 404, 202] {
+      StubURLProtocol.answer = .success(status)
+
+      XCTAssertEqual(send([received]), .kept, "status \(status)")
+    }
+  }
+
+  func testSendIsKeptWhenTheBackendCantBeReached() {
+    StubURLProtocol.answer = .failure(URLError(.notConnectedToInternet))
+
+    XCTAssertEqual(send([received]), .kept)
+  }
+
+  // MARK: - EventReporter
+
+  func testReportSendsTheEventAndRemovesItWhenStored() {
+    sharedStateStore.write(state)
+
+    report(received)
+
+    XCTAssertEqual(StubURLProtocol.requests.count, 1)
+    XCTAssertTrue(queue.pending().isEmpty)
+  }
+
+  func testReportRemovesTheEventWhenRefused() {
+    sharedStateStore.write(state)
+    StubURLProtocol.answer = .success(400)
+
+    report(received)
+
+    XCTAssertTrue(queue.pending().isEmpty)
+  }
+
+  func testReportKeepsTheEventStampedWithTheSubscriptionWhenNotStored() {
+    sharedStateStore.write(state)
+    StubURLProtocol.answer = .failure(URLError(.timedOut))
+
+    report(received)
+
+    let queued = queue.pending()
+    XCTAssertEqual(queued.count, 1)
+    XCTAssertEqual(queued.first?.subscriptionId, "subscription-id")
+    XCTAssertEqual(queued.first?.event["event_type"] as? String, "received")
+  }
+
+  func testReportWithoutASharedSubscriptionOnlyQueuesTheEvent() {
+    report(received)
+
+    XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+    XCTAssertEqual(queue.pending().count, 1)
+    XCTAssertNil(queue.pending().first?.subscriptionId)
+  }
+
+  func testReportWithoutAnAppGroupDoesNothingButStillCompletes() {
+    let reporter = EventReporter(
+      queue: nil,
+      sharedStateStore: nil,
+      sender: EventSender(session: StubURLProtocol.session())
+    )
+    let done = expectation(description: "reported")
+
+    reporter.report(received, to: .notifications) { done.fulfill() }
+
+    wait(for: [done], timeout: 1)
+    XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+  }
+
+  // MARK: - occurredAt
+
+  func testOccurredAtHasMillisecondsAndTheTimeZonesOffset() {
+    let date = Date(timeIntervalSince1970: 1_791_365_400.123)  // 2026-10-07T09:30:00.123Z
+
+    XCTAssertEqual(
+      EventReporter.occurredAt(date, timeZone: TimeZone(identifier: "Europe/Copenhagen")!),
+      "2026-10-07T11:30:00.123+02:00"
+    )
+    XCTAssertEqual(EventReporter.occurredAt(date, timeZone: TimeZone(identifier: "UTC")!), "2026-10-07T09:30:00.123Z")
+  }
+}

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:notification_backend/src/backend_client.dart';
 import 'package:notification_backend/src/common.dart';
+import 'package:notification_backend/src/events.dart';
 import 'package:notification_backend/src/notification_backend_exception.dart';
 import 'package:notification_backend/src/recipients.dart';
 import 'package:notification_backend/src/subscriptions.dart';
@@ -48,6 +49,16 @@ class NotificationBackend {
   late RecipientService _recipients;
   late SubscriptionService _subscriptions;
 
+  /// Sends the native event queue; null until the first setup succeeded.
+  EventService? _events;
+
+  /// The send of queued events in progress, see [_sendQueuedEvents].
+  Future<void>? _sendingEvents;
+
+  /// Whether queued events were asked to be sent while [_sendingEvents] ran,
+  /// so it sends once more when it's done.
+  bool _sendEventsAgain = false;
+
   PackageInfo? _packageInfo;
   String? _operatingSystemVersion;
   String? _apnsEnvironment;
@@ -58,9 +69,9 @@ class NotificationBackend {
   RecipientData? _recipientData;
   SubscriptionData? _subscriptionData;
 
-  /// The application and backend the latest [init] set up, on iOS only, for
-  /// the state shared with the Notification Service Extension. Null elsewhere
-  /// and before the first setup, so nothing is shared then.
+  /// The application and backend the latest [init] set up, for the state
+  /// shared with the native side. Null before the first setup, so nothing is
+  /// shared then.
   ({String applicationId, String baseUrl})? _sharedStateScope;
 
   /// What [_shareStateIfChanged] last shared successfully.
@@ -85,6 +96,10 @@ class NotificationBackend {
   ///
   /// It's safe to call again, for example to retry after it failed or to send
   /// changed [recipientData] or [subscriptionData].
+  ///
+  /// Afterwards, also when it failed, events waiting on the device (such as a
+  /// notification being opened) are sent in the background. Failing to send
+  /// them never fails [init]; they wait for the next try.
   ///
   /// [externalId] identifies the user in the app. When the stored recipient
   /// is anonymous (the user signed in), it gets [externalId] and keeps the
@@ -141,7 +156,7 @@ class NotificationBackend {
       }
       // A move already wrote the subscription, or left none to check in.
       await _syncToken(checkIn: change == _RecipientChange.none || change == _RecipientChange.claimedRecipient);
-    });
+    }).whenComplete(_sendQueuedEvents);
   }
 
   /// Detaches this device from the current user, for example when they sign
@@ -214,7 +229,7 @@ class NotificationBackend {
         reregisterRecipient: _reregisterRecipient,
       );
       return token != null;
-    });
+    }).whenComplete(_sendQueuedEvents);
   }
 
   /// Returns this device's push token if notifications are enabled, otherwise
@@ -257,7 +272,8 @@ class NotificationBackend {
       environment: isApple ? apnsEnvironmentFor(_apnsEnvironment) : null,
       client: client,
     );
-    _sharedStateScope = isApple ? (applicationId: applicationId, baseUrl: baseUrl.toString()) : null;
+    _sharedStateScope = (applicationId: applicationId, baseUrl: baseUrl.toString());
+    _events = EventService(applicationId: applicationId, baseUrl: baseUrl, client: client);
   }
 
   Future<void> _whenReady() {
@@ -271,19 +287,20 @@ class NotificationBackend {
   /// Runs [operation] after every write queued before it, even failed ones.
   /// [operation] must not call [_enqueue] itself, or it would wait for itself.
   ///
-  /// Afterwards, also when it failed, the extension's state is brought up to
-  /// date before the next operation starts, so it's shared in the order the
-  /// ids changed. Every change of the ids happens in a queued operation.
+  /// Afterwards, also when it failed, the native side's state is brought up
+  /// to date before the next operation starts, so it's shared in the order
+  /// the ids changed. Every change of the ids happens in a queued operation.
   Future<T> _enqueue<T>(Future<T> Function() operation) {
     final result = _queue.then((_) => operation()).whenComplete(_shareStateIfChanged);
     _queue = result.then((_) {}, onError: (Object _) {});
     return result;
   }
 
-  /// Shares the application, backend and subscription with the iOS
-  /// Notification Service Extension if they changed since they were last
-  /// shared. A failed operation can have changed them too, for example a move
-  /// that cleared the subscription id before its register failed.
+  /// Shares the application, backend and subscription with the native side
+  /// (the iOS Notification Service Extension, Android's messaging service) if
+  /// they changed since they were last shared. A failed operation can have
+  /// changed them too, for example a move that cleared the subscription id
+  /// before its register failed.
   ///
   /// Never throws: errors go to [FlutterError.onError], and the state is
   /// shared again after the next operation.
@@ -310,7 +327,7 @@ class NotificationBackend {
         exception: error,
         stack: stackTrace,
         library: 'notification_backend',
-        context: ErrorDescription('while sharing the subscription with the notification service extension'),
+        context: ErrorDescription('while sharing the subscription with the native side'),
       ));
     }
   }
@@ -427,7 +444,7 @@ class NotificationBackend {
     unawaited(_whenReady().then((_) => _enqueue(() async {
           await _finishRecipientChange();
           await _syncToken();
-        })).catchError((Object error, StackTrace stackTrace) {
+        }).whenComplete(_sendQueuedEvents)).catchError((Object error, StackTrace stackTrace) {
       FlutterError.reportError(FlutterErrorDetails(
         exception: error,
         stack: stackTrace,
@@ -436,6 +453,48 @@ class NotificationBackend {
         silent: error is NotificationBackendException && error.statusCode == null,
       ));
     }));
+  }
+
+  /// Sends the events waiting in the native queue in the background, under
+  /// the stored subscription. A call while a send is running doesn't start a
+  /// second one, which could send the same batch twice; the running one sends
+  /// once more when it's done, to pick up what was queued since.
+  ///
+  /// Runs outside [_enqueue], so a slow events endpoint never holds up a
+  /// registration write. Errors go to [FlutterError.onError], like the resume
+  /// sync's, and the events stay queued for the next call.
+  void _sendQueuedEvents() {
+    if (_events == null) return;
+    if (_sendingEvents != null) {
+      _sendEventsAgain = true;
+      return;
+    }
+    _sendingEvents = _sendUntilNothingNew().whenComplete(() {
+      _sendingEvents = null;
+      // Its last round has ended, but its future completes a microtask later,
+      // and a call in between only set the flag.
+      if (_sendEventsAgain) _sendQueuedEvents();
+    });
+  }
+
+  Future<void> _sendUntilNothingNew() async {
+    do {
+      _sendEventsAgain = false;
+      try {
+        // Read every round, together: an init() since the last round may have
+        // set up another application, whose subscription only its service
+        // may send under.
+        await _events!.sendQueued(_subscriptions.getSubscriptionId);
+      } catch (error, stackTrace) {
+        FlutterError.reportError(FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'notification_backend',
+          context: ErrorDescription('while sending queued events'),
+          silent: error is NotificationBackendException && error.statusCode == null,
+        ));
+      }
+    } while (_sendEventsAgain);
   }
 
   Future<String> _reregisterRecipient() =>

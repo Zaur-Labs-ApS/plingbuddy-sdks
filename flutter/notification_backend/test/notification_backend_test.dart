@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -1010,7 +1013,7 @@ void main() {
     });
   });
 
-  group('state shared with the notification service extension', () {
+  group('state shared with the native side', () {
     setUp(() {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     });
@@ -1085,14 +1088,14 @@ void main() {
       expect(platform.sharedStates, [sharedState('existing-subscription'), sharedState(null)]);
     });
 
-    test('is never shared on Android', () async {
+    test('is shared on Android too', () async {
       debugDefaultTargetPlatformOverride = null;
       await init();
       platform.permissionToken = 'device-token';
 
       await notificationBackend.askForPermission();
 
-      expect(platform.sharedStates, isEmpty);
+      expect(platform.sharedStates, [sharedState(null), sharedState('subscription-uuid')]);
     });
 
     test('failing to share is reported, not thrown, and retried after the next write', () async {
@@ -1113,6 +1116,162 @@ void main() {
       await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl));
 
       expect(platform.sharedStates, [sharedState('existing-subscription')]);
+    });
+  });
+
+  group('queued events', () {
+    Future<void> queue(String eventType, {String? stampedWith = 'existing-subscription'}) =>
+        platform.queueEvent(endpoint: 'devices', subscriptionId: stampedWith, event: deviceEvent(eventType));
+
+    List<Object?> sentEventTypes() => [
+          for (final request in backend.eventRequests('devices'))
+            [for (final event in request.body['events'] as List) (event as Map)['event_type']],
+        ];
+
+    test('are sent after init', () async {
+      await queue('app_opened');
+
+      await init(storedTokens: returningUser);
+      await pumpEventQueue();
+
+      expect(sentEventTypes(), [['app_opened']]);
+      expect(backend.eventRequests('devices').single.body['subscription_id'], 'existing-subscription');
+      expect(platform.queuedEvents, isEmpty);
+    });
+
+    test('wait until the device has a subscription, then go under it', () async {
+      await queue('permission_granted', stampedWith: null);
+
+      await init();
+      await pumpEventQueue();
+
+      expect(backend.eventRequests('devices'), isEmpty);
+      expect(platform.queuedEvents, hasLength(1));
+
+      platform.permissionToken = 'device-token';
+      await notificationBackend.askForPermission();
+      await pumpEventQueue();
+
+      expect(backend.eventRequests('devices').single.body['subscription_id'], 'subscription-uuid');
+      expect(platform.queuedEvents, isEmpty);
+    });
+
+    test('an earlier launch could not send are sent on the next', () async {
+      backend.answer('POST', '/events/devices/', FakeBackend.networkError);
+      await queue('app_opened');
+      await init(storedTokens: returningUser);
+      await pumpEventQueue();
+      expect(platform.queuedEvents, hasLength(1));
+
+      backend.answer('POST', '/events/devices/', () => http.Response('', 204));
+      await relaunch();
+      await pumpEventQueue();
+
+      expect(platform.queuedEvents, isEmpty);
+    });
+
+    test('failing to send them is reported, silently when offline, and never fails init', () async {
+      final reported = <FlutterErrorDetails>[];
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      backend.answer('POST', '/events/devices/', FakeBackend.networkError);
+      await queue('app_opened');
+
+      await init(storedTokens: returningUser);
+      await pumpEventQueue();
+
+      final details = reported.single;
+      expect(details.exception, isA<NotificationBackendException>());
+      expect(details.library, 'notification_backend');
+      expect(details.silent, isTrue);
+      expect(platform.queuedEvents, hasLength(1));
+    });
+
+    test('a round after a re-init with another application sends under that application', () async {
+      final firstAnswer = Completer<void>();
+      backend.answer(
+        'POST',
+        '/events/devices/',
+        () => firstAnswer.future.then((_) => http.Response('', 204)),
+        times: 1,
+      );
+      platform.token = 'device-token';
+      await queue('first');
+      await init(storedTokens: {...returningUser, scopeSPKey: '$applicationId@notifications.example.com'});
+      await pumpEventQueue();
+
+      await queue('second', stampedWith: null);
+      await backend.run(() => notificationBackend.init(applicationId: 'other-app', baseUrl: baseUrl));
+      firstAnswer.complete();
+      await pumpEventQueue();
+
+      final secondRound = backend.eventRequests('devices').last.body;
+      expect(secondRound['application_id'], 'other-app');
+      expect(secondRound['subscription_id'], 'subscription-uuid');
+    });
+
+    test('a failing native queue is reported and does not stop later sends', () async {
+      final reported = <FlutterErrorDetails>[];
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      platform.pendingEventsError = PlatformException(code: 'unavailable');
+      await queue('app_opened');
+
+      await init(storedTokens: returningUser);
+      await pumpEventQueue();
+
+      expect(reported.single.exception, isA<PlatformException>());
+      expect(backend.eventRequests('devices'), isEmpty);
+
+      platform.pendingEventsError = null;
+      await notificationBackend.askForPermission();
+      await pumpEventQueue();
+
+      expect(backend.eventRequests('devices'), hasLength(1));
+      expect(platform.queuedEvents, isEmpty);
+    });
+
+    test('a batch that could not be removed after sending stays queued and is reported', () async {
+      final reported = <FlutterErrorDetails>[];
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      platform.removeEventsError = PlatformException(code: 'unavailable');
+      await queue('app_opened');
+
+      await init(storedTokens: returningUser);
+      await pumpEventQueue();
+
+      expect(backend.eventRequests('devices'), hasLength(1));
+      expect(reported.single.exception, isA<PlatformException>());
+      expect(platform.queuedEvents, hasLength(1));
+    });
+
+    test('a send asked for while one runs waits for it, so no batch is sent twice', () async {
+      final firstAnswer = Completer<void>();
+      backend.answer(
+        'POST',
+        '/events/devices/',
+        () => firstAnswer.future.then((_) => http.Response('', 204)),
+        times: 1,
+      );
+      await queue('first');
+      await init(storedTokens: returningUser);
+      await pumpEventQueue();
+
+      await queue('second');
+      platform.permissionToken = 'device-token';
+      await notificationBackend.askForPermission();
+      await pumpEventQueue();
+      expect(sentEventTypes(), [['first']]);
+
+      firstAnswer.complete();
+      await pumpEventQueue();
+
+      expect(sentEventTypes(), [['first'], ['second']]);
+      expect(platform.queuedEvents, isEmpty);
     });
   });
 
@@ -1151,6 +1310,17 @@ void main() {
       final update = backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/');
       expect(update, hasLength(1));
       expect(update.single.body['provider_token'], 'rotated-token');
+    });
+
+    test('sends queued events', () async {
+      await init(storedTokens: returningUser);
+      await pumpEventQueue();
+      await platform.queueEvent(endpoint: 'devices', subscriptionId: 'existing-subscription', event: deviceEvent('app_opened'));
+
+      await resumeApp();
+
+      expect(backend.eventRequests('devices'), hasLength(1));
+      expect(platform.queuedEvents, isEmpty);
     });
 
     test('marks the device unsubscribed when notifications were turned off', () async {

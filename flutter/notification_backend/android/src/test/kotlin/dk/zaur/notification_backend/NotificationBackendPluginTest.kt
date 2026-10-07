@@ -35,6 +35,7 @@ import org.robolectric.shadows.ShadowBuild
 import org.robolectric.shadows.ShadowDialog
 import java.io.File
 import java.time.Duration
+import org.json.JSONObject
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -200,6 +201,133 @@ internal class NotificationBackendPluginTest {
         val result = call("getOperatingSystemVersion")
 
         Mockito.verify(result).success("14")
+    }
+
+    // MARK: - shareState
+
+    @Test
+    fun shareState_storesTheIdsForTheNativeSide() {
+        val result = call(
+            "shareState",
+            mapOf("applicationId" to "application-id", "baseUrl" to "https://example.com/", "subscriptionId" to "subscription-id"),
+        )
+
+        Mockito.verify(result).success(null)
+        assertEquals(
+            SharedState("application-id", "https://example.com/", "subscription-id"),
+            SharedStateStore(application).read(),
+        )
+    }
+
+    @Test
+    fun shareState_withoutASubscription_removesTheIds() {
+        SharedStateStore(application).write(SharedState("application-id", "https://example.com/", "old"))
+
+        val result = call(
+            "shareState",
+            mapOf("applicationId" to "application-id", "baseUrl" to "https://example.com/", "subscriptionId" to null),
+        )
+
+        Mockito.verify(result).success(null)
+        assertNull(SharedStateStore(application).read())
+    }
+
+    @Test
+    fun shareState_withoutTheIds_isAnErrorAndChangesNothing() {
+        val state = SharedState("application-id", "https://example.com/", "kept")
+        SharedStateStore(application).write(state)
+
+        val result = call("shareState", mapOf("baseUrl" to "https://example.com/", "subscriptionId" to null))
+
+        Mockito.verify(result).error(Mockito.eq("invalid_arguments"), Mockito.anyString(), Mockito.isNull())
+        assertEquals(state, SharedStateStore(application).read())
+    }
+
+    // MARK: - Event queue
+
+    private val appOpened = mapOf("event_type" to "app_opened", "occurred_at" to "2026-10-07T11:30:00.000+02:00")
+
+    /** Calls [method] and runs the main looper, where answers from the background are posted. */
+    private fun callInBackground(method: String, arguments: Map<String, Any?>? = null): MethodChannel.Result {
+        val result = call(method, arguments)
+        shadowOf(Looper.getMainLooper()).idle()
+        return result
+    }
+
+    @Test
+    fun queueEvent_addsTheEventAndAnswersItsName() {
+        val result = callInBackground(
+            "queueEvent",
+            mapOf("endpoint" to "devices", "subscriptionId" to "subscription-id", "event" to appOpened),
+        )
+
+        val queued = EventQueue(application).pending().single()
+        Mockito.verify(result).success(queued.name)
+        assertEquals(EventEndpoint.DEVICES, queued.endpoint)
+        assertEquals("subscription-id", queued.subscriptionId)
+        assertEquals("app_opened", queued.event.getString("event_type"))
+    }
+
+    @Test
+    fun queueEvent_withAnUnknownEndpoint_isAnErrorAndQueuesNothing() {
+        val result = callInBackground("queueEvent", mapOf("endpoint" to "other", "event" to appOpened))
+
+        Mockito.verify(result).error(Mockito.eq("invalid_arguments"), Mockito.anyString(), Mockito.isNull())
+        assertTrue(EventQueue(application).pending().isEmpty())
+    }
+
+    @Test
+    fun queueEvent_thatCantBeSaved_isAnError() {
+        val result = callInBackground(
+            "queueEvent",
+            mapOf("endpoint" to "devices", "event" to mapOf("value" to Double.NaN)),
+        )
+
+        Mockito.verify(result).error(Mockito.eq("failed"), Mockito.anyString(), Mockito.isNull())
+        assertTrue(EventQueue(application).pending().isEmpty())
+    }
+
+    @Test
+    fun queueEvent_thatThrows_isAnErrorInsteadOfACrash() {
+        // JSONObject refuses a null key with a NullPointerException.
+        val result = callInBackground("queueEvent", mapOf("endpoint" to "devices", "event" to mapOf(null to "value")))
+
+        Mockito.verify(result).error(Mockito.eq("failed"), Mockito.any(), Mockito.isNull())
+    }
+
+    @Test
+    fun pendingEvents_answersTheQueuedEventsOldestFirst() {
+        val now = System.currentTimeMillis()
+        val first = EventQueue(application, clock = { now })
+            .add(EventEndpoint.NOTIFICATIONS, null, JSONObject(mapOf("event_type" to "received")))
+        val second = EventQueue(application, clock = { now + 1 })
+            .add(EventEndpoint.DEVICES, "subscription-id", JSONObject(appOpened))
+
+        val result = callInBackground("pendingEvents")
+
+        Mockito.verify(result).success(
+            listOf(
+                mapOf(
+                    "name" to first,
+                    "endpoint" to "notifications",
+                    "subscriptionId" to null,
+                    "event" to mapOf("event_type" to "received"),
+                ),
+                mapOf("name" to second, "endpoint" to "devices", "subscriptionId" to "subscription-id", "event" to appOpened),
+            ),
+        )
+    }
+
+    @Test
+    fun removeEvents_deletesTheNamedEvents() {
+        val queue = EventQueue(application)
+        val sent = queue.add(EventEndpoint.DEVICES, "subscription-id", JSONObject(appOpened))
+        val waiting = queue.add(EventEndpoint.DEVICES, "subscription-id", JSONObject(appOpened))
+
+        val result = callInBackground("removeEvents", mapOf("names" to listOf(sent)))
+
+        Mockito.verify(result).success(null)
+        assertEquals(listOf(waiting), queue.pending().map { it.name })
     }
 
     // MARK: - askForPermission
@@ -616,7 +744,7 @@ internal class NotificationBackendPluginTest {
 
     /** A plugin attached to the engine and the activity, using [tokenSource] for tokens. */
     private fun attachedPlugin(): NotificationBackendPlugin {
-        val newPlugin = NotificationBackendPlugin(tokenSource)
+        val newPlugin = NotificationBackendPlugin(tokenSource, backgroundExecutor = { task -> task.run() })
         newPlugin.onAttachedToEngine(flutterBinding)
         newPlugin.onAttachedToActivity(activityBinding)
         return newPlugin
@@ -635,7 +763,7 @@ internal class NotificationBackendPluginTest {
         return binding
     }
 
-    private fun call(method: String, arguments: Map<String, String>? = null): MethodChannel.Result {
+    private fun call(method: String, arguments: Map<String, Any?>? = null): MethodChannel.Result {
         val result = Mockito.mock(MethodChannel.Result::class.java)
         plugin.onMethodCall(MethodCall(method, arguments), result)
         return result
