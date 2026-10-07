@@ -102,4 +102,27 @@ void main() {
       expect(await platform.getOperatingSystemVersion(), isNull);
     });
   });
+
+  group('shareState', () {
+    test('sends the ids to the native side', () async {
+      nativeResult = null;
+
+      await platform.shareState(applicationId: 'app-id', baseUrl: 'https://example.com/', subscriptionId: 'subscription-id');
+
+      expect(calls.single.method, 'shareState');
+      expect(calls.single.arguments, {
+        'applicationId': 'app-id',
+        'baseUrl': 'https://example.com/',
+        'subscriptionId': 'subscription-id',
+      });
+    });
+
+    test('sends a null subscription id to remove the state', () async {
+      nativeResult = null;
+
+      await platform.shareState(applicationId: 'app-id', baseUrl: 'https://example.com/');
+
+      expect((calls.single.arguments as Map)['subscriptionId'], isNull);
+    });
+  });
 }

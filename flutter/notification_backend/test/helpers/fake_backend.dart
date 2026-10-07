@@ -188,4 +188,17 @@ class FakeNotificationBackendPlatform
     getApnsEnvironmentCalls++;
     return apnsEnvironment;
   }
+
+  /// Every state passed to [shareState], in order.
+  final List<Map<String, String?>> sharedStates = [];
+
+  /// Thrown by [shareState] instead of recording the state, when set.
+  Object? shareStateError;
+
+  @override
+  Future<void> shareState({required String applicationId, required String baseUrl, String? subscriptionId}) async {
+    final error = shareStateError;
+    if (error != null) throw error;
+    sharedStates.add({'applicationId': applicationId, 'baseUrl': baseUrl, 'subscriptionId': subscriptionId});
+  }
 }

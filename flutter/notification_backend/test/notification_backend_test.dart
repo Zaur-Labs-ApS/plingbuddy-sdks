@@ -1010,6 +1010,112 @@ void main() {
     });
   });
 
+  group('state shared with the notification service extension', () {
+    setUp(() {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    });
+
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    Map<String, String?> sharedState(String? subscriptionId) =>
+        {'applicationId': applicationId, 'baseUrl': '$baseUrl/', 'subscriptionId': subscriptionId};
+
+    test('is shared without a subscription, then with the registered one', () async {
+      await init();
+      platform.permissionToken = 'device-token';
+
+      await notificationBackend.askForPermission();
+
+      expect(platform.sharedStates, [sharedState(null), sharedState('subscription-uuid')]);
+    });
+
+    test('is shared once while nothing changes', () async {
+      platform.token = 'device-token';
+      platform.permissionToken = 'device-token';
+      await init(storedTokens: returningUser);
+
+      await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl));
+      await notificationBackend.askForPermission();
+
+      expect(platform.sharedStates, [sharedState('existing-subscription')]);
+    });
+
+    test('is shared again on every launch, which catches up an extension added by an update', () async {
+      await init(storedTokens: returningUser);
+
+      await relaunch();
+
+      expect(platform.sharedStates, [sharedState('existing-subscription'), sharedState('existing-subscription')]);
+    });
+
+    test("is the new user's subscription after a user switch", () async {
+      platform.token = 'device-token';
+      backend.subscriptionUuid = 'user-2-subscription';
+
+      await init(storedTokens: {...returningUser, recipientExternalIdSPKey: 'user-1'}, externalId: 'user-2');
+
+      expect(platform.sharedStates, [sharedState('existing-subscription'), sharedState('user-2-subscription')]);
+    });
+
+    test('is the anonymous subscription after a logout', () async {
+      backend.subscriptionUuid = 'anonymous-subscription';
+      await init(storedTokens: returningUser);
+
+      await notificationBackend.logout();
+
+      expect(platform.sharedStates.last, sharedState('anonymous-subscription'));
+    });
+
+    test("never shares another application's subscription", () async {
+      await init(storedTokens: {...returningUser, scopeSPKey: 'other-app@notifications.example.com'});
+
+      expect(platform.sharedStates, [sharedState(null)]);
+    });
+
+    test('is removed when a failed move left no subscription', () async {
+      platform.token = 'device-token';
+      backend.answer('POST', '/subscriptions/register/', FakeBackend.networkError);
+
+      await expectLater(
+        init(storedTokens: {...returningUser, recipientExternalIdSPKey: 'user-1'}, externalId: 'user-2'),
+        throwsA(isA<NotificationBackendException>()),
+      );
+
+      expect(await storedValue(subscriptionSPKey), isNull);
+      expect(platform.sharedStates, [sharedState('existing-subscription'), sharedState(null)]);
+    });
+
+    test('is never shared on Android', () async {
+      debugDefaultTargetPlatformOverride = null;
+      await init();
+      platform.permissionToken = 'device-token';
+
+      await notificationBackend.askForPermission();
+
+      expect(platform.sharedStates, isEmpty);
+    });
+
+    test('failing to share is reported, not thrown, and retried after the next write', () async {
+      final reported = <FlutterErrorDetails>[];
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      platform.shareStateError = StateError('no App Group');
+
+      await init(storedTokens: returningUser);
+
+      // Once after the setup and once after the recipient write.
+      expect(reported.map((details) => details.library), ['notification_backend', 'notification_backend']);
+      expect(reported.map((details) => details.exception), everyElement(isA<StateError>()));
+      expect(platform.sharedStates, isEmpty);
+
+      platform.shareStateError = null;
+      await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl));
+
+      expect(platform.sharedStates, [sharedState('existing-subscription')]);
+    });
+  });
+
   group('getToken', () {
     test('returns the platform token', () async {
       await init();

@@ -35,8 +35,9 @@ device with the notification service hosted by Zaur Labs.
   # init() runs: the push token, app and OS versions, subscription state and
   # APNs environment. Whoever makes the SDK send another field automatically
   # must add it there. Data the app passes in (externalId, RecipientData,
-  # SubscriptionData) is the app owner's to declare. The plugin doesn't track
-  # and uses no required-reason APIs. See
+  # SubscriptionData) is the app owner's to declare. The plugin doesn't track.
+  # Its one required-reason API is UserDefaults in the App Group it shares
+  # with the app's notification service extension (reason 1C8F.1). See
   # https://developer.apple.com/documentation/bundleresources/privacy_manifest_files
   s.resource_bundles = {'notification_backend_privacy' => ['notification_backend/Sources/notification_backend/PrivacyInfo.xcprivacy']}
 end

@@ -91,6 +91,67 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(registrar.applicationDelegates.first === registrar.methodCallDelegates.first)
   }
 
+  // MARK: - State shared with the extension
+
+  /// Sends `shareState` with `arguments` to a plugin on `store` and waits for the answer.
+  private func shareState(_ arguments: [String: Any?]?, store: SharedStateStore?) {
+    let plugin = NotificationBackendPlugin(sharedStateStore: store)
+    let call = FlutterMethodCall(methodName: "shareState", arguments: arguments as Any?)
+
+    let resultExpectation = expectation(description: "result block must be called")
+    plugin.handle(call) { result in
+      XCTAssertNil(result)
+      resultExpectation.fulfill()
+    }
+    waitForExpectations(timeout: 1)
+  }
+
+  private func makeSuite() -> (UserDefaults, SharedStateStore) {
+    let suiteName = "notification_backend_tests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    addTeardownBlock { defaults.removePersistentDomain(forName: suiteName) }
+    return (defaults, SharedStateStore(defaults: defaults))
+  }
+
+  func testShareStateStoresTheIdsForTheExtension() {
+    let (defaults, store) = makeSuite()
+
+    shareState(
+      ["applicationId": "application-id", "baseUrl": "https://example.com/", "subscriptionId": "subscription-id"],
+      store: store
+    )
+
+    let extensionStore = SharedStateStore(defaults: defaults)
+    XCTAssertEqual(
+      extensionStore.read(),
+      SharedState(applicationId: "application-id", baseUrl: "https://example.com/", subscriptionId: "subscription-id")
+    )
+  }
+
+  func testShareStateWithoutASubscriptionRemovesTheIds() {
+    let (_, store) = makeSuite()
+    store.write(SharedState(applicationId: "application-id", baseUrl: "https://example.com/", subscriptionId: "old"))
+
+    // Dart sends null, which arrives as NSNull.
+    shareState(["applicationId": "application-id", "baseUrl": "https://example.com/", "subscriptionId": NSNull()], store: store)
+
+    XCTAssertNil(store.read())
+  }
+
+  func testShareStateWithoutTheIdsChangesNothing() {
+    let (_, store) = makeSuite()
+    let state = SharedState(applicationId: "application-id", baseUrl: "https://example.com/", subscriptionId: "kept")
+    store.write(state)
+
+    shareState(nil, store: store)
+
+    XCTAssertEqual(store.read(), state)
+  }
+
+  func testShareStateWithoutAnAppGroupStillAnswers() {
+    shareState(["applicationId": "application-id", "baseUrl": "https://example.com/", "subscriptionId": "id"], store: nil)
+  }
+
   // MARK: - APNs environment
 
   /// A provisioning profile as Xcode embeds it: binary signature data around
