@@ -12,6 +12,7 @@ The plugin:
 - updates the subscription on every `init()`, even when nothing changed, so the service can see which devices are still in use.
 - can move the device from one user to another, for example when users sign in and out.
 - shows the service's notifications on Android, where they arrive as data messages that Android doesn't show by itself. See [Android notifications](#android-notifications).
+- ships a helper for an optional iOS Notification Service Extension. See [iOS notification service extension](#ios-notification-service-extension).
 
 Supported platforms: iOS 15+ and Android 7.0 (API 24)+. Other platforms throw `UnsupportedError`.
 
@@ -35,6 +36,72 @@ dependencies:
    - Ad hoc and enterprise profiles report `production`, as do builds without an embedded profile (App Store, TestFlight).
 
 It works with both CocoaPods and Swift Package Manager.
+
+## iOS notification service extension
+
+Optional for now. Notifications show without it.
+
+A Notification Service Extension is a small separate program in your app that iOS runs for each push before showing it. The service's pushes ask for it (`"mutable-content": 1`) and carry a `notification_id`. The SDK's helper, `NotificationBackendExtension`, currently shows them unchanged. A later version will use it to tell the service that a notification arrived, which only an extension can do while the app isn't running.
+
+A Flutter plugin can't add an extension to your app, so you add it in Xcode. The helper doesn't depend on Flutter, which extensions can't link. The extension reads this device's subscription from an *App Group*, a storage area your app and its extension share, where the plugin keeps it up to date.
+
+1. **Add the target.** Open `ios/Runner.xcworkspace`, choose *File → New → Target… → Notification Service Extension* and name it, for example, `NotificationService`. Set its deployment target to iOS 15 or later. If Xcode offers to activate the new scheme, choose *Cancel* to stay on Runner.
+2. **Fix the build order.** In the Runner target's *Build Phases*, drag *Embed Foundation Extensions* above *Thin Binary*. Otherwise Xcode reports a cycle inside Runner.
+3. **Match the app's version.** iOS requires an extension to have its app's version and build number.
+   - In the extension's build settings, set *Marketing Version* (`MARKETING_VERSION`) to `$(FLUTTER_BUILD_NAME)` and *Current Project Version* (`CURRENT_PROJECT_VERSION`) to `$(FLUTTER_BUILD_NUMBER)`.
+   - These come from `Flutter/Generated.xcconfig`, so give the extension an xcconfig per build configuration that includes it, and set each one as the configuration's base in the project's *Info* tab.
+   - With CocoaPods, include the extension's Pods xcconfig too. For `Debug`:
+
+     ```
+     #include? "../Pods/Target Support Files/Pods-NotificationService/Pods-NotificationService.debug.xcconfig"
+     #include "../Flutter/Generated.xcconfig"
+     ```
+
+     Do the same for `Release` and `Profile`.
+4. **Add an App Group.** In *Signing & Capabilities*, add the *App Groups* capability to **both** the Runner and the extension target, with the same group, for example `group.com.example.myapp`.
+5. **Tell the SDK the group.** Add the key `NotificationBackendAppGroup`, with the group id as its value, to **both** `Runner/Info.plist` and the extension's `Info.plist`.
+6. **Link the helper.**
+   - With CocoaPods, add the extension target to `ios/Podfile`, outside the `Runner` target so it doesn't get Flutter, then run `flutter build ios --config-only` or `pod install`:
+
+     ```ruby
+     target 'NotificationService' do
+       use_frameworks!
+
+       pod 'notification_backend_extension', :path => '.symlinks/plugins/notification_backend/ios'
+     end
+     ```
+
+   - With Swift Package Manager, run `flutter build ios --config-only` first, so Xcode knows the plugin's package. Then, in the extension target's *General → Frameworks and Libraries*, click *+* and add `notification-backend-extension`.
+7. **Forward pushes to the helper.** Replace the extension's `NotificationService.swift` with:
+
+   ```swift
+   import UserNotifications
+   import notification_backend_extension
+
+   class NotificationService: UNNotificationServiceExtension {
+     private let notificationBackend = NotificationBackendExtension()
+
+     override func didReceive(
+       _ request: UNNotificationRequest,
+       withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
+     ) {
+       if !notificationBackend.didReceive(request, withContentHandler: contentHandler) {
+         // Not from the notification service; handle other senders' pushes here.
+         contentHandler(request.content)
+       }
+     }
+
+     override func serviceExtensionTimeWillExpire() {
+       notificationBackend.serviceExtensionTimeWillExpire()
+     }
+   }
+   ```
+
+   `didReceive` returns false, without calling `contentHandler`, for pushes without a `notification_id`, so an extension that also serves other senders keeps handling theirs.
+
+To check it, run the app on a device, put it in the background and send a test notification from the dashboard. It should show as before. In Console.app, select the device and filter on the process name of the extension to see it run.
+
+If `NotificationBackendAppGroup` is missing, the plugin doesn't share anything, and the extension still shows the notification. If the key is set but the App Group isn't in a target's capabilities or provisioning profile, that target logs `notification_backend: can't open the App Group …` once per process.
 
 ## Android setup
 
@@ -252,14 +319,17 @@ All of it is linked to the recipient, used only to deliver notifications, and ne
 
 **Provided by your app:** `externalId`, everything in `RecipientData` (email, country, language, time zone, metadata) and `SubscriptionData.deviceProperties`. You decide whether to send these, so you declare them.
 
+**Kept on the device:** with an App Group set up for the [notification service extension](#ios-notification-service-extension), the plugin stores the application id, the service URL and this device's subscription id there, so the extension can read them. Nothing new is sent off the device for this.
+
 ### App Store privacy label
 
 The plugin ships a privacy manifest (`PrivacyInfo.xcprivacy`) that declares the automatically collected data:
 - The push token as *Device ID*.
 - The rest as *Other Data Types*.
 - Both linked to the user, not used for tracking, for *App Functionality*.
+- Its use of `UserDefaults` in the App Group shared with the extension, a required-reason API, with reason `1C8F.1`.
 
-Xcode includes it in the app's privacy report. All of this data goes to the hosted notification service, which uses it only to deliver the app's notifications. Add the app-provided data you send to your app's own privacy details, for example *Email Address* or *User ID*.
+The extension helper ships its own manifest, with the same `UserDefaults` entry and no collected data. Xcode includes both in the app's privacy report. All of this data goes to the hosted notification service, which uses it only to deliver the app's notifications. Add the app-provided data you send to your app's own privacy details, for example *Email Address* or *User ID*.
 
 ### Google Play Data safety
 

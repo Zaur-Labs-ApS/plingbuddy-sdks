@@ -9,7 +9,7 @@ Client SDKs for the notification backend, one directory per platform or framewor
 Currently only `flutter/notification_backend/` exists, a Flutter plugin:
 - Dart in `lib/` (public API in `notification_backend.dart`, internals in `lib/src/`).
 - Android in `android/`.
-- iOS in `ios/`: a Swift package in `ios/notification_backend/` (`Package.swift`, sources in `Sources/notification_backend/`) and `ios/notification_backend.podspec` building the same files.
+- iOS in `ios/`: a Swift package in `ios/notification_backend/` (`Package.swift`, the plugin in `Sources/notification_backend/`, the Notification Service Extension helper in `Sources/notification_backend_extension/`), and `ios/notification_backend.podspec` and `ios/notification_backend_extension.podspec` building the same files.
 - The example app in `example/`.
 
 The plugin has its own `README.md` (user docs, including the privacy disclosures) and `CLAUDE.md` (commands and architecture).

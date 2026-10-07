@@ -58,6 +58,14 @@ class NotificationBackend {
   RecipientData? _recipientData;
   SubscriptionData? _subscriptionData;
 
+  /// The application and backend the latest [init] set up, on iOS only, for
+  /// the state shared with the Notification Service Extension. Null elsewhere
+  /// and before the first setup, so nothing is shared then.
+  ({String applicationId, String baseUrl})? _sharedStateScope;
+
+  /// What [_shareStateIfChanged] last shared successfully.
+  ({String applicationId, String baseUrl, String? subscriptionId})? _lastSharedState;
+
   /// Completes once the services from the latest [init] are set up.
   Future<void>? _ready;
 
@@ -249,6 +257,7 @@ class NotificationBackend {
       environment: isApple ? apnsEnvironmentFor(_apnsEnvironment) : null,
       client: client,
     );
+    _sharedStateScope = isApple ? (applicationId: applicationId, baseUrl: baseUrl.toString()) : null;
   }
 
   Future<void> _whenReady() {
@@ -261,10 +270,49 @@ class NotificationBackend {
 
   /// Runs [operation] after every write queued before it, even failed ones.
   /// [operation] must not call [_enqueue] itself, or it would wait for itself.
+  ///
+  /// Afterwards, also when it failed, the extension's state is brought up to
+  /// date before the next operation starts, so it's shared in the order the
+  /// ids changed. Every change of the ids happens in a queued operation.
   Future<T> _enqueue<T>(Future<T> Function() operation) {
-    final result = _queue.then((_) => operation());
+    final result = _queue.then((_) => operation()).whenComplete(_shareStateIfChanged);
     _queue = result.then((_) {}, onError: (Object _) {});
     return result;
+  }
+
+  /// Shares the application, backend and subscription with the iOS
+  /// Notification Service Extension if they changed since they were last
+  /// shared. A failed operation can have changed them too, for example a move
+  /// that cleared the subscription id before its register failed.
+  ///
+  /// Never throws: errors go to [FlutterError.onError], and the state is
+  /// shared again after the next operation.
+  Future<void> _shareStateIfChanged() async {
+    final scope = _sharedStateScope;
+    if (scope == null) return;
+
+    try {
+      final state = (
+        applicationId: scope.applicationId,
+        baseUrl: scope.baseUrl,
+        subscriptionId: await _subscriptions.getSubscriptionId(),
+      );
+      if (state == _lastSharedState) return;
+
+      await NotificationBackendPlatform.instance.shareState(
+        applicationId: state.applicationId,
+        baseUrl: state.baseUrl,
+        subscriptionId: state.subscriptionId,
+      );
+      _lastSharedState = state;
+    } catch (error, stackTrace) {
+      FlutterError.reportError(FlutterErrorDetails(
+        exception: error,
+        stack: stackTrace,
+        library: 'notification_backend',
+        context: ErrorDescription('while sharing the subscription with the notification service extension'),
+      ));
+    }
   }
 
   /// Finishes a user switch or [logout] that failed earlier, so that nothing

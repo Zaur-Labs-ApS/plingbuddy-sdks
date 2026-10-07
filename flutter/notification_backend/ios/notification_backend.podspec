@@ -16,8 +16,14 @@ device with the notification service hosted by Zaur Labs.
   s.author           = 'Zaur Labs ApS'
   s.source           = { :path => '.' }
   # The same files the Swift package in notification_backend/ builds, so
-  # CocoaPods and Swift Package Manager apps get identical code.
-  s.source_files = 'notification_backend/Sources/notification_backend/**/*.swift'
+  # CocoaPods and Swift Package Manager apps get identical code. The
+  # extension's sources are compiled in too, since the plugin writes the state
+  # the extension reads; in the Swift package that's a target dependency.
+  # Without it, an app that doesn't add the extension pod couldn't build.
+  s.source_files = [
+    'notification_backend/Sources/notification_backend/**/*.swift',
+    'notification_backend/Sources/notification_backend_extension/**/*.swift',
+  ]
   s.dependency 'Flutter'
   s.platform = :ios, '15.0'
 
@@ -29,8 +35,9 @@ device with the notification service hosted by Zaur Labs.
   # init() runs: the push token, app and OS versions, subscription state and
   # APNs environment. Whoever makes the SDK send another field automatically
   # must add it there. Data the app passes in (externalId, RecipientData,
-  # SubscriptionData) is the app owner's to declare. The plugin doesn't track
-  # and uses no required-reason APIs. See
+  # SubscriptionData) is the app owner's to declare. The plugin doesn't track.
+  # Its one required-reason API is UserDefaults in the App Group it shares
+  # with the app's notification service extension (reason 1C8F.1). See
   # https://developer.apple.com/documentation/bundleresources/privacy_manifest_files
   s.resource_bundles = {'notification_backend_privacy' => ['notification_backend/Sources/notification_backend/PrivacyInfo.xcprivacy']}
 end

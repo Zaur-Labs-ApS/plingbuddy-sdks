@@ -36,6 +36,14 @@ target 'Runner' do
   end
 end
 
+# Outside Runner, so the extension gets only the SDK's extension helper and
+# never Flutter, which extensions can't link.
+target 'NotificationService' do
+  use_frameworks!
+
+  pod 'notification_backend_extension', :path => '.symlinks/plugins/notification_backend/ios'
+end
+
 post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)

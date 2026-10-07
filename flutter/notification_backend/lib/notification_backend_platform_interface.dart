@@ -63,4 +63,16 @@ abstract class NotificationBackendPlatform extends PlatformInterface {
   Future<String?> getApnsEnvironment() {
     throw UnimplementedError('getApnsEnvironment() has not been implemented.');
   }
+
+  /// Shares what the app's Notification Service Extension needs to know about
+  /// this device's registration ([applicationId], the normalized [baseUrl]
+  /// and [subscriptionId]) through the App Group named in the app's
+  /// Info.plist. A null [subscriptionId] removes the shared state. Does
+  /// nothing if the app has no App Group.
+  ///
+  /// iOS only: Android has no such method. The extension is optional, so
+  /// unlike the other methods this one does nothing by default.
+  Future<void> shareState({required String applicationId, required String baseUrl, String? subscriptionId}) {
+    return Future.value();
+  }
 }

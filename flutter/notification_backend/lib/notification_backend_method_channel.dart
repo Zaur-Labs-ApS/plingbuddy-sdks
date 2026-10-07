@@ -45,4 +45,13 @@ class MethodChannelNotificationBackend extends NotificationBackendPlatform {
   Future<String?> getApnsEnvironment() {
     return methodChannel.invokeMethod<String>('getApnsEnvironment');
   }
+
+  @override
+  Future<void> shareState({required String applicationId, required String baseUrl, String? subscriptionId}) {
+    return methodChannel.invokeMethod<void>('shareState', {
+      'applicationId': applicationId,
+      'baseUrl': baseUrl,
+      'subscriptionId': subscriptionId,
+    });
+  }
 }

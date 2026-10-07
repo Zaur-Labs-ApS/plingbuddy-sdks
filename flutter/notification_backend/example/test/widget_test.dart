@@ -36,6 +36,9 @@ class FakeNotificationBackendPlatform
 
   @override
   Future<String?> getApnsEnvironment() async => 'development';
+
+  @override
+  Future<void> shareState({required String applicationId, required String baseUrl, String? subscriptionId}) async {}
 }
 
 void main() {

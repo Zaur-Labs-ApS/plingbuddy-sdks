@@ -91,6 +91,96 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(registrar.applicationDelegates.first === registrar.methodCallDelegates.first)
   }
 
+  // MARK: - State shared with the extension
+
+  /// Sends `shareState` with `arguments` to `plugin` and returns its answer.
+  @discardableResult
+  private func shareState(_ arguments: [String: Any?]?, plugin: NotificationBackendPlugin) -> Any? {
+    let call = FlutterMethodCall(methodName: "shareState", arguments: arguments as Any?)
+
+    var answer: Any?
+    let resultExpectation = expectation(description: "result block must be called")
+    plugin.handle(call) { result in
+      answer = result
+      resultExpectation.fulfill()
+    }
+    waitForExpectations(timeout: 1)
+    return answer
+  }
+
+  /// `shareState(_:plugin:)` on a new plugin on `store`, expecting success.
+  private func shareState(_ arguments: [String: Any?]?, store: SharedStateStore?) {
+    XCTAssertNil(shareState(arguments, plugin: NotificationBackendPlugin(sharedStateStore: { store })))
+  }
+
+  private let validArguments: [String: Any?] = [
+    "applicationId": "application-id", "baseUrl": "https://example.com/", "subscriptionId": "subscription-id",
+  ]
+
+  private func makeSuite() -> (UserDefaults, SharedStateStore) {
+    let suiteName = "notification_backend_tests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    addTeardownBlock { defaults.removePersistentDomain(forName: suiteName) }
+    return (defaults, SharedStateStore(defaults: defaults))
+  }
+
+  func testShareStateStoresTheIdsForTheExtension() {
+    let (defaults, store) = makeSuite()
+
+    shareState(validArguments, store: store)
+
+    let extensionStore = SharedStateStore(defaults: defaults)
+    XCTAssertEqual(
+      extensionStore.read(),
+      SharedState(applicationId: "application-id", baseUrl: "https://example.com/", subscriptionId: "subscription-id")
+    )
+  }
+
+  func testShareStateWithoutASubscriptionRemovesTheIds() {
+    let (_, store) = makeSuite()
+    store.write(SharedState(applicationId: "application-id", baseUrl: "https://example.com/", subscriptionId: "old"))
+
+    // Dart sends null, which arrives as NSNull.
+    shareState(["applicationId": "application-id", "baseUrl": "https://example.com/", "subscriptionId": NSNull()], store: store)
+
+    XCTAssertNil(store.read())
+  }
+
+  func testShareStateWithoutTheIdsIsAnErrorAndChangesNothing() {
+    let (_, store) = makeSuite()
+    let state = SharedState(applicationId: "application-id", baseUrl: "https://example.com/", subscriptionId: "kept")
+    store.write(state)
+    let plugin = NotificationBackendPlugin(sharedStateStore: { store })
+
+    for arguments in [nil, ["applicationId": "application-id", "subscriptionId": "new"]] as [[String: Any?]?] {
+      // An error, so Dart doesn't count the state as shared and sends it again.
+      let answer = shareState(arguments, plugin: plugin) as? FlutterError
+      XCTAssertEqual(answer?.code, "invalid_arguments")
+    }
+
+    XCTAssertEqual(store.read(), state)
+  }
+
+  func testShareStateWithoutAnAppGroupSucceeds() {
+    shareState(validArguments, store: nil)
+  }
+
+  func testTheStoreIsCreatedOnTheFirstShareStateOnly() {
+    let (_, store) = makeSuite()
+    var created = 0
+    let plugin = NotificationBackendPlugin(sharedStateStore: {
+      created += 1
+      return store
+    })
+    // Launch doesn't wait for the App Group lookup.
+    XCTAssertEqual(created, 0)
+
+    shareState(validArguments, plugin: plugin)
+    shareState(validArguments, plugin: plugin)
+
+    XCTAssertEqual(created, 1)
+  }
+
   // MARK: - APNs environment
 
   /// A provisioning profile as Xcode embeds it: binary signature data around
