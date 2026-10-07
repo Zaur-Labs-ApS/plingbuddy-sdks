@@ -10,7 +10,8 @@ Review everything the current branch changes compared with `main`, in this repo 
 ## 1. Collect the change
 
 - `git merge-base main HEAD`, then `git diff <base>` (committed and uncommitted changes together) and `git log --oneline <base>..HEAD`.
-- If the diff is empty, say so and stop.
+- `git status --short`, then `git ls-files --others --exclude-standard` for the untracked files, which `git diff` leaves out. Read them; they're part of the change, so add them to the changed files the reviewer gets.
+- If the diff is empty and there are no untracked files, say so and stop.
 - Note which platforms it touches: Dart (`lib/`, `test/`), Android (`android/`), iOS (`ios/`, `example/ios/RunnerTests/`), docs (`*.md`, `PrivacyInfo.xcprivacy`), CI (`.github/`).
 - Read both `CLAUDE.md` files (repo root and `flutter/notification_backend/`). Their **Accepted trade-offs** list what reviews must not raise again.
 
