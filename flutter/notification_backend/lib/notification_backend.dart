@@ -469,7 +469,12 @@ class NotificationBackend {
       _sendEventsAgain = true;
       return;
     }
-    _sendingEvents = _sendUntilNothingNew().whenComplete(() => _sendingEvents = null);
+    _sendingEvents = _sendUntilNothingNew().whenComplete(() {
+      _sendingEvents = null;
+      // Its last round has ended, but its future completes a microtask later,
+      // and a call in between only set the flag.
+      if (_sendEventsAgain) _sendQueuedEvents();
+    });
   }
 
   Future<void> _sendUntilNothingNew() async {
