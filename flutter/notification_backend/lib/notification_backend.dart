@@ -58,9 +58,9 @@ class NotificationBackend {
   RecipientData? _recipientData;
   SubscriptionData? _subscriptionData;
 
-  /// The application and backend the latest [init] set up, on iOS only, for
-  /// the state shared with the Notification Service Extension. Null elsewhere
-  /// and before the first setup, so nothing is shared then.
+  /// The application and backend the latest [init] set up, for the state
+  /// shared with the native side. Null before the first setup, so nothing is
+  /// shared then.
   ({String applicationId, String baseUrl})? _sharedStateScope;
 
   /// What [_shareStateIfChanged] last shared successfully.
@@ -257,7 +257,7 @@ class NotificationBackend {
       environment: isApple ? apnsEnvironmentFor(_apnsEnvironment) : null,
       client: client,
     );
-    _sharedStateScope = isApple ? (applicationId: applicationId, baseUrl: baseUrl.toString()) : null;
+    _sharedStateScope = (applicationId: applicationId, baseUrl: baseUrl.toString());
   }
 
   Future<void> _whenReady() {
@@ -271,19 +271,20 @@ class NotificationBackend {
   /// Runs [operation] after every write queued before it, even failed ones.
   /// [operation] must not call [_enqueue] itself, or it would wait for itself.
   ///
-  /// Afterwards, also when it failed, the extension's state is brought up to
-  /// date before the next operation starts, so it's shared in the order the
-  /// ids changed. Every change of the ids happens in a queued operation.
+  /// Afterwards, also when it failed, the native side's state is brought up
+  /// to date before the next operation starts, so it's shared in the order
+  /// the ids changed. Every change of the ids happens in a queued operation.
   Future<T> _enqueue<T>(Future<T> Function() operation) {
     final result = _queue.then((_) => operation()).whenComplete(_shareStateIfChanged);
     _queue = result.then((_) {}, onError: (Object _) {});
     return result;
   }
 
-  /// Shares the application, backend and subscription with the iOS
-  /// Notification Service Extension if they changed since they were last
-  /// shared. A failed operation can have changed them too, for example a move
-  /// that cleared the subscription id before its register failed.
+  /// Shares the application, backend and subscription with the native side
+  /// (the iOS Notification Service Extension, Android's messaging service) if
+  /// they changed since they were last shared. A failed operation can have
+  /// changed them too, for example a move that cleared the subscription id
+  /// before its register failed.
   ///
   /// Never throws: errors go to [FlutterError.onError], and the state is
   /// shared again after the next operation.
@@ -310,7 +311,7 @@ class NotificationBackend {
         exception: error,
         stack: stackTrace,
         library: 'notification_backend',
-        context: ErrorDescription('while sharing the subscription with the notification service extension'),
+        context: ErrorDescription('while sharing the subscription with the native side'),
       ));
     }
   }

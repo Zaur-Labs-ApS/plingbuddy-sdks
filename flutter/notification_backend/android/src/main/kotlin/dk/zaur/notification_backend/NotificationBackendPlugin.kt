@@ -32,7 +32,8 @@ import java.io.IOException
  * The Android side of the `notification_backend` plugin: asks for notification
  * permission, falling back to a dialog that opens Settings once Android won't
  * prompt any more, and hands Dart the FCM token and the OS version. Dart does
- * all talking to the backend.
+ * all talking to the backend, and shares the subscription with the native side
+ * through `shareState` ([SharedStateStore]).
  */
 class NotificationBackendPlugin internal constructor(
     private val tokenSource: TokenSource,
@@ -47,6 +48,7 @@ class NotificationBackendPlugin internal constructor(
 
     private lateinit var channel: MethodChannel
     private lateinit var context: Context
+    private lateinit var sharedStateStore: SharedStateStore
 
     private var activityBinding: ActivityPluginBinding? = null
     private val activity: Activity? get() = activityBinding?.activity
@@ -73,6 +75,7 @@ class NotificationBackendPlugin internal constructor(
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         context = flutterPluginBinding.applicationContext
+        sharedStateStore = SharedStateStore(context)
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "notification_backend")
         channel.setMethodCallHandler(this)
     }
@@ -113,7 +116,32 @@ class NotificationBackendPlugin internal constructor(
             }
             "getToken" -> getToken { result.success(it) }
             "getOperatingSystemVersion" -> result.success(Build.VERSION.RELEASE)
+            "shareState" -> shareState(call, result)
             else -> result.notImplemented()
+        }
+    }
+
+    /**
+     * Stores the application, base URL and subscription sent from Dart, so
+     * the native side can report to the service without Flutter, or removes
+     * them when there's no subscription.
+     *
+     * Answers an error, changing nothing, if the application id or base URL
+     * is missing, and also if the state couldn't be saved. Dart then doesn't
+     * count the state as shared and sends it again after its next write.
+     */
+    private fun shareState(call: MethodCall, result: Result) {
+        val applicationId = call.argument<String>("applicationId")
+        val baseUrl = call.argument<String>("baseUrl")
+        if (applicationId == null || baseUrl == null) {
+            result.error("invalid_arguments", "shareState needs an applicationId and a baseUrl", null)
+            return
+        }
+        val state = call.argument<String>("subscriptionId")?.let { SharedState(applicationId, baseUrl, it) }
+        if (sharedStateStore.write(state)) {
+            result.success(null)
+        } else {
+            result.error("write_failed", "Could not save the shared state", null)
         }
     }
 

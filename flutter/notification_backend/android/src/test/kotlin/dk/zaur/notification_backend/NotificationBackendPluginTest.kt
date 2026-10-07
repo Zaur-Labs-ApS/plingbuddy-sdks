@@ -202,6 +202,46 @@ internal class NotificationBackendPluginTest {
         Mockito.verify(result).success("14")
     }
 
+    // MARK: - shareState
+
+    @Test
+    fun shareState_storesTheIdsForTheNativeSide() {
+        val result = call(
+            "shareState",
+            mapOf("applicationId" to "application-id", "baseUrl" to "https://example.com/", "subscriptionId" to "subscription-id"),
+        )
+
+        Mockito.verify(result).success(null)
+        assertEquals(
+            SharedState("application-id", "https://example.com/", "subscription-id"),
+            SharedStateStore(application).read(),
+        )
+    }
+
+    @Test
+    fun shareState_withoutASubscription_removesTheIds() {
+        SharedStateStore(application).write(SharedState("application-id", "https://example.com/", "old"))
+
+        val result = call(
+            "shareState",
+            mapOf("applicationId" to "application-id", "baseUrl" to "https://example.com/", "subscriptionId" to null),
+        )
+
+        Mockito.verify(result).success(null)
+        assertNull(SharedStateStore(application).read())
+    }
+
+    @Test
+    fun shareState_withoutTheIds_isAnErrorAndChangesNothing() {
+        val state = SharedState("application-id", "https://example.com/", "kept")
+        SharedStateStore(application).write(state)
+
+        val result = call("shareState", mapOf("baseUrl" to "https://example.com/", "subscriptionId" to null))
+
+        Mockito.verify(result).error(Mockito.eq("invalid_arguments"), Mockito.anyString(), Mockito.isNull())
+        assertEquals(state, SharedStateStore(application).read())
+    }
+
     // MARK: - askForPermission
 
     @Test
@@ -635,7 +675,7 @@ internal class NotificationBackendPluginTest {
         return binding
     }
 
-    private fun call(method: String, arguments: Map<String, String>? = null): MethodChannel.Result {
+    private fun call(method: String, arguments: Map<String, String?>? = null): MethodChannel.Result {
         val result = Mockito.mock(MethodChannel.Result::class.java)
         plugin.onMethodCall(MethodCall(method, arguments), result)
         return result

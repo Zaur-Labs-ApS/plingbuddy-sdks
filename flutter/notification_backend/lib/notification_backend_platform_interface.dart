@@ -64,14 +64,16 @@ abstract class NotificationBackendPlatform extends PlatformInterface {
     throw UnimplementedError('getApnsEnvironment() has not been implemented.');
   }
 
-  /// Shares what the app's Notification Service Extension needs to know about
-  /// this device's registration ([applicationId], the normalized [baseUrl]
-  /// and [subscriptionId]) through the App Group named in the app's
-  /// Info.plist. A null [subscriptionId] removes the shared state. Does
-  /// nothing if the app has no App Group.
+  /// Shares what the native side needs to report to the backend without
+  /// Flutter ([applicationId], the normalized [baseUrl] and [subscriptionId]).
+  /// A null [subscriptionId] removes the shared state.
   ///
-  /// iOS only: Android has no such method. The extension is optional, so
-  /// unlike the other methods this one does nothing by default.
+  /// On iOS it goes to the App Group named in the app's Info.plist, for the
+  /// Notification Service Extension, and does nothing if the app has none. On
+  /// Android it goes to a SharedPreferences file the messaging service reads.
+  ///
+  /// Unlike the other methods this one does nothing by default, so a platform
+  /// without a native side to share with needs no implementation.
   Future<void> shareState({required String applicationId, required String baseUrl, String? subscriptionId}) {
     return Future.value();
   }

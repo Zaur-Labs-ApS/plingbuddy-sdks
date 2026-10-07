@@ -1010,7 +1010,7 @@ void main() {
     });
   });
 
-  group('state shared with the notification service extension', () {
+  group('state shared with the native side', () {
     setUp(() {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     });
@@ -1085,14 +1085,14 @@ void main() {
       expect(platform.sharedStates, [sharedState('existing-subscription'), sharedState(null)]);
     });
 
-    test('is never shared on Android', () async {
+    test('is shared on Android too', () async {
       debugDefaultTargetPlatformOverride = null;
       await init();
       platform.permissionToken = 'device-token';
 
       await notificationBackend.askForPermission();
 
-      expect(platform.sharedStates, isEmpty);
+      expect(platform.sharedStates, [sharedState(null), sharedState('subscription-uuid')]);
     });
 
     test('failing to share is reported, not thrown, and retried after the next write', () async {
