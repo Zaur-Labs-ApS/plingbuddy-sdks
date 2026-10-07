@@ -129,6 +129,30 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(EventQueue(directory: directory).pending().isEmpty)
   }
 
+  func testQueueEventThatCantBeSavedIsAnError() {
+    let directory = throwawayDirectory()
+
+    let answer = callEventQueue(
+      "queueEvent",
+      ["endpoint": "devices", "event": ["value": Double.nan]],
+      directory: directory
+    )
+
+    XCTAssertEqual((answer as? FlutterError)?.code, "failed")
+  }
+
+  func testEventQueueCallsWithoutADirectoryAreAnError() {
+    let plugin = NotificationBackendPlugin(eventQueue: { nil })
+    let resultExpectation = expectation(description: "result block must be called")
+
+    plugin.handle(FlutterMethodCall(methodName: "pendingEvents", arguments: nil)) { result in
+      XCTAssertEqual((result as? FlutterError)?.code, "unavailable")
+      resultExpectation.fulfill()
+    }
+
+    waitForExpectations(timeout: 2)
+  }
+
   func testPendingEventsAnswersTheQueuedEvents() {
     let directory = throwawayDirectory()
     let name = EventQueue(directory: directory).add(endpoint: .notifications, subscriptionId: nil, event: appOpened)

@@ -52,8 +52,9 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
   private lazy var eventQueue: EventQueue? = makeEventQueue()
 
   /// Runs the event queue's file work off the main thread, one call at a
-  /// time, in the order Dart asked.
-  private let eventQueueWork = DispatchQueue(label: "notification_backend.events")
+  /// time, in the order it was asked for: one queue for the whole process,
+  /// like Android's executor, so every plugin instance's calls are ordered.
+  private static let eventQueueWork = DispatchQueue(label: "notification_backend.events")
 
   /// Callers waiting for APNs to hand back a device token, keyed so a timeout
   /// only resolves its own request.
@@ -371,18 +372,18 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
     let subscriptionId = args["subscriptionId"] as? String
     onEventQueue(result) { queue in
       queue.add(endpoint: endpoint, subscriptionId: subscriptionId, event: event)
-        ?? FlutterError(code: "write_failed", message: "Could not queue the event", details: nil)
+        ?? FlutterError(code: "failed", message: "Could not queue the event", details: nil)
     }
   }
 
   /// Runs `work` on the event queue off the main thread and answers its
   /// result on the main thread, where Flutter expects answers.
-  private func onEventQueue(_ result: @escaping FlutterResult, _ work: @escaping (EventQueue) -> Any?) {
+  private func onEventQueue(_ result: @escaping FlutterResult, _ work: @escaping @Sendable (EventQueue) -> Any?) {
     guard let queue = eventQueue else {
       result(FlutterError(code: "unavailable", message: "The event queue's directory can't be opened", details: nil))
       return
     }
-    eventQueueWork.async {
+    Self.eventQueueWork.async {
       let answer = work(queue)
       DispatchQueue.main.async { result(answer) }
     }

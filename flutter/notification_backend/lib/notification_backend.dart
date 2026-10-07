@@ -464,20 +464,22 @@ class NotificationBackend {
   /// registration write. Errors go to [FlutterError.onError], like the resume
   /// sync's, and the events stay queued for the next call.
   void _sendQueuedEvents() {
-    final events = _events;
-    if (events == null) return;
+    if (_events == null) return;
     if (_sendingEvents != null) {
       _sendEventsAgain = true;
       return;
     }
-    _sendingEvents = _sendUntilNothingNew(events).whenComplete(() => _sendingEvents = null);
+    _sendingEvents = _sendUntilNothingNew().whenComplete(() => _sendingEvents = null);
   }
 
-  Future<void> _sendUntilNothingNew(EventService events) async {
+  Future<void> _sendUntilNothingNew() async {
     do {
       _sendEventsAgain = false;
       try {
-        await events.sendQueued(subscriptionId: await _subscriptions.getSubscriptionId());
+        // Read every round, together: an init() since the last round may have
+        // set up another application, whose subscription only its service
+        // may send under.
+        await _events!.sendQueued(_subscriptions.getSubscriptionId);
       } catch (error, stackTrace) {
         FlutterError.reportError(FlutterErrorDetails(
           exception: error,

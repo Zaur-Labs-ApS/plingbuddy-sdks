@@ -29,7 +29,9 @@ public struct QueuedEvent {
 /// backend allows.
 ///
 /// File names start with the creation time, so sorting them sorts the events
-/// oldest first.
+/// oldest first. Ages come from the names too, never from file dates, which
+/// Apple counts as a required-reason API. The directory is excluded from
+/// backups, so a restored device doesn't send another device's events.
 public final class EventQueue {
   static let directoryName = "notification_backend_events"
   static let defaultCapacity = 1000
@@ -115,11 +117,7 @@ public final class EventQueue {
         return nil
       }
       let data = try JSONSerialization.data(withJSONObject: body)
-      try fileManager.createDirectory(
-        at: directory,
-        withIntermediateDirectories: true,
-        attributes: [.protectionKey: Self.fileProtection]
-      )
+      try createDirectory()
       try data.write(to: temporaryURL, options: [.completeFileProtectionUntilFirstUserAuthentication])
       // On disk before the rename, so a power loss can't leave an event file
       // with nothing in it.
@@ -145,8 +143,8 @@ public final class EventQueue {
       let name = url.lastPathComponent
       if name.hasSuffix(Self.temporarySuffix) {
         // A fresh one may still be being written by the other process.
-        let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        if let modified, now.timeIntervalSince(modified) > Self.staleTemporaryFileAge {
+        let createdAt = Self.createdAt(String(name.dropLast(Self.temporarySuffix.count)))
+        if createdAt.map({ now.timeIntervalSince($0) > Self.staleTemporaryFileAge }) ?? true {
           try? fileManager.removeItem(at: url)
         }
         continue
@@ -179,11 +177,21 @@ public final class EventQueue {
     }
   }
 
-  private func listFiles() -> [URL] {
-    (try? fileManager.contentsOfDirectory(
+  private func createDirectory() throws {
+    guard !fileManager.fileExists(atPath: directory.path) else { return }
+    try fileManager.createDirectory(
       at: directory,
-      includingPropertiesForKeys: [.contentModificationDateKey]
-    )) ?? []
+      withIntermediateDirectories: true,
+      attributes: [.protectionKey: Self.fileProtection]
+    )
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    var excludedDirectory = directory
+    try? excludedDirectory.setResourceValues(values)
+  }
+
+  private func listFiles() -> [URL] {
+    (try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
   }
 
   /// Reads the event at `url`, deleting it if it's unreadable; nil if it's

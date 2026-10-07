@@ -430,11 +430,9 @@ class NotificationBackendPlugin internal constructor(
             return
         }
         val subscriptionId = call.argument<String>("subscriptionId")
-        backgroundExecutor.execute {
-            val name = eventQueue.add(endpoint, subscriptionId, JSONObject(event))
-            mainHandler.post {
-                if (name != null) result.success(name) else result.error("write_failed", "Could not queue the event", null)
-            }
+        inBackground(result) {
+            eventQueue.add(endpoint, subscriptionId, JSONObject(event))
+                ?: throw IOException("Could not queue the event")
         }
     }
 
@@ -450,12 +448,19 @@ class NotificationBackendPlugin internal constructor(
 
     /**
      * Runs [work] on [backgroundExecutor] and answers its result on the main
-     * thread, where Flutter expects answers.
+     * thread, where Flutter expects answers. An exception is answered as a
+     * `failed` error: uncaught on that thread, it would end the app's
+     * process, and Dart would wait for an answer forever.
      */
     private fun inBackground(result: Result, work: () -> Any?) {
         backgroundExecutor.execute {
-            val value = work()
-            mainHandler.post { result.success(value.takeUnless { it == Unit }) }
+            val answer = runCatching(work).onFailure { error -> Log.w(TAG, "Event queue call failed", error) }
+            mainHandler.post {
+                answer.fold(
+                    onSuccess = { value -> result.success(value.takeUnless { it == Unit }) },
+                    onFailure = { error -> result.error("failed", error.message, null) },
+                )
+            }
         }
     }
 

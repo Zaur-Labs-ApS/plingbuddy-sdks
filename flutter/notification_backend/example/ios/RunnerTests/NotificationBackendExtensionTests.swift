@@ -322,15 +322,43 @@ class EventQueueTests: XCTestCase {
     XCTAssertFalse(exists(notAnEventName))
   }
 
-  func testPendingDeletesStaleTemporaryFilesButKeepsFreshOnes() throws {
-    let stale = write("stale.json.tmp", "{")
-    try FileManager.default.setAttributes([.modificationDate: now - 120], ofItemAtPath: stale.path)
-    let fresh = write("fresh.json.tmp", "{")
-    try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: fresh.path)
+  private func temporaryFile(createdAt: Date) -> URL {
+    let millis = Int64((createdAt.timeIntervalSince1970 * 1000).rounded(.down))
+    return write(String(format: "%013lld", millis) + "-0a1b2c3d-0000-4000-8000-000000000000.json.tmp", "{")
+  }
+
+  func testPendingDeletesStaleTemporaryFilesButKeepsFreshOnesByTheTimeInTheirName() {
+    let stale = temporaryFile(createdAt: now - 120)
+    let fresh = temporaryFile(createdAt: now)
+    let unnamed = write("other.json.tmp", "{")
 
     XCTAssertTrue(queue().pending().isEmpty)
     XCTAssertFalse(exists(stale))
     XCTAssertTrue(exists(fresh))
+    XCTAssertFalse(exists(unnamed))
+  }
+
+  func testAddReturnsNilForAnEventJsonCantHold() {
+    let queue = queue()
+
+    XCTAssertNil(queue.add(endpoint: .devices, subscriptionId: nil, event: ["value": Double.nan]))
+    XCTAssertTrue(queue.pending().isEmpty)
+  }
+
+  func testAddReturnsNilWhenTheDirectoryCantBeCreated() {
+    try? FileManager.default.createDirectory(
+      at: directory.deletingLastPathComponent(),
+      withIntermediateDirectories: true
+    )
+    FileManager.default.createFile(atPath: directory.path, contents: Data("a file".utf8))
+
+    XCTAssertNil(queue().add(endpoint: .devices, subscriptionId: nil, event: deviceEvent("app_opened")))
+  }
+
+  func testTheQueueDirectoryIsExcludedFromBackups() throws {
+    queue().add(endpoint: .devices, subscriptionId: nil, event: deviceEvent("app_opened"))
+
+    XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
   }
 
   func testPendingIsEmptyBeforeAnythingWasAdded() {
@@ -474,8 +502,12 @@ class EventSenderTests: XCTestCase {
     XCTAssertEqual(events?.first?["event_type"] as? String, "received")
   }
 
-  func testSendIsSentOn204() {
-    XCTAssertEqual(send([received]), .sent)
+  func testSendIsSentOn200201And204() {
+    for status in [200, 201, 204] {
+      StubURLProtocol.answer = .success(status)
+
+      XCTAssertEqual(send([received]), .sent, "status \(status)")
+    }
   }
 
   func testSendIsRejectedOn400() {
@@ -485,7 +517,7 @@ class EventSenderTests: XCTestCase {
   }
 
   func testSendIsKeptOn5xxAndOtherStatuses() {
-    for status in [500, 502, 503, 404] {
+    for status in [500, 502, 503, 404, 202] {
       StubURLProtocol.answer = .success(status)
 
       XCTAssertEqual(send([received]), .kept, "status \(status)")

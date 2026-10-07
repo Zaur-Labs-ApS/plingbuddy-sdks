@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -1184,6 +1185,67 @@ void main() {
       expect(details.exception, isA<NotificationBackendException>());
       expect(details.library, 'notification_backend');
       expect(details.silent, isTrue);
+      expect(platform.queuedEvents, hasLength(1));
+    });
+
+    test('a round after a re-init with another application sends under that application', () async {
+      final firstAnswer = Completer<void>();
+      backend.answer(
+        'POST',
+        '/events/devices/',
+        () => firstAnswer.future.then((_) => http.Response('', 204)),
+        times: 1,
+      );
+      platform.token = 'device-token';
+      await queue('first');
+      await init(storedTokens: {...returningUser, scopeSPKey: '$applicationId@notifications.example.com'});
+      await pumpEventQueue();
+
+      await queue('second', stampedWith: null);
+      await backend.run(() => notificationBackend.init(applicationId: 'other-app', baseUrl: baseUrl));
+      firstAnswer.complete();
+      await pumpEventQueue();
+
+      final secondRound = backend.eventRequests('devices').last.body;
+      expect(secondRound['application_id'], 'other-app');
+      expect(secondRound['subscription_id'], 'subscription-uuid');
+    });
+
+    test('a failing native queue is reported and does not stop later sends', () async {
+      final reported = <FlutterErrorDetails>[];
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      platform.pendingEventsError = PlatformException(code: 'unavailable');
+      await queue('app_opened');
+
+      await init(storedTokens: returningUser);
+      await pumpEventQueue();
+
+      expect(reported.single.exception, isA<PlatformException>());
+      expect(backend.eventRequests('devices'), isEmpty);
+
+      platform.pendingEventsError = null;
+      await notificationBackend.askForPermission();
+      await pumpEventQueue();
+
+      expect(backend.eventRequests('devices'), hasLength(1));
+      expect(platform.queuedEvents, isEmpty);
+    });
+
+    test('a batch that could not be removed after sending stays queued and is reported', () async {
+      final reported = <FlutterErrorDetails>[];
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      platform.removeEventsError = PlatformException(code: 'unavailable');
+      await queue('app_opened');
+
+      await init(storedTokens: returningUser);
+      await pumpEventQueue();
+
+      expect(backend.eventRequests('devices'), hasLength(1));
+      expect(reported.single.exception, isA<PlatformException>());
       expect(platform.queuedEvents, hasLength(1));
     });
 

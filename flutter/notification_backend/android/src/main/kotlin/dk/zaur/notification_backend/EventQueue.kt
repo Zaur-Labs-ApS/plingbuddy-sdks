@@ -78,8 +78,11 @@ internal class EventQueue(
         val temporaryFile = File(directory, name + TEMPORARY_SUFFIX)
         try {
             directory.mkdirs()
+            // Android's JSONObject answers null instead of throwing for a value
+            // JSON can't hold, such as NaN.
+            val text: String = body.toString() ?: throw IOException("The event isn't valid JSON")
             FileOutputStream(temporaryFile).use { output ->
-                output.write(body.toString().toByteArray(Charsets.UTF_8))
+                output.write(text.toByteArray(Charsets.UTF_8))
                 // On disk before the rename, so a power loss can't leave an
                 // event file with nothing in it.
                 output.fd.sync()
@@ -103,8 +106,11 @@ internal class EventQueue(
         val events = mutableListOf<QueuedEvent>()
         for (file in listFiles().sortedBy { it.name }) {
             if (file.name.endsWith(TEMPORARY_SUFFIX)) {
-                // A fresh one may still be being written by another thread.
-                if (now - file.lastModified() > STALE_TEMPORARY_FILE_MILLIS) file.delete()
+                // Aged by the time in its name, like events, rather than by the
+                // file's date. A fresh one may still be being written by
+                // another thread.
+                val createdAt = createdAt(file.name.removeSuffix(TEMPORARY_SUFFIX))
+                if (createdAt == null || now - createdAt > STALE_TEMPORARY_FILE_MILLIS) file.delete()
                 continue
             }
             val createdAt = createdAt(file.name)

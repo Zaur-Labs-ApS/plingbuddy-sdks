@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -139,21 +140,39 @@ internal class EventQueueTest {
         assertFalse(notAnEventName.exists())
     }
 
+    private fun temporaryFile(createdAt: Long) = File(
+        directory,
+        String.format(java.util.Locale.ROOT, "%013d-0a1b2c3d-0000-4000-8000-000000000000.json.tmp", createdAt),
+    ).apply { writeText("{") }
+
     @Test
-    fun pending_deletesStaleTemporaryFilesButKeepsFreshOnes() {
+    fun pending_deletesStaleTemporaryFilesButKeepsFreshOnes_byTheTimeInTheirName() {
         directory.mkdirs()
-        val stale = File(directory, "stale.json.tmp").apply {
-            writeText("{")
-            setLastModified(now - TimeUnit.MINUTES.toMillis(2))
-        }
-        val fresh = File(directory, "fresh.json.tmp").apply {
-            writeText("{")
-            setLastModified(now)
-        }
+        val stale = temporaryFile(now - TimeUnit.MINUTES.toMillis(2))
+        val fresh = temporaryFile(now)
+        val unnamed = File(directory, "other.json.tmp").apply { writeText("{") }
 
         assertTrue(queue().pending().isEmpty())
         assertFalse(stale.exists())
         assertTrue(fresh.exists())
+        assertFalse(unnamed.exists())
+    }
+
+    @Test
+    fun add_returnsNullForAnEventJsonCantHold() {
+        val queue = queue()
+
+        assertNull(queue.add(EventEndpoint.DEVICES, "subscription-id", JSONObject(mapOf("value" to Double.NaN))))
+        assertTrue(queue.pending().isEmpty())
+        assertTrue(directory.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun add_returnsNullWhenTheDirectoryCantBeCreated() {
+        directory.parentFile!!.mkdirs()
+        directory.writeText("a file where the directory should be")
+
+        assertNull(queue().add(EventEndpoint.DEVICES, "subscription-id", deviceEvent("app_opened")))
     }
 
     @Test

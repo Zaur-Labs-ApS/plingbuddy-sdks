@@ -2,7 +2,7 @@ import Foundation
 
 /// What became of a batch of events sent to the backend.
 public enum SendOutcome {
-  /// Stored: drop the batch.
+  /// Stored (200, 201 or 204): drop the batch.
   case sent
   /// Refused with a 400, which sending it again would get too: drop the batch.
   case rejected
@@ -20,13 +20,19 @@ public final class EventSender {
     self.session = session
   }
 
-  /// Creates a sender with its own session, which gives up after 10 seconds,
-  /// well within the time iOS gives a Notification Service Extension.
-  public convenience init() {
+  /// One session for every sender in the process, which gives up after 10
+  /// seconds, well within the time iOS gives a Notification Service
+  /// Extension. Shared, so reporting many events doesn't pile up sessions.
+  private static let sharedSession: URLSession = {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.timeoutIntervalForRequest = 10
     configuration.timeoutIntervalForResource = 10
-    self.init(session: URLSession(configuration: configuration))
+    return URLSession(configuration: configuration)
+  }()
+
+  /// Creates a sender on the process's shared session.
+  public convenience init() {
+    self.init(session: Self.sharedSession)
   }
 
   /// Sends `events` for `endpoint` under the application and subscription in
@@ -60,8 +66,9 @@ public final class EventSender {
         completion(.kept)
         return
       }
+      // The same successes Dart accepts, so both senders treat an answer alike.
       switch status {
-      case 200..<300: completion(.sent)
+      case 200, 201, 204: completion(.sent)
       case 400: completion(.rejected)
       default: completion(.kept)
       }

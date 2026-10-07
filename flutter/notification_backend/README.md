@@ -319,7 +319,7 @@ All of it is linked to the recipient, used only to deliver notifications, and ne
 
 **Provided by your app:** `externalId`, everything in `RecipientData` (email, country, language, time zone, metadata) and `SubscriptionData.deviceProperties`. You decide whether to send these, so you declare them.
 
-**Kept on the device:** with an App Group set up for the [notification service extension](#ios-notification-service-extension), the plugin stores the application id, the service URL and this device's subscription id there, so the extension can read them. Nothing new is sent off the device for this.
+**Kept on the device:** with an App Group set up for the [notification service extension](#ios-notification-service-extension), the plugin stores the application id, the service URL and this device's subscription id there, so the extension can read them. On Android it keeps the same three in the app's private storage, so the plugin can use them while the app isn't running. Nothing new is sent off the device for this.
 
 ### App Store privacy label
 

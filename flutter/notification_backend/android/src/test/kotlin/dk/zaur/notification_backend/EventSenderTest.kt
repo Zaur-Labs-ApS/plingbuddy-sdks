@@ -63,8 +63,12 @@ internal class EventSenderTest {
     }
 
     @Test
-    fun send_isSentOn204() {
-        assertEquals(SendOutcome.SENT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))
+    fun send_isSentOn200_201And204() {
+        for (status in listOf(200, 201, 204)) {
+            transport.status = status
+
+            assertEquals(SendOutcome.SENT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))
+        }
     }
 
     @Test
@@ -75,8 +79,8 @@ internal class EventSenderTest {
     }
 
     @Test
-    fun send_isKeptOn5xxAndOtherStatuses() {
-        for (status in listOf(500, 502, 503, 404)) {
+    fun send_isKeptOn5xxAndOtherStatuses_likeDart() {
+        for (status in listOf(500, 502, 503, 404, 202)) {
             transport.status = status
 
             assertEquals(SendOutcome.KEPT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))

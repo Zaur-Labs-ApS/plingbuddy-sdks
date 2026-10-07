@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
 
 /** What became of a batch of events sent to the backend. */
 internal enum class SendOutcome {
-    /** Stored: drop the batch. */
+    /** Stored (200, 201 or 204): drop the batch. */
     SENT,
 
     /** Refused with a 400, which sending it again would get too: drop the batch. */
@@ -55,7 +55,8 @@ internal class EventSender(private val transport: EventTransport = HttpEventTran
             return SendOutcome.KEPT
         }
         return when (status) {
-            in 200..299 -> SendOutcome.SENT
+            // The same successes Dart accepts, so both senders treat an answer alike.
+            200, 201, 204 -> SendOutcome.SENT
             400 -> SendOutcome.REJECTED
             else -> SendOutcome.KEPT
         }

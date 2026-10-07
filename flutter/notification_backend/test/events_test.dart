@@ -15,7 +15,7 @@ void main() {
 
     test('has milliseconds and the offset it was given', () {
       expect(occurredAt(instant, offset: const Duration(hours: 2)), '2026-10-07T11:30:00.123+02:00');
-      expect(occurredAt(instant, offset: Duration.zero), '2026-10-07T09:30:00.123+00:00');
+      expect(occurredAt(instant, offset: Duration.zero), '2026-10-07T09:30:00.123Z');
     });
 
     test('writes negative and half-hour offsets', () {
@@ -51,7 +51,7 @@ void main() {
     test('sends a batch under the base URL with the application and subscription', () async {
       await queue('notifications', notificationEvent('received'));
 
-      await service.sendQueued(subscriptionId: subscriptionId);
+      await service.sendQueued(() async => subscriptionId);
 
       final request = backend.eventRequests('notifications').single;
       expect(request.url.toString(), 'https://notifications.example.com/push/sdk/v1/events/notifications/');
@@ -68,7 +68,7 @@ void main() {
         await queue('devices', deviceEvent('app_opened'));
       }
 
-      await service.sendQueued(subscriptionId: subscriptionId);
+      await service.sendQueued(() async => subscriptionId);
 
       expect(batchSizes('devices'), [100, 100, 50]);
       expect(platform.queuedEvents, isEmpty);
@@ -78,7 +78,7 @@ void main() {
       await queue('devices', deviceEvent('app_opened'));
       await queue('notifications', notificationEvent('opened'));
 
-      await service.sendQueued(subscriptionId: subscriptionId);
+      await service.sendQueued(() async => subscriptionId);
 
       expect(backend.requests.map((request) => request.path), [
         '/push/sdk/v1/events/notifications/',
@@ -89,7 +89,7 @@ void main() {
     test('sends nothing and keeps the events while there is no subscription', () async {
       await queue('devices', deviceEvent('permission_denied'), stampedWith: null);
 
-      await service.sendQueued(subscriptionId: null);
+      await service.sendQueued(() async => null);
 
       expect(backend.requests, isEmpty);
       expect(platform.queuedEvents, hasLength(1));
@@ -98,7 +98,7 @@ void main() {
     test('sends events queued without a subscription under the current one', () async {
       await queue('devices', deviceEvent('permission_denied'), stampedWith: null);
 
-      await service.sendQueued(subscriptionId: subscriptionId);
+      await service.sendQueued(() async => subscriptionId);
 
       expect(backend.eventRequests('devices').single.body['subscription_id'], subscriptionId);
       expect(platform.queuedEvents, isEmpty);
@@ -108,9 +108,21 @@ void main() {
       await queue('notifications', notificationEvent('received'), stampedWith: 'replaced-subscription');
       await queue('notifications', notificationEvent('opened'));
 
-      await service.sendQueued(subscriptionId: subscriptionId);
+      await service.sendQueued(() async => subscriptionId);
 
       expect(backend.eventRequests('notifications').single.body['events'], [notificationEvent('opened')]);
+      expect(platform.queuedEvents, isEmpty);
+    });
+
+    test('reads the stored subscription after taking the snapshot', () async {
+      // The subscription changes between the two reads, and native code has
+      // already queued an event under the new one.
+      final storedIds = ['old-subscription', 'new-subscription'].iterator;
+      await queue('notifications', notificationEvent('received'), stampedWith: 'new-subscription');
+
+      await service.sendQueued(() async => (storedIds..moveNext()).current);
+
+      expect(backend.eventRequests('notifications').single.body['subscription_id'], 'new-subscription');
       expect(platform.queuedEvents, isEmpty);
     });
 
@@ -118,7 +130,7 @@ void main() {
       backend.unknownSubscriptionIds.add(subscriptionId);
       await queue('devices', deviceEvent('app_opened'));
 
-      await service.sendQueued(subscriptionId: subscriptionId);
+      await service.sendQueued(() async => subscriptionId);
 
       expect(backend.eventRequests('devices'), hasLength(1));
       expect(platform.queuedEvents, isEmpty);
@@ -129,7 +141,7 @@ void main() {
       await queue('devices', deviceEvent('app_opened'));
 
       await expectLater(
-        service.sendQueued(subscriptionId: subscriptionId),
+        service.sendQueued(() async => subscriptionId),
         throwsA(isA<NotificationBackendException>().having((error) => error.statusCode, 'statusCode', isNull)),
       );
 
@@ -140,7 +152,7 @@ void main() {
       backend.answer('POST', '/events/devices/', () => FakeBackend.html(500));
       await queue('devices', deviceEvent('app_opened'));
 
-      await expectLater(service.sendQueued(subscriptionId: subscriptionId), throwsA(isA<NotificationBackendException>()));
+      await expectLater(service.sendQueued(() async => subscriptionId), throwsA(isA<NotificationBackendException>()));
 
       expect(platform.queuedEvents, hasLength(1));
     });
@@ -152,7 +164,7 @@ void main() {
       }
       await queue('devices', deviceEvent('app_opened'));
 
-      await expectLater(service.sendQueued(subscriptionId: subscriptionId), throwsA(isA<NotificationBackendException>()));
+      await expectLater(service.sendQueued(() async => subscriptionId), throwsA(isA<NotificationBackendException>()));
 
       expect(batchSizes('notifications'), [100]);
       expect(batchSizes('devices'), [1]);
@@ -164,7 +176,7 @@ void main() {
       backend.answer('POST', '/events/devices/', () => FakeBackend.html(503), times: 1);
       await queue('devices', deviceEvent('app_opened'));
 
-      await service.sendQueued(subscriptionId: subscriptionId);
+      await service.sendQueued(() async => subscriptionId);
 
       expect(backend.eventRequests('devices'), hasLength(2));
       expect(platform.queuedEvents, isEmpty);

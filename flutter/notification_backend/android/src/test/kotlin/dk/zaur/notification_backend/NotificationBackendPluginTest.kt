@@ -277,6 +277,25 @@ internal class NotificationBackendPluginTest {
     }
 
     @Test
+    fun queueEvent_thatCantBeSaved_isAnError() {
+        val result = callInBackground(
+            "queueEvent",
+            mapOf("endpoint" to "devices", "event" to mapOf("value" to Double.NaN)),
+        )
+
+        Mockito.verify(result).error(Mockito.eq("failed"), Mockito.anyString(), Mockito.isNull())
+        assertTrue(EventQueue(application).pending().isEmpty())
+    }
+
+    @Test
+    fun queueEvent_thatThrows_isAnErrorInsteadOfACrash() {
+        // JSONObject refuses a null key with a NullPointerException.
+        val result = callInBackground("queueEvent", mapOf("endpoint" to "devices", "event" to mapOf(null to "value")))
+
+        Mockito.verify(result).error(Mockito.eq("failed"), Mockito.any(), Mockito.isNull())
+    }
+
+    @Test
     fun pendingEvents_answersTheQueuedEventsOldestFirst() {
         val now = System.currentTimeMillis()
         val first = EventQueue(application, clock = { now })

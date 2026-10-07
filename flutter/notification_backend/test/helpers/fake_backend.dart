@@ -238,6 +238,10 @@ class FakeNotificationBackendPlatform
   int _queuedEventCount = 0;
   int pendingEventsCalls = 0;
 
+  /// Thrown by [pendingEvents] and [removeEvents] instead of answering, when set.
+  Object? pendingEventsError;
+  Object? removeEventsError;
+
   @override
   Future<String> queueEvent({required String endpoint, String? subscriptionId, required Map<String, Object?> event}) async {
     final name = 'event-${_queuedEventCount++}';
@@ -248,11 +252,15 @@ class FakeNotificationBackendPlatform
   @override
   Future<List<QueuedEvent>> pendingEvents() async {
     pendingEventsCalls++;
+    final error = pendingEventsError;
+    if (error != null) throw error;
     return List.of(queuedEvents);
   }
 
   @override
   Future<void> removeEvents(List<String> names) async {
+    final error = removeEventsError;
+    if (error != null) throw error;
     queuedEvents.removeWhere((event) => names.contains(event.name));
   }
 }
