@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +30,7 @@ import kotlin.test.assertTrue
 internal class NotificationDisplayerTest {
     private lateinit var application: Application
     private lateinit var notificationManager: NotificationManager
+    private lateinit var imageLoader: FakeImageLoader
     private lateinit var displayer: NotificationDisplayer
 
     @Before
@@ -37,7 +39,8 @@ internal class NotificationDisplayerTest {
         notificationManager = application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         shadowOf(notificationManager).setNotificationsEnabled(true)
         registerLaunchActivity()
-        displayer = NotificationDisplayer(application, SeenNotificationIds(application))
+        imageLoader = FakeImageLoader()
+        displayer = NotificationDisplayer(application, SeenNotificationIds(application), imageLoader)
     }
 
     @Test
@@ -108,7 +111,7 @@ internal class NotificationDisplayerTest {
         displayer.show(message(notificationId = "id-1"))
         notificationManager.cancelAll()
 
-        val outcome = NotificationDisplayer(application, SeenNotificationIds(application))
+        val outcome = NotificationDisplayer(application, SeenNotificationIds(application), imageLoader)
             .show(message(notificationId = "id-1"))
 
         assertEquals(DisplayOutcome.Duplicate, outcome)
@@ -185,6 +188,40 @@ internal class NotificationDisplayerTest {
     }
 
     @Test
+    fun show_showsTheLoadedImageAsABigPicture() {
+        imageLoader.image = Bitmap.createBitmap(100, 50, Bitmap.Config.ARGB_8888)
+
+        displayer.show(message(notificationId = "id-1", imageUrl = "https://example.com/picture.png"))
+
+        assertEquals(listOf("https://example.com/picture.png"), imageLoader.requestedUrls)
+        val extras = notificationManager.activeNotifications.single().notification.extras
+        assertEquals(BIG_PICTURE_TEMPLATE, extras.getString(Notification.EXTRA_TEMPLATE))
+        assertEquals("Body", extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT).toString())
+    }
+
+    @Test
+    fun show_showsTextOnlyWhenTheImageDoesNotLoad() {
+        imageLoader.image = null
+
+        val outcome = displayer.show(message(notificationId = "id-1", imageUrl = "https://example.com/picture.png"))
+
+        assertEquals(DisplayOutcome.Displayed, outcome)
+        val extras = notificationManager.activeNotifications.single().notification.extras
+        assertEquals(BIG_TEXT_TEMPLATE, extras.getString(Notification.EXTRA_TEMPLATE))
+    }
+
+    @Test
+    fun show_loadsNoImageForANotificationItDoesNotShow() {
+        displayer.show(message(notificationId = "id-1"))
+        shadowOf(notificationManager).setNotificationsEnabled(false)
+
+        displayer.show(message(notificationId = "id-1", imageUrl = "https://example.com/duplicate.png"))
+        displayer.show(message(notificationId = "id-2", imageUrl = "https://example.com/suppressed.png"))
+
+        assertTrue(imageLoader.requestedUrls.isEmpty())
+    }
+
+    @Test
     @Config(sdk = [24])
     fun show_postsWithoutAChannelBeforeAndroid8() {
         val outcome = displayer.show(message(notificationId = "id-1"))
@@ -197,7 +234,8 @@ internal class NotificationDisplayerTest {
         notificationId: String?,
         title: String? = "Title",
         body: String? = "Body",
-    ) = PushMessage(notificationId = notificationId, title = title, body = body, imageUrl = null)
+        imageUrl: String? = null,
+    ) = PushMessage(notificationId = notificationId, title = title, body = body, imageUrl = imageUrl)
 
     private fun tapIntent(tag: String): Intent {
         val posted = notificationManager.activeNotifications.single { it.tag == tag }
@@ -217,5 +255,18 @@ internal class NotificationDisplayerTest {
 
     private companion object {
         const val LAUNCH_ACTIVITY = "dk.zaur.example.MainActivity"
+        const val BIG_PICTURE_TEMPLATE = "android.app.Notification\$BigPictureStyle"
+        const val BIG_TEXT_TEMPLATE = "android.app.Notification\$BigTextStyle"
+    }
+}
+
+/** Answers every load with [image] and records the requested URLs. */
+private class FakeImageLoader : ImageLoader {
+    var image: Bitmap? = null
+    val requestedUrls = mutableListOf<String>()
+
+    override fun load(url: String): Bitmap? {
+        requestedUrls.add(url)
+        return image
     }
 }

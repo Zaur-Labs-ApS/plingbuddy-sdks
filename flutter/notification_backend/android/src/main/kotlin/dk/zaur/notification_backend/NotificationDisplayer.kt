@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
@@ -66,10 +67,12 @@ internal fun ensureNotificationChannel(context: Context) {
  *
  * @param context Any context; the application context is used.
  * @param seenIds The ids of notifications already received, to skip duplicates.
+ * @param imageLoader Loads a message's picture.
  */
 internal class NotificationDisplayer(
     context: Context,
     private val seenIds: SeenNotificationIds,
+    private val imageLoader: ImageLoader,
 ) {
     private val context = context.applicationContext
     private val notificationManager = NotificationManagerCompat.from(this.context)
@@ -81,6 +84,10 @@ internal class NotificationDisplayer(
      * The backend's notification id is the notification's tag, so it's the
      * notification's identity. A message without one, from another sender, gets
      * a random tag and is never treated as a duplicate.
+     *
+     * Blocks while the message's picture loads, so don't call it on the main
+     * thread. Without a picture, or if it can't be loaded, the notification is
+     * shown with text only.
      *
      * @return What was done with the message.
      */
@@ -104,11 +111,12 @@ internal class NotificationDisplayer(
         }
 
         val tag = notificationId ?: UUID.randomUUID().toString()
-        notificationManager.notify(tag, NOTIFICATION_NUMBER, buildNotification(message, tag))
+        val image = message.imageUrl?.let(imageLoader::load)
+        notificationManager.notify(tag, NOTIFICATION_NUMBER, buildNotification(message, tag, image))
         return DisplayOutcome.Displayed
     }
 
-    private fun buildNotification(message: PushMessage, tag: String): Notification {
+    private fun buildNotification(message: PushMessage, tag: String, image: Bitmap?): Notification {
         val builder = NotificationCompat.Builder(context, NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(R.drawable.notification_backend_ic_notification)
             .setContentTitle(message.title)
@@ -122,6 +130,17 @@ internal class NotificationDisplayer(
 
         val color = ContextCompat.getColor(context, R.color.notification_backend_color)
         if (Color.alpha(color) != 0) builder.setColor(color)
+
+        if (image != null) {
+            // Collapsed: a thumbnail. Expanded: the full picture, with the body
+            // as its caption, and no thumbnail repeating it.
+            builder.setLargeIcon(image).setStyle(
+                NotificationCompat.BigPictureStyle()
+                    .bigPicture(image)
+                    .bigLargeIcon(null as Bitmap?)
+                    .setSummaryText(message.body),
+            )
+        }
 
         openAppIntent(message.notificationId, tag)?.let(builder::setContentIntent)
         return builder.build()
