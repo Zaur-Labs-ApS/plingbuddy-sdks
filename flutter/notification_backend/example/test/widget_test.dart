@@ -39,6 +39,16 @@ class FakeNotificationBackendPlatform
 
   @override
   Future<void> shareState({required String applicationId, required String baseUrl, String? subscriptionId}) async {}
+
+  @override
+  Future<String> queueEvent({required String endpoint, String? subscriptionId, required Map<String, Object?> event}) async =>
+      'event';
+
+  @override
+  Future<List<QueuedEvent>> pendingEvents() async => const [];
+
+  @override
+  Future<void> removeEvents(List<String> names) async {}
 }
 
 void main() {

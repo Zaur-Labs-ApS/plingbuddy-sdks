@@ -136,4 +136,51 @@ void main() {
       );
     });
   });
+
+  group('event queue', () {
+    test('queueEvent sends the event and returns its name', () async {
+      nativeResult = 'event-name';
+
+      final name = await platform.queueEvent(
+        endpoint: 'devices',
+        subscriptionId: 'subscription-id',
+        event: {'event_type': 'app_opened'},
+      );
+
+      expect(name, 'event-name');
+      expect(calls.single.method, 'queueEvent');
+      expect(calls.single.arguments, {
+        'endpoint': 'devices',
+        'subscriptionId': 'subscription-id',
+        'event': {'event_type': 'app_opened'},
+      });
+    });
+
+    test('pendingEvents reads the queued events', () async {
+      nativeResult = [
+        {
+          'name': 'event-name',
+          'endpoint': 'notifications',
+          'subscriptionId': null,
+          'event': {'notification_id': 'notification-id', 'event_type': 'received'},
+        },
+      ];
+
+      final events = await platform.pendingEvents();
+
+      expect(events.single.name, 'event-name');
+      expect(events.single.endpoint, 'notifications');
+      expect(events.single.subscriptionId, isNull);
+      expect(events.single.event, {'notification_id': 'notification-id', 'event_type': 'received'});
+    });
+
+    test('removeEvents sends the names', () async {
+      nativeResult = null;
+
+      await platform.removeEvents(['first', 'second']);
+
+      expect(calls.single.method, 'removeEvents');
+      expect(calls.single.arguments, {'names': ['first', 'second']});
+    });
+  });
 }

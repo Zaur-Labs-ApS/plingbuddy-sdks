@@ -54,4 +54,34 @@ class MethodChannelNotificationBackend extends NotificationBackendPlatform {
       'subscriptionId': subscriptionId,
     });
   }
+
+  @override
+  Future<String> queueEvent({required String endpoint, String? subscriptionId, required Map<String, Object?> event}) async {
+    final name = await methodChannel.invokeMethod<String>('queueEvent', {
+      'endpoint': endpoint,
+      'subscriptionId': subscriptionId,
+      'event': event,
+    });
+    if (name == null) throw StateError('queueEvent answered without a name');
+    return name;
+  }
+
+  @override
+  Future<List<QueuedEvent>> pendingEvents() async {
+    final events = await methodChannel.invokeListMethod<Map<Object?, Object?>>('pendingEvents') ?? const [];
+    return [
+      for (final event in events)
+        QueuedEvent(
+          name: event['name'] as String,
+          endpoint: event['endpoint'] as String,
+          subscriptionId: event['subscriptionId'] as String?,
+          event: Map<String, Object?>.from(event['event'] as Map),
+        ),
+    ];
+  }
+
+  @override
+  Future<void> removeEvents(List<String> names) {
+    return methodChannel.invokeMethod<void>('removeEvents', {'names': names});
+  }
 }

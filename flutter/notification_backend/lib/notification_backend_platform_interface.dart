@@ -77,4 +77,40 @@ abstract class NotificationBackendPlatform extends PlatformInterface {
   Future<void> shareState({required String applicationId, required String baseUrl, String? subscriptionId}) {
     return Future.value();
   }
+
+  /// Adds [event] to the native event queue, stamped with [subscriptionId]
+  /// (null if the device has none yet), to be sent to [endpoint]
+  /// (`notifications` or `devices`). Returns the queued event's name.
+  Future<String> queueEvent({required String endpoint, String? subscriptionId, required Map<String, Object?> event}) {
+    throw UnimplementedError('queueEvent() has not been implemented.');
+  }
+
+  /// Returns the events in the native event queue, oldest first. Events too
+  /// old to send are dropped first.
+  Future<List<QueuedEvent>> pendingEvents() {
+    throw UnimplementedError('pendingEvents() has not been implemented.');
+  }
+
+  /// Removes the queued events called [names], for example once they're sent.
+  Future<void> removeEvents(List<String> names) {
+    throw UnimplementedError('removeEvents() has not been implemented.');
+  }
+}
+
+/// An event waiting in the native event queue.
+class QueuedEvent {
+  /// Creates a queued event; the native side gives each one its [name].
+  const QueuedEvent({required this.name, required this.endpoint, this.subscriptionId, required this.event});
+
+  /// Identifies the event in the queue, for [NotificationBackendPlatform.removeEvents].
+  final String name;
+
+  /// The backend endpoint it's sent to: `notifications` or `devices`.
+  final String endpoint;
+
+  /// The subscription the event happened on, or null if the device had none.
+  final String? subscriptionId;
+
+  /// The event as the backend takes it, e.g. `event_type` and `occurred_at`.
+  final Map<String, Object?> event;
 }

@@ -29,6 +29,10 @@ class RecordedRequest {
 /// `environment` unless an Apple one has `sandbox` or `production` and any
 /// other has none.
 ///
+/// Both events endpoints answer 204, or like the backend a 400 keyed
+/// `subscription_id` for a subscription in [unknownSubscriptionIds], and a 400
+/// keyed `events` for an empty batch, one over 100, or a malformed event.
+///
 /// [answer] overrides the answer for matching requests, e.g. to return an
 /// error or throw a network error.
 class FakeBackend {
@@ -41,6 +45,9 @@ class FakeBackend {
   String recipientUuid;
   String subscriptionUuid;
   int registerStatus;
+
+  /// Subscriptions the events endpoints answer "Subscription not found." for.
+  final Set<String> unknownSubscriptionIds = {};
   final List<RecordedRequest> requests = [];
   final List<_Answer> _answers = [];
 
@@ -76,8 +83,31 @@ class FakeBackend {
       }
       return json(registerStatus, {'uuid': subscriptionUuid});
     }
+    if (request.url.path.endsWith('/events/notifications/') || request.url.path.endsWith('/events/devices/')) {
+      return _answerEvents(requests.last.body, notifications: request.url.path.endsWith('/events/notifications/'));
+    }
     return http.Response('', 204);
   });
+
+  http.Response _answerEvents(Map body, {required bool notifications}) {
+    final subscriptionId = body['subscription_id'];
+    if (subscriptionId is! String || subscriptionId.isEmpty || unknownSubscriptionIds.contains(subscriptionId)) {
+      return json(400, {'subscription_id': ['Subscription not found.']});
+    }
+    final events = body['events'];
+    final requiredFields = notifications ? const ['notification_id', 'event_type', 'occurred_at'] : const ['event_type', 'occurred_at'];
+    final wellFormed = events is List &&
+        events.isNotEmpty &&
+        events.length <= 100 &&
+        events.every((event) => event is Map && requiredFields.every((field) => event[field] is String));
+    if (!wellFormed) {
+      return json(400, {'events': ['The batch must have 1 to 100 well-formed events.']});
+    }
+    return http.Response('', 204);
+  }
+
+  /// The events requests sent to [endpoint] (`notifications` or `devices`).
+  List<RecordedRequest> eventRequests(String endpoint) => requestsTo('POST', '/events/$endpoint/');
 
   /// Answers later [method] requests whose path ends with [pathSuffix] with
   /// [respond]'s response, or the error it throws: the next [times] ones, or
@@ -201,4 +231,36 @@ class FakeNotificationBackendPlatform
     if (error != null) throw error;
     sharedStates.add({'applicationId': applicationId, 'baseUrl': baseUrl, 'subscriptionId': subscriptionId});
   }
+
+  /// The native event queue, oldest first. It outlives a [NotificationBackend]
+  /// instance, like the files on a device, so a relaunch sees what's left.
+  final List<QueuedEvent> queuedEvents = [];
+  int _queuedEventCount = 0;
+  int pendingEventsCalls = 0;
+
+  @override
+  Future<String> queueEvent({required String endpoint, String? subscriptionId, required Map<String, Object?> event}) async {
+    final name = 'event-${_queuedEventCount++}';
+    queuedEvents.add(QueuedEvent(name: name, endpoint: endpoint, subscriptionId: subscriptionId, event: event));
+    return name;
+  }
+
+  @override
+  Future<List<QueuedEvent>> pendingEvents() async {
+    pendingEventsCalls++;
+    return List.of(queuedEvents);
+  }
+
+  @override
+  Future<void> removeEvents(List<String> names) async {
+    queuedEvents.removeWhere((event) => names.contains(event.name));
+  }
 }
+
+/// A device event of [eventType], as the backend takes it.
+Map<String, Object?> deviceEvent(String eventType) =>
+    {'event_type': eventType, 'occurred_at': '2026-10-07T11:30:00.000+02:00'};
+
+/// A notification event of [eventType] for [notificationId], as the backend takes it.
+Map<String, Object?> notificationEvent(String eventType, {String notificationId = 'notification-id'}) =>
+    {'notification_id': notificationId, 'event_type': eventType, 'occurred_at': '2026-10-07T11:30:00.000+02:00'};
