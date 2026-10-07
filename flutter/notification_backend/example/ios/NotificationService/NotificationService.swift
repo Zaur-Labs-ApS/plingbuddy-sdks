@@ -11,13 +11,15 @@ class NotificationService: UNNotificationServiceExtension {
     withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
   ) {
     // Shows in Console.app that the extension ran and can read what the app
-    // shared through the App Group.
+    // shared through the App Group. Never log the subscription id: with the
+    // application id, it's what the service accepts as the device's credential,
+    // and device logs are kept and can be read by anyone with the device.
     if let notificationId = NotificationBackendExtension.notificationId(from: request.content.userInfo) {
-      let subscriptionId = SharedStateStore.forAppGroup()?.read()?.subscriptionId
+      let hasSubscription = SharedStateStore.forAppGroup()?.read() != nil
       NSLog(
-        "notification_backend example: received %@ for subscription %@",
+        "notification_backend example: received %@, %@",
         notificationId,
-        subscriptionId ?? "none (is the App Group set up?)"
+        hasSubscription ? "subscription shared" : "no subscription shared (is the App Group set up?)"
       )
     }
 

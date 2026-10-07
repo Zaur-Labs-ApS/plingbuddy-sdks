@@ -70,8 +70,9 @@ abstract class NotificationBackendPlatform extends PlatformInterface {
   /// Info.plist. A null [subscriptionId] removes the shared state. Does
   /// nothing if the app has no App Group.
   ///
-  /// iOS only: Android has no such method.
+  /// iOS only: Android has no such method. The extension is optional, so
+  /// unlike the other methods this one does nothing by default.
   Future<void> shareState({required String applicationId, required String baseUrl, String? subscriptionId}) {
-    throw UnimplementedError('shareState() has not been implemented.');
+    return Future.value();
   }
 }

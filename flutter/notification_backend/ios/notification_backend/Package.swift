@@ -24,6 +24,11 @@ let package = Package(
             dependencies: ["notification_backend_extension"],
             resources: [
                 .process("PrivacyInfo.xcprivacy")
+            ],
+            // Tells the plugin to import the extension's module. CocoaPods
+            // compiles those sources into the plugin instead.
+            swiftSettings: [
+                .define("NOTIFICATION_BACKEND_EXTENSION_MODULE")
             ]
         ),
         .target(

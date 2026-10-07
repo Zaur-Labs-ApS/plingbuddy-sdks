@@ -2,9 +2,9 @@ import Flutter
 import UIKit
 import UserNotifications
 
-// CocoaPods compiles the extension's sources into this module; the Swift
-// package builds them as a module of their own.
-#if canImport(notification_backend_extension)
+// The Swift package builds the extension's sources as a module of their own
+// and defines this flag; CocoaPods compiles them into this module.
+#if NOTIFICATION_BACKEND_EXTENSION_MODULE
   import notification_backend_extension
 #endif
 
@@ -40,7 +40,11 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
   private let tokenRequestTimeout: TimeInterval
   private let presenter: @MainActor () -> UIViewController?
   private let provisioningProfile: @MainActor () -> Data?
-  private let sharedStateStore: SharedStateStore?
+  private let makeSharedStateStore: @MainActor () -> SharedStateStore?
+
+  /// Created on the first `shareState`, so app launch doesn't wait for the
+  /// App Group container lookup. Nil if the app has no usable App Group.
+  private lazy var sharedStateStore: SharedStateStore? = makeSharedStateStore()
 
   /// Callers waiting for APNs to hand back a device token, keyed so a timeout
   /// only resolves its own request.
@@ -62,8 +66,9 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
   ///   - presenter: Returns the view controller to show the Settings alert on.
   ///   - provisioningProfile: Returns the app's `embedded.mobileprovision`, or
   ///     nil if it has none (App Store builds).
-  ///   - sharedStateStore: Where the state for the app's Notification Service
-  ///     Extension goes, or nil if the app has no App Group for it.
+  ///   - sharedStateStore: Returns where the state for the app's Notification
+  ///     Service Extension goes, or nil if the app has no App Group for it.
+  ///     Called once, on the first `shareState`.
   init(
     notificationCenter: NotificationAuthorizing = UNUserNotificationCenter.current(),
     registerForRemoteNotifications: @escaping @MainActor () -> Void = { UIApplication.shared.registerForRemoteNotifications() },
@@ -72,14 +77,14 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
     provisioningProfile: @escaping @MainActor () -> Data? = {
       Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision").flatMap { try? Data(contentsOf: $0) }
     },
-    sharedStateStore: SharedStateStore? = SharedStateStore.forAppGroup()
+    sharedStateStore: @escaping @MainActor () -> SharedStateStore? = { SharedStateStore.forAppGroup() }
   ) {
     self.notificationCenter = notificationCenter
     self.registerForRemoteNotifications = registerForRemoteNotifications
     self.tokenRequestTimeout = tokenRequestTimeout
     self.presenter = presenter
     self.provisioningProfile = provisioningProfile
-    self.sharedStateStore = sharedStateStore
+    self.makeSharedStateStore = sharedStateStore
   }
 
   public nonisolated static func register(with registrar: FlutterPluginRegistrar) {
@@ -113,8 +118,11 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
       case "getApnsEnvironment":
         result(self.apnsEnvironment())
       case "shareState":
-        self.shareState(arguments: call.arguments)
-        result(nil)
+        if self.shareState(arguments: call.arguments) {
+          result(nil)
+        } else {
+          result(FlutterError(code: "invalid_arguments", message: "shareState needs an applicationId and a baseUrl", details: nil))
+        }
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -298,17 +306,21 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
   /// Stores the application, base URL and subscription sent from Dart for the
   /// app's Notification Service Extension, or removes them when there's no
   /// subscription. Does nothing if the app has no App Group.
-  func shareState(arguments: Any?) {
-    guard let sharedStateStore else { return }
+  ///
+  /// Returns false, changing nothing, if the application id or base URL is
+  /// missing. Dart then gets an error, so it doesn't count the state as
+  /// shared and sends it again after its next write.
+  func shareState(arguments: Any?) -> Bool {
     let args = arguments as? [String: Any] ?? [:]
     guard let applicationId = args["applicationId"] as? String, let baseUrl = args["baseUrl"] as? String else {
-      NSLog("notification_backend: shareState needs an applicationId and a baseUrl")
-      return
+      return false
     }
+    guard let sharedStateStore else { return true }
     let state = (args["subscriptionId"] as? String).map {
       SharedState(applicationId: applicationId, baseUrl: baseUrl, subscriptionId: $0)
     }
     sharedStateStore.write(state)
+    return true
   }
 
   /// APNs hands over the token as raw bytes; backends expect it hex-encoded.

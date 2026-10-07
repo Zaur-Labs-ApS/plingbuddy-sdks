@@ -1,6 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notification_backend/notification_backend_method_channel.dart';
+import 'package:notification_backend/notification_backend_platform_interface.dart';
+
+/// An implementation written before `shareState` existed.
+class _PlatformWithoutShareState extends NotificationBackendPlatform {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -123,6 +127,13 @@ void main() {
       await platform.shareState(applicationId: 'app-id', baseUrl: 'https://example.com/');
 
       expect((calls.single.arguments as Map)['subscriptionId'], isNull);
+    });
+
+    test('does nothing by default, since the extension is optional', () async {
+      await expectLater(
+        _PlatformWithoutShareState().shareState(applicationId: 'app-id', baseUrl: 'https://example.com/'),
+        completes,
+      );
     });
   });
 }
