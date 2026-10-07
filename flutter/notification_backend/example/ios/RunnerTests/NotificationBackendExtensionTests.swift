@@ -358,3 +358,209 @@ class EventQueueTests: XCTestCase {
     XCTAssertTrue(exists(container.appendingPathComponent("notification_backend_events", isDirectory: true)))
   }
 }
+
+/// Answers every request with `answer` instead of the network, and records them.
+final class StubURLProtocol: URLProtocol {
+  static var answer: Result<Int, URLError> = .success(204)
+  static var requests: [(url: URL, body: [String: Any])] = []
+
+  /// A session whose requests this protocol answers.
+  static func session() -> URLSession {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [StubURLProtocol.self]
+    return URLSession(configuration: configuration)
+  }
+
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+  override func startLoading() {
+    // URLSession hands the body over as a stream.
+    var body = Data()
+    if let stream = request.httpBodyStream {
+      stream.open()
+      var buffer = [UInt8](repeating: 0, count: 4096)
+      while stream.hasBytesAvailable {
+        let count = stream.read(&buffer, maxLength: buffer.count)
+        if count <= 0 { break }
+        body.append(buffer, count: count)
+      }
+      stream.close()
+    }
+    let decoded = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+    Self.requests.append((url: request.url!, body: decoded))
+
+    switch Self.answer {
+    case .success(let status):
+      let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+      client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+      client?.urlProtocolDidFinishLoading(self)
+    case .failure(let error):
+      client?.urlProtocol(self, didFailWithError: error)
+    }
+  }
+
+  override func stopLoading() {}
+}
+
+// Tests for sending events once and for the reporter the hooks call, with the
+// network replaced by StubURLProtocol.
+class EventSenderTests: XCTestCase {
+  private var directory: URL!
+  private var suiteName: String!
+  private var queue: EventQueue!
+  private var sharedStateStore: SharedStateStore!
+  private var reporter: EventReporter!
+
+  private let state = SharedState(
+    applicationId: "application-id",
+    baseUrl: "https://example.com/push/",
+    subscriptionId: "subscription-id"
+  )
+  private let received: [String: Any] = [
+    "notification_id": "notification-id",
+    "event_type": "received",
+    "occurred_at": "2026-10-07T11:30:00.000+02:00",
+  ]
+
+  override func setUp() {
+    StubURLProtocol.answer = .success(204)
+    StubURLProtocol.requests = []
+    directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("notification_backend_tests.\(UUID().uuidString)", isDirectory: true)
+    suiteName = "notification_backend_tests.\(UUID().uuidString)"
+    queue = EventQueue(directory: directory)
+    sharedStateStore = SharedStateStore(defaults: UserDefaults(suiteName: suiteName)!)
+    reporter = EventReporter(
+      queue: queue,
+      sharedStateStore: sharedStateStore,
+      sender: EventSender(session: StubURLProtocol.session())
+    )
+  }
+
+  override func tearDown() {
+    try? FileManager.default.removeItem(at: directory)
+    UserDefaults().removePersistentDomain(forName: suiteName)
+  }
+
+  private func send(_ events: [[String: Any]], to endpoint: EventEndpoint = .notifications) -> SendOutcome? {
+    var outcome: SendOutcome?
+    let done = expectation(description: "sent")
+    EventSender(session: StubURLProtocol.session()).send(events, to: endpoint, for: state) {
+      outcome = $0
+      done.fulfill()
+    }
+    wait(for: [done], timeout: 5)
+    return outcome
+  }
+
+  private func report(_ event: [String: Any]) {
+    let done = expectation(description: "reported")
+    reporter.report(event, to: .notifications) { done.fulfill() }
+    wait(for: [done], timeout: 5)
+  }
+
+  // MARK: - EventSender
+
+  func testSendPostsTheBatchUnderTheBaseUrl() {
+    _ = send([received])
+
+    let request = StubURLProtocol.requests.first
+    XCTAssertEqual(StubURLProtocol.requests.count, 1)
+    XCTAssertEqual(request?.url.absoluteString, "https://example.com/push/sdk/v1/events/notifications/")
+    XCTAssertEqual(request?.body["application_id"] as? String, "application-id")
+    XCTAssertEqual(request?.body["subscription_id"] as? String, "subscription-id")
+    let events = request?.body["events"] as? [[String: Any]]
+    XCTAssertEqual(events?.first?["event_type"] as? String, "received")
+  }
+
+  func testSendIsSentOn204() {
+    XCTAssertEqual(send([received]), .sent)
+  }
+
+  func testSendIsRejectedOn400() {
+    StubURLProtocol.answer = .success(400)
+
+    XCTAssertEqual(send([received]), .rejected)
+  }
+
+  func testSendIsKeptOn5xxAndOtherStatuses() {
+    for status in [500, 502, 503, 404] {
+      StubURLProtocol.answer = .success(status)
+
+      XCTAssertEqual(send([received]), .kept, "status \(status)")
+    }
+  }
+
+  func testSendIsKeptWhenTheBackendCantBeReached() {
+    StubURLProtocol.answer = .failure(URLError(.notConnectedToInternet))
+
+    XCTAssertEqual(send([received]), .kept)
+  }
+
+  // MARK: - EventReporter
+
+  func testReportSendsTheEventAndRemovesItWhenStored() {
+    sharedStateStore.write(state)
+
+    report(received)
+
+    XCTAssertEqual(StubURLProtocol.requests.count, 1)
+    XCTAssertTrue(queue.pending().isEmpty)
+  }
+
+  func testReportRemovesTheEventWhenRefused() {
+    sharedStateStore.write(state)
+    StubURLProtocol.answer = .success(400)
+
+    report(received)
+
+    XCTAssertTrue(queue.pending().isEmpty)
+  }
+
+  func testReportKeepsTheEventStampedWithTheSubscriptionWhenNotStored() {
+    sharedStateStore.write(state)
+    StubURLProtocol.answer = .failure(URLError(.timedOut))
+
+    report(received)
+
+    let queued = queue.pending()
+    XCTAssertEqual(queued.count, 1)
+    XCTAssertEqual(queued.first?.subscriptionId, "subscription-id")
+    XCTAssertEqual(queued.first?.event["event_type"] as? String, "received")
+  }
+
+  func testReportWithoutASharedSubscriptionOnlyQueuesTheEvent() {
+    report(received)
+
+    XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+    XCTAssertEqual(queue.pending().count, 1)
+    XCTAssertNil(queue.pending().first?.subscriptionId)
+  }
+
+  func testReportWithoutAnAppGroupDoesNothingButStillCompletes() {
+    let reporter = EventReporter(
+      queue: nil,
+      sharedStateStore: nil,
+      sender: EventSender(session: StubURLProtocol.session())
+    )
+    let done = expectation(description: "reported")
+
+    reporter.report(received, to: .notifications) { done.fulfill() }
+
+    wait(for: [done], timeout: 1)
+    XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+  }
+
+  // MARK: - occurredAt
+
+  func testOccurredAtHasMillisecondsAndTheTimeZonesOffset() {
+    let date = Date(timeIntervalSince1970: 1_791_365_400.123)  // 2026-10-07T09:30:00.123Z
+
+    XCTAssertEqual(
+      EventReporter.occurredAt(date, timeZone: TimeZone(identifier: "Europe/Copenhagen")!),
+      "2026-10-07T11:30:00.123+02:00"
+    )
+    XCTAssertEqual(EventReporter.occurredAt(date, timeZone: TimeZone(identifier: "UTC")!), "2026-10-07T09:30:00.123Z")
+  }
+}

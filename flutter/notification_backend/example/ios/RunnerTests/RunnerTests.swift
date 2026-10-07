@@ -80,6 +80,80 @@ class RunnerTests: XCTestCase {
     waitForExpectations(timeout: 1)
   }
 
+  // MARK: - Event queue
+
+  /// Sends `method` with `arguments` to a plugin on a queue in `directory` and returns its answer.
+  private func callEventQueue(_ method: String, _ arguments: [String: Any?]?, directory: URL) -> Any? {
+    let plugin = NotificationBackendPlugin(eventQueue: { EventQueue(directory: directory) })
+    var answer: Any?
+    let resultExpectation = expectation(description: "result block must be called")
+    plugin.handle(FlutterMethodCall(methodName: method, arguments: arguments as Any?)) { result in
+      answer = result
+      resultExpectation.fulfill()
+    }
+    waitForExpectations(timeout: 2)
+    return answer
+  }
+
+  private func throwawayDirectory() -> URL {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("notification_backend_tests.\(UUID().uuidString)", isDirectory: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+    return directory
+  }
+
+  private let appOpened: [String: Any] = ["event_type": "app_opened", "occurred_at": "2026-10-07T11:30:00.000+02:00"]
+
+  func testQueueEventAddsTheEventAndAnswersItsName() {
+    let directory = throwawayDirectory()
+
+    let name = callEventQueue(
+      "queueEvent",
+      ["endpoint": "devices", "subscriptionId": "subscription-id", "event": appOpened],
+      directory: directory
+    )
+
+    let queued = EventQueue(directory: directory).pending()
+    XCTAssertEqual(queued.count, 1)
+    XCTAssertEqual(name as? String, queued.first?.name)
+    XCTAssertEqual(queued.first?.endpoint, .devices)
+    XCTAssertEqual(queued.first?.subscriptionId, "subscription-id")
+  }
+
+  func testQueueEventWithAnUnknownEndpointIsAnErrorAndQueuesNothing() {
+    let directory = throwawayDirectory()
+
+    let answer = callEventQueue("queueEvent", ["endpoint": "other", "event": appOpened], directory: directory)
+
+    XCTAssertEqual((answer as? FlutterError)?.code, "invalid_arguments")
+    XCTAssertTrue(EventQueue(directory: directory).pending().isEmpty)
+  }
+
+  func testPendingEventsAnswersTheQueuedEvents() {
+    let directory = throwawayDirectory()
+    let name = EventQueue(directory: directory).add(endpoint: .notifications, subscriptionId: nil, event: appOpened)
+
+    let answer = callEventQueue("pendingEvents", nil, directory: directory) as? [[String: Any]]
+
+    XCTAssertEqual(answer?.count, 1)
+    XCTAssertEqual(answer?.first?["name"] as? String, name)
+    XCTAssertEqual(answer?.first?["endpoint"] as? String, "notifications")
+    XCTAssertTrue(answer?.first?["subscriptionId"] is NSNull)
+    XCTAssertEqual((answer?.first?["event"] as? [String: Any])?["event_type"] as? String, "app_opened")
+  }
+
+  func testRemoveEventsDeletesTheNamedEvents() {
+    let directory = throwawayDirectory()
+    let queue = EventQueue(directory: directory)
+    let sent = queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: appOpened)!
+    let waiting = queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: appOpened)!
+
+    let answer = callEventQueue("removeEvents", ["names": [sent]], directory: directory)
+
+    XCTAssertNil(answer)
+    XCTAssertEqual(queue.pending().map(\.name), [waiting])
+  }
+
   func testRegisterConnectsTheChannelAndTheApplicationDelegate() {
     let registrar = FakeRegistrar()
 

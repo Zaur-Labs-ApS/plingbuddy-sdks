@@ -29,7 +29,8 @@ extension UNUserNotificationCenter: NotificationAuthorizing {
 /// permission, offering to open Settings once iOS won't prompt any more, and
 /// hands Dart the hex-encoded APNs token and the OS version. Dart does all
 /// talking to the backend. It also stores the ids Dart shares for the app's
-/// Notification Service Extension in the App Group.
+/// Notification Service Extension in the App Group, and lets Dart add events
+/// to the `EventQueue` and send what's queued.
 ///
 /// Everything runs on the main actor. Flutter and UIKit call in on the main
 /// thread, which the `nonisolated` entry points assume.
@@ -41,10 +42,18 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
   private let presenter: @MainActor () -> UIViewController?
   private let provisioningProfile: @MainActor () -> Data?
   private let makeSharedStateStore: @MainActor () -> SharedStateStore?
+  private let makeEventQueue: @MainActor () -> EventQueue?
 
   /// Created on the first `shareState`, so app launch doesn't wait for the
   /// App Group container lookup. Nil if the app has no usable App Group.
   private lazy var sharedStateStore: SharedStateStore? = makeSharedStateStore()
+
+  /// Created on the first event queue call, like `sharedStateStore`.
+  private lazy var eventQueue: EventQueue? = makeEventQueue()
+
+  /// Runs the event queue's file work off the main thread, one call at a
+  /// time, in the order Dart asked.
+  private let eventQueueWork = DispatchQueue(label: "notification_backend.events")
 
   /// Callers waiting for APNs to hand back a device token, keyed so a timeout
   /// only resolves its own request.
@@ -69,6 +78,9 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
   ///   - sharedStateStore: Returns where the state for the app's Notification
   ///     Service Extension goes, or nil if the app has no App Group for it.
   ///     Called once, on the first `shareState`.
+  ///   - eventQueue: Returns the event queue: the App Group's, which the
+  ///     extension shares, or else the app's own. Called once, on the first
+  ///     event queue call.
   init(
     notificationCenter: NotificationAuthorizing = UNUserNotificationCenter.current(),
     registerForRemoteNotifications: @escaping @MainActor () -> Void = { UIApplication.shared.registerForRemoteNotifications() },
@@ -77,7 +89,8 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
     provisioningProfile: @escaping @MainActor () -> Data? = {
       Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision").flatMap { try? Data(contentsOf: $0) }
     },
-    sharedStateStore: @escaping @MainActor () -> SharedStateStore? = { SharedStateStore.forAppGroup() }
+    sharedStateStore: @escaping @MainActor () -> SharedStateStore? = { SharedStateStore.forAppGroup() },
+    eventQueue: @escaping @MainActor () -> EventQueue? = { EventQueue.forAppGroup() ?? EventQueue.inApplicationSupport() }
   ) {
     self.notificationCenter = notificationCenter
     self.registerForRemoteNotifications = registerForRemoteNotifications
@@ -85,6 +98,7 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
     self.presenter = presenter
     self.provisioningProfile = provisioningProfile
     self.makeSharedStateStore = sharedStateStore
+    self.makeEventQueue = eventQueue
   }
 
   public nonisolated static func register(with registrar: FlutterPluginRegistrar) {
@@ -122,6 +136,26 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
           result(nil)
         } else {
           result(FlutterError(code: "invalid_arguments", message: "shareState needs an applicationId and a baseUrl", details: nil))
+        }
+      case "queueEvent":
+        self.queueEvent(arguments: call.arguments, result: result)
+      case "pendingEvents":
+        self.onEventQueue(result) { queue in
+          queue.pending().map { queued -> [String: Any] in
+            [
+              "name": queued.name,
+              "endpoint": queued.endpoint.rawValue,
+              "subscriptionId": queued.subscriptionId ?? NSNull(),
+              "event": queued.event,
+            ]
+          }
+        }
+      case "removeEvents":
+        let args = call.arguments as? [String: Any] ?? [:]
+        let names = args["names"] as? [String] ?? []
+        self.onEventQueue(result) { queue in
+          queue.remove(names)
+          return nil
         }
       default:
         result(FlutterMethodNotImplemented)
@@ -321,6 +355,37 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
     }
     sharedStateStore.write(state)
     return true
+  }
+
+  /// Adds the event Dart sends to the queue and answers its name. Answers an
+  /// error if the endpoint or event is missing or the event couldn't be saved.
+  func queueEvent(arguments: Any?, result: @escaping FlutterResult) {
+    let args = arguments as? [String: Any] ?? [:]
+    guard
+      let endpoint = (args["endpoint"] as? String).flatMap(EventEndpoint.init(rawValue:)),
+      let event = args["event"] as? [String: Any]
+    else {
+      result(FlutterError(code: "invalid_arguments", message: "queueEvent needs a known endpoint and an event", details: nil))
+      return
+    }
+    let subscriptionId = args["subscriptionId"] as? String
+    onEventQueue(result) { queue in
+      queue.add(endpoint: endpoint, subscriptionId: subscriptionId, event: event)
+        ?? FlutterError(code: "write_failed", message: "Could not queue the event", details: nil)
+    }
+  }
+
+  /// Runs `work` on the event queue off the main thread and answers its
+  /// result on the main thread, where Flutter expects answers.
+  private func onEventQueue(_ result: @escaping FlutterResult, _ work: @escaping (EventQueue) -> Any?) {
+    guard let queue = eventQueue else {
+      result(FlutterError(code: "unavailable", message: "The event queue's directory can't be opened", details: nil))
+      return
+    }
+    eventQueueWork.async {
+      let answer = work(queue)
+      DispatchQueue.main.async { result(answer) }
+    }
   }
 
   /// APNs hands over the token as raw bytes; backends expect it hex-encoded.
