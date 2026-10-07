@@ -20,7 +20,7 @@ The backend is a notification service that Zaur Labs hosts for applications. App
 
 Its code lives in the sibling repo `../notification-backend`, which has its own `CLAUDE.md`. It's a Django 6 / DRF app on Python 3.14. For SDK work it runs locally in Docker (`docker compose up`), with Postgres 18 and Redis, serving on `:8000`.
 
-When an SDK change touches a payload or path, check the backend's `src/subscriptions/api/v1/sdk/` (serializers, views) and `src/subscriptions/models.py`. Its OpenAPI schema is served at `/sdk/v1/schema/`, with Swagger UI at `/sdk/v1/docs/`.
+When an SDK change touches a payload or path, check the backend's `src/subscriptions/api/v1/sdk/` (serializers, views) and `src/subscriptions/models.py`, or for events `src/events/api/v1/sdk/` and `src/events/models.py`. Its OpenAPI schema is served at `/sdk/v1/schema/`, with Swagger UI at `/sdk/v1/docs/`.
 
 Change the backend from its own session. A personal, gitignored `.claude/settings.local.json` can add `../notification-backend` as an additional directory and deny `Edit` on it, plus `Read`/`Edit` of its `.env` files. That's local setup, not part of the repo, so don't count on it being there.
 
@@ -28,14 +28,16 @@ Data is nested as organization → application → recipient (a person) → subs
 
 ### SDK API contract
 
-This is the behaviour of the backend's `main` plus the **Unreleased** entries in its `SDK_CHANGELOG.md`, which lists every SDK API change and what an SDK has to do about it; the SDKs already follow those entries. Read it before changing a payload. All SDK endpoints are under `/sdk/v1/subscriptions/` and take JSON:
+This is the behaviour of the backend's `main` plus the **Unreleased** entries in its `SDK_CHANGELOG.md`, which lists every SDK API change and what an SDK has to do about it; the SDKs already follow those entries. Read it before changing a payload. All SDK endpoints are under `/sdk/v1/` and take JSON:
 
 | Endpoint | Fields | Answer |
 |---|---|---|
-| `POST recipients/register/` | `application_id`, `external_id`, `email`, `country` (ISO code), `language`, `timezone`, `metadata` | 201 `{"uuid"}`, also when the `external_id` already exists |
-| `PUT recipients/<uuid>/update_info/` | same as register | 204, no body |
-| `POST register/` | `application_id`, `recipient_id`, `provider`, `provider_token`, `provider_data`, `environment`, `is_subscribed`, `app_version`, `operating_system`, `operating_system_version`, `device_properties` | 201 `{"uuid"}` new, 200 `{"uuid"}` when the token already exists |
-| `PUT <uuid>/update_info/` | register fields except `recipient_id` and `provider` | 204, no body |
+| `POST subscriptions/recipients/register/` | `application_id`, `external_id`, `email`, `country` (ISO code), `language`, `timezone`, `metadata` | 201 `{"uuid"}`, also when the `external_id` already exists |
+| `PUT subscriptions/recipients/<uuid>/update_info/` | same as register | 204, no body |
+| `POST subscriptions/register/` | `application_id`, `recipient_id`, `provider`, `provider_token`, `provider_data`, `environment`, `is_subscribed`, `app_version`, `operating_system`, `operating_system_version`, `device_properties` | 201 `{"uuid"}` new, 200 `{"uuid"}` when the token already exists |
+| `PUT subscriptions/<uuid>/update_info/` | register fields except `recipient_id` and `provider` | 204, no body |
+| `POST events/notifications/` | `application_id`, `subscription_id`, `events`: 1–100 of `notification_id`, `event_type` (`received`, `displayed`, `suppressed`, `opened`, `dismissed`), `occurred_at`, optional `reason` (at most 100 characters) | 204, no body |
+| `POST events/devices/` | `application_id`, `subscription_id`, `events`: 1–100 of `event_type` (`permission_granted`, `permission_provisional`, `permission_denied`, `app_opened`, `token_refreshed`), `occurred_at` | 204, no body |
 
 - **No authentication.** The `application_id` in the body plus the uuid in the path act as the credential.
   - An `application_id` that doesn't exist fails serializer validation: 400 keyed `application_id`, before any lookup.
@@ -62,11 +64,16 @@ This is the behaviour of the backend's `main` plus the **Unreleased** entries in
   - An `external_id` already used by another recipient is refused on update with 400 `{"error": ..., "error_code": "does_already_exist"}`, also when another request takes it at the same moment.
   - A blank `external_id` is never in use: `""` on update is accepted and clears it.
 - **`language`** must be one of `en`, `da`, `sv`, `no`, `fi`, `de`, matching the SDKs' `Languages` enum.
+- **Events** are history only; a subscription's current state still goes through `update_info`. Both endpoints are optional: an SDK that never calls them keeps working.
+  - A batch belongs to one subscription. `occurred_at` is ISO 8601 with a timezone and is stored as given, so it's the device's time when it happened, not when it was sent.
+  - `204` means stored, but events for a notification that wasn't sent to this subscription (another device's, or an unknown id) are left out silently.
+  - `400 {"subscription_id": ["Subscription not found."]}` for an unknown, foreign or malformed subscription, and `400 {"events": [...]}` for an empty batch, more than 100, or a malformed event. Nothing in the batch is stored, and sending it again gets the same answer, so SDKs drop it. On a network error or a 5xx they keep it and try again.
+  - Sending an event twice is harmless: the backend counts notifications, not events.
 - **Sending:** the dashboard saves *campaigns*, which a background worker sends, to every reachable subscribed device or, for a test campaign, to the application's test devices. *Send test now* sends one to the ticked test devices right away; test devices are added from a device's recipient page. There's no API for apps to send yet.
 
 ### Push payloads
 
-Built in the backend's `src/applications/providers.py`. Every notification carries a `notification_id`, a UUID: the backend's `Notification` row, one per campaign and subscription. Delivery is at least once, because the backend retries a send whose outcome it didn't hear back, so the same id can arrive twice and must count as one notification.
+Built in the backend's `src/applications/providers.py`. Every notification carries a `notification_id`, a UUID: the backend's `Notification` row, one per campaign and subscription, which notification events name. Delivery is at least once, because the backend retries a send whose outcome it didn't hear back, so the same id can arrive twice and must count as one notification.
 
 - **FCM (Android)** sends data-only messages, with no `notification` or `apns` block, so Android shows nothing by itself and the SDK builds the notification.
   - `data` holds strings: `title`, `body`, `notification_id`, and `image`, a URL, when one is set. The provider supports `image`, but campaigns have no image field yet, so nothing sends one.
