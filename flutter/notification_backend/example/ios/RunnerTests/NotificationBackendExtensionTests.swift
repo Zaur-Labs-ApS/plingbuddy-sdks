@@ -12,14 +12,24 @@ class NotificationBackendExtensionTests: XCTestCase {
   private var suiteName: String!
   private var defaults: UserDefaults!
 
+  private var directory: URL!
+  private var queue: EventQueue!
+
   override func setUp() {
     suiteName = "notification_backend_tests.\(UUID().uuidString)"
     defaults = UserDefaults(suiteName: suiteName)
     SharedStateStore.loggedUnavailableContainer = false
+    StubURLProtocol.answer = .success(204)
+    StubURLProtocol.holdsRequests = false
+    StubURLProtocol.requests = []
+    directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("notification_backend_tests.\(UUID().uuidString)", isDirectory: true)
+    queue = EventQueue(directory: directory)
   }
 
   override func tearDown() {
     defaults.removePersistentDomain(forName: suiteName)
+    try? FileManager.default.removeItem(at: directory)
   }
 
   private let state = SharedState(
@@ -169,6 +179,126 @@ class NotificationBackendExtensionTests: XCTestCase {
 
     XCTAssertFalse(handled)
     XCTAssertEqual(deliveries, 0)
+  }
+
+  // MARK: - Reporting received
+
+  private let notificationId = "5f0c6f2e-8d0a-4f43-9a51-1c6f0e0a7b2d"
+
+  /// A helper reporting to `queue` and the stubbed network, with the state
+  /// shared unless `shared` is false.
+  private func reportingHelper(deliveryCap: TimeInterval = 5, shared: Bool = true) -> NotificationBackendExtension {
+    let sharedStateStore = SharedStateStore(defaults: defaults)
+    if shared {
+      sharedStateStore.write(state)
+    }
+    let queue = queue
+    return NotificationBackendExtension(
+      makeReporter: {
+        EventReporter(
+          queue: queue,
+          sharedStateStore: sharedStateStore,
+          sender: EventSender(session: StubURLProtocol.session())
+        )
+      },
+      deliveryCap: deliveryCap
+    )
+  }
+
+  func testReportsReceivedThenDelivers() {
+    let helper = reportingHelper()
+    let delivered = expectation(description: "delivered")
+
+    let handled = helper.didReceive(request(userInfo: ["notification_id": notificationId])) { content in
+      XCTAssertEqual(content.title, "Title")
+      delivered.fulfill()
+    }
+
+    XCTAssertTrue(handled)
+    wait(for: [delivered], timeout: 5)
+    XCTAssertEqual(StubURLProtocol.requests.count, 1)
+    let events = StubURLProtocol.requests.first?.body["events"] as? [[String: Any]]
+    XCTAssertEqual(events?.first?["event_type"] as? String, "received")
+    XCTAssertEqual(events?.first?["notification_id"] as? String, notificationId)
+    XCTAssertTrue(queue.pending().isEmpty)
+  }
+
+  func testWaitsForTheSendBeforeDelivering() {
+    StubURLProtocol.holdsRequests = true
+    let helper = reportingHelper(deliveryCap: 30)
+    let delivered = expectation(description: "delivered")
+    delivered.isInverted = true
+
+    _ = helper.didReceive(request(userInfo: ["notification_id": notificationId])) { _ in delivered.fulfill() }
+
+    wait(for: [delivered], timeout: 0.5)
+  }
+
+  func testDeliversAtTheCapWhenTheSendDoesntFinish_andKeepsTheEvent() {
+    StubURLProtocol.holdsRequests = true
+    let helper = reportingHelper(deliveryCap: 0.2)
+    let delivered = expectation(description: "delivered")
+
+    _ = helper.didReceive(request(userInfo: ["notification_id": notificationId])) { _ in delivered.fulfill() }
+
+    wait(for: [delivered], timeout: 5)
+    XCTAssertEqual(queue.pending().map { $0.event["event_type"] as? String }, ["received"])
+    XCTAssertEqual(queue.pending().first?.subscriptionId, "subscription-id")
+  }
+
+  func testDeliversWhenTimeRunsOutBeforeTheSendOrTheCap() {
+    StubURLProtocol.holdsRequests = true
+    let helper = reportingHelper(deliveryCap: 30)
+    var deliveries = 0
+
+    _ = helper.didReceive(request(userInfo: ["notification_id": notificationId])) { _ in deliveries += 1 }
+    helper.serviceExtensionTimeWillExpire()
+
+    XCTAssertEqual(deliveries, 1)
+  }
+
+  func testDeliversOnceWhenTheSendTheCapAndTheTimeoutRace() {
+    let helper = reportingHelper(deliveryCap: 0)
+    let lock = NSLock()
+    var deliveries = 0
+    let settled = expectation(description: "settled")
+
+    _ = helper.didReceive(request(userInfo: ["notification_id": notificationId])) { _ in
+      lock.lock()
+      deliveries += 1
+      lock.unlock()
+    }
+    DispatchQueue.concurrentPerform(iterations: 8) { _ in helper.serviceExtensionTimeWillExpire() }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 1) { settled.fulfill() }
+
+    wait(for: [settled], timeout: 5)
+    lock.lock()
+    XCTAssertEqual(deliveries, 1)
+    lock.unlock()
+  }
+
+  func testWithoutASharedSubscription_queuesReceivedAndDeliversRightAway() {
+    let helper = reportingHelper(shared: false)
+    var deliveries = 0
+
+    _ = helper.didReceive(request(userInfo: ["notification_id": notificationId])) { _ in deliveries += 1 }
+
+    XCTAssertEqual(deliveries, 1)
+    XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+    XCTAssertEqual(queue.pending().count, 1)
+    XCTAssertNil(queue.pending().first?.subscriptionId)
+  }
+
+  func testAnIdThatIsntAUuidIsDeliveredRightAwayAndNotReported() {
+    let helper = reportingHelper()
+    var deliveries = 0
+
+    let handled = helper.didReceive(request(userInfo: ["notification_id": "a-notification-id"])) { _ in deliveries += 1 }
+
+    XCTAssertTrue(handled)
+    XCTAssertEqual(deliveries, 1)
+    XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+    XCTAssertTrue(queue.pending().isEmpty)
   }
 
   func testDeliversOnceWhenTimeRunsOutAfterwards() {
@@ -388,8 +518,11 @@ class EventQueueTests: XCTestCase {
 }
 
 /// Answers every request with `answer` instead of the network, and records them.
+/// With `holdsRequests`, it records them but never answers, like a backend
+/// that doesn't respond.
 final class StubURLProtocol: URLProtocol {
   static var answer: Result<Int, URLError> = .success(204)
+  static var holdsRequests = false
   static var requests: [(url: URL, body: [String: Any])] = []
 
   /// A session whose requests this protocol answers.
@@ -417,6 +550,7 @@ final class StubURLProtocol: URLProtocol {
     }
     let decoded = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
     Self.requests.append((url: request.url!, body: decoded))
+    if Self.holdsRequests { return }
 
     switch Self.answer {
     case .success(let status):
@@ -453,6 +587,7 @@ class EventSenderTests: XCTestCase {
 
   override func setUp() {
     StubURLProtocol.answer = .success(204)
+    StubURLProtocol.holdsRequests = false
     StubURLProtocol.requests = []
     directory = FileManager.default.temporaryDirectory
       .appendingPathComponent("notification_backend_tests.\(UUID().uuidString)", isDirectory: true)
