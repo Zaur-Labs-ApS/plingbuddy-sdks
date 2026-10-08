@@ -109,16 +109,23 @@ public final class EventReporter {
   /// `completion` runs once that's done, on a background queue, so an
   /// extension can wait for it before handing iOS the notification.
   public func report(_ event: [String: Any], to endpoint: EventEndpoint, completion: @escaping () -> Void = {}) {
+    report([event], to: endpoint, completion: completion)
+  }
+
+  /// Queues each of `events` for `endpoint`, stamped with the shared
+  /// subscription, and sends them together in one request, like
+  /// `report(_:to:completion:)` does for one.
+  public func report(_ events: [[String: Any]], to endpoint: EventEndpoint, completion: @escaping () -> Void = {}) {
     let state = sharedStateStore?.read()
-    let name = queue?.add(endpoint: endpoint, subscriptionId: state?.subscriptionId, event: event)
-    guard let state else {
+    let names = events.compactMap { queue?.add(endpoint: endpoint, subscriptionId: state?.subscriptionId, event: $0) }
+    guard let state, !events.isEmpty else {
       completion()
       return
     }
-    // Sent even if it couldn't be queued: one try is better than none.
-    sender.send([event], to: endpoint, for: state) { [queue] outcome in
-      if outcome != .kept, let name {
-        queue?.remove([name])
+    // Sent even if some couldn't be queued: one try is better than none.
+    sender.send(events, to: endpoint, for: state) { [queue] outcome in
+      if outcome != .kept, !names.isEmpty {
+        queue?.remove(names)
       }
       completion()
     }

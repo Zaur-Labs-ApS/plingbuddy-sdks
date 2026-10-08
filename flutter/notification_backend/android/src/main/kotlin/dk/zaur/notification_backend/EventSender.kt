@@ -94,9 +94,9 @@ internal class HttpEventTransport(private val timeoutMillis: Int = DEFAULT_TIMEO
  * the app may not be running: the entry point for the hooks.
  *
  * Each event is queued first, so it survives the process being killed, then
- * sent once right away. It's removed from the queue if the backend stored or
- * refused it; otherwise it waits for Dart, which sends what's left on the
- * next launch or resume.
+ * sent once right away, alone or with the events of the same [EventBatch]. It's
+ * removed from the queue if the backend stored or refused it; otherwise it
+ * waits for Dart, which sends what's left on the next launch or resume.
  */
 internal class EventReporter(
     private val queue: EventQueue,
@@ -112,13 +112,47 @@ internal class EventReporter(
      * while sending, so don't call it on the main thread.
      */
     fun report(endpoint: EventEndpoint, event: JSONObject) {
-        val state = sharedStateStore.read()
-        val name = queue.add(endpoint, state?.subscriptionId, event)
-        if (state == null) return
+        startBatch(endpoint).apply { add(event) }.send()
+    }
 
-        // Sent even if it couldn't be queued: one try is better than none.
-        val outcome = sender.send(state, endpoint, listOf(event))
-        if (outcome != SendOutcome.KEPT && name != null) queue.remove(listOf(name))
+    /**
+     * Starts a batch of events for [endpoint] that [EventBatch.send] sends in
+     * one request, under the shared subscription as it is now.
+     */
+    fun startBatch(endpoint: EventEndpoint): EventBatch = EventBatch(endpoint, sharedStateStore.read())
+
+    /**
+     * Events that are queued one by one as they happen and sent together.
+     * Meant for one thread: it isn't synchronized.
+     */
+    inner class EventBatch internal constructor(
+        private val endpoint: EventEndpoint,
+        private val state: SharedState?,
+    ) {
+        private val events = mutableListOf<JSONObject>()
+        private val names = mutableListOf<String>()
+
+        /**
+         * Queues [event] right away, stamped with the batch's subscription, so
+         * it survives the process being killed before [send].
+         */
+        fun add(event: JSONObject) {
+            events.add(event)
+            queue.add(endpoint, state?.subscriptionId, event)?.let(names::add)
+        }
+
+        /**
+         * Sends the added events once and removes them from the queue if the
+         * backend stored or refused them. Without a shared subscription it
+         * sends nothing, and Dart sends them later. Blocks while sending, so
+         * don't call it on the main thread.
+         */
+        fun send() {
+            if (state == null || events.isEmpty()) return
+            // Sent even if some couldn't be queued: one try is better than none.
+            val outcome = sender.send(state, endpoint, events)
+            if (outcome != SendOutcome.KEPT && names.isNotEmpty()) queue.remove(names)
+        }
     }
 }
 

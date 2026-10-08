@@ -584,6 +584,44 @@ class EventSenderTests: XCTestCase {
     XCTAssertTrue(StubURLProtocol.requests.isEmpty)
   }
 
+  func testReportingSeveralEventsSendsThemInOneRequestAndRemovesThem() {
+    sharedStateStore.write(state)
+    var displayed = received
+    displayed["event_type"] = "displayed"
+    let done = expectation(description: "reported")
+
+    reporter.report([received, displayed], to: .notifications) { done.fulfill() }
+
+    wait(for: [done], timeout: 5)
+    XCTAssertEqual(StubURLProtocol.requests.count, 1)
+    let events = StubURLProtocol.requests.first?.body["events"] as? [[String: Any]]
+    XCTAssertEqual(events?.compactMap { $0["event_type"] as? String }, ["received", "displayed"])
+    XCTAssertTrue(queue.pending().isEmpty)
+  }
+
+  func testReportingSeveralEventsKeepsThemAllWhenNotStored() {
+    sharedStateStore.write(state)
+    StubURLProtocol.answer = .success(503)
+    var displayed = received
+    displayed["event_type"] = "displayed"
+    let done = expectation(description: "reported")
+
+    reporter.report([received, displayed], to: .notifications) { done.fulfill() }
+
+    wait(for: [done], timeout: 5)
+    XCTAssertEqual(queue.pending().map(\.subscriptionId), ["subscription-id", "subscription-id"])
+  }
+
+  func testReportingNoEventsSendsNothingButStillCompletes() {
+    sharedStateStore.write(state)
+    let done = expectation(description: "reported")
+
+    reporter.report([], to: .notifications) { done.fulfill() }
+
+    wait(for: [done], timeout: 1)
+    XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+  }
+
   // MARK: - occurredAt
 
   func testOccurredAtHasMillisecondsAndTheTimeZonesOffset() {
@@ -594,5 +632,43 @@ class EventSenderTests: XCTestCase {
       "2026-10-07T11:30:00.123+02:00"
     )
     XCTAssertEqual(EventReporter.occurredAt(date, timeZone: TimeZone(identifier: "UTC")!), "2026-10-07T09:30:00.123Z")
+  }
+}
+
+// Tests for building notification events, which must never put a malformed
+// one in a batch: the backend would refuse the whole batch.
+class NotificationEventTests: XCTestCase {
+  private let notificationId = "5f0c6f2e-8d0a-4f43-9a51-1c6f0e0a7b2d"
+  private let date = Date(timeIntervalSince1970: 1_791_365_400.123)
+
+  func testMakeHasTheIdTypeAndTime() {
+    let event = NotificationEvent.make(notificationId: notificationId, type: .received, date: date)
+
+    XCTAssertEqual(event?["notification_id"] as? String, notificationId)
+    XCTAssertEqual(event?["event_type"] as? String, "received")
+    XCTAssertEqual(event?["occurred_at"] as? String, EventReporter.occurredAt(date))
+    XCTAssertNil(event?["reason"])
+  }
+
+  func testMakeSendsTheReason() {
+    let event = NotificationEvent.make(notificationId: notificationId, type: .suppressed, date: date, reason: .foreground)
+
+    XCTAssertEqual(event?["reason"] as? String, "foreground")
+  }
+
+  func testMakeAcceptsTheCanonicalFormInEitherCase() {
+    XCTAssertNotNil(NotificationEvent.make(notificationId: notificationId.uppercased(), type: .opened, date: date))
+  }
+
+  func testMakeIsNilForAnIdThatIsntAUuid() {
+    for id in ["", "id-1", "1-1-1-1-1", "{\(notificationId)}", "\(notificationId) ", String(notificationId.dropFirst())] {
+      XCTAssertNil(NotificationEvent.make(notificationId: id, type: .received, date: date), id)
+    }
+  }
+
+  func testEventTypesHaveTheBackendsNames() {
+    let types: [NotificationEventType] = [.received, .displayed, .suppressed, .opened, .dismissed]
+
+    XCTAssertEqual(types.map(\.rawValue), ["received", "displayed", "suppressed", "opened", "dismissed"])
   }
 }

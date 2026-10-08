@@ -38,13 +38,13 @@ internal sealed interface DisplayOutcome {
     data object Failed : DisplayOutcome
 }
 
-/** Why a notification wasn't shown. */
-internal enum class SuppressionReason {
+/** Why a notification wasn't shown, with [wireName] as the backend's `reason` takes it. */
+internal enum class SuppressionReason(val wireName: String) {
     /** Notifications are off for the app, or `POST_NOTIFICATIONS` isn't granted. */
-    PERMISSION_DENIED,
+    PERMISSION_DENIED("permission_denied"),
 
     /** The user turned off the SDK's notification channel. */
-    CHANNEL_DISABLED,
+    CHANNEL_DISABLED("channel_disabled"),
 }
 
 /**

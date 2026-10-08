@@ -136,6 +136,63 @@ internal class EventSenderTest {
         assertEquals(null, queue.pending().single().subscriptionId)
     }
 
+    // MARK: - EventBatch
+
+    @Test
+    fun batch_queuesEachEventWhenAddedAndSendsThemInOneRequest() {
+        sharedStateStore.write(state)
+        val displayed = JSONObject(received.toString()).put("event_type", "displayed")
+        val batch = reporter.startBatch(EventEndpoint.NOTIFICATIONS)
+
+        batch.add(received)
+        batch.add(displayed)
+
+        assertEquals(2, queue.pending().size)
+        assertTrue(transport.requests.isEmpty())
+
+        batch.send()
+
+        val events = transport.requests.single().second.getJSONArray("events")
+        assertEquals(listOf("received", "displayed"), (0 until events.length()).map { events.getJSONObject(it).getString("event_type") })
+        assertTrue(queue.pending().isEmpty())
+    }
+
+    @Test
+    fun batch_keepsEveryEventWhenNotStored() {
+        sharedStateStore.write(state)
+        transport.status = 503
+        val batch = reporter.startBatch(EventEndpoint.NOTIFICATIONS)
+        batch.add(received)
+        batch.add(JSONObject(received.toString()).put("event_type", "displayed"))
+
+        batch.send()
+
+        assertEquals(listOf("subscription-id", "subscription-id"), queue.pending().map { it.subscriptionId })
+    }
+
+    @Test
+    fun batch_usesTheSubscriptionSharedWhenItStarted() {
+        sharedStateStore.write(state)
+        val batch = reporter.startBatch(EventEndpoint.NOTIFICATIONS)
+        sharedStateStore.write(state.copy(subscriptionId = "other-subscription-id"))
+        transport.status = 503
+
+        batch.add(received)
+        batch.send()
+
+        assertEquals("subscription-id", transport.requests.single().second.getString("subscription_id"))
+        assertEquals("subscription-id", queue.pending().single().subscriptionId)
+    }
+
+    @Test
+    fun batch_withoutEvents_sendsNothing() {
+        sharedStateStore.write(state)
+
+        reporter.startBatch(EventEndpoint.NOTIFICATIONS).send()
+
+        assertTrue(transport.requests.isEmpty())
+    }
+
     // MARK: - occurredAt
 
     @Test
