@@ -21,8 +21,13 @@ object NotificationBackendMessaging {
      * shown again, and nothing is shown while notifications or the SDK's
      * channel are turned off.
      *
-     * Blocks while the picture loads, for up to 5 seconds, so call it from a
-     * background thread. `onMessageReceived` already runs on one.
+     * It also reports to the backend that the notification was received, and
+     * whether it was displayed or suppressed. Those events are queued first,
+     * so they're sent later if sending them now fails.
+     *
+     * Blocks while the picture loads, for up to 5 seconds, and while the events
+     * are sent, so call it from a background thread. `onMessageReceived`
+     * already runs on one.
      *
      * @param context Any context, e.g. the messaging service.
      * @param message The message FCM delivered.
@@ -32,10 +37,38 @@ object NotificationBackendMessaging {
      *   handle it itself.
      */
     @JvmStatic
-    fun handleMessage(context: Context, message: RemoteMessage): Boolean {
+    fun handleMessage(context: Context, message: RemoteMessage): Boolean = handleMessage(
+        message,
+        NotificationDisplayer(context, SeenNotificationIds(context), HttpsImageLoader()),
+        EventReporter(context),
+    )
+
+    /** [handleMessage] with the displayer and the reporter passed in, for tests. */
+    internal fun handleMessage(
+        message: RemoteMessage,
+        displayer: NotificationDisplayer,
+        reporter: EventReporter,
+    ): Boolean {
         val pushMessage = PushMessage.from(message) ?: return false
-        val displayer = NotificationDisplayer(context, SeenNotificationIds(context), HttpsImageLoader())
-        return displayer.show(pushMessage) != DisplayOutcome.Ignored
+        val notificationId = pushMessage.notificationId
+        val events = reporter.startBatch(EventEndpoint.NOTIFICATIONS)
+        // Queued before the notification is shown, so it isn't lost if the
+        // process is killed while the picture loads. Sent afterwards, together
+        // with the outcome, so the notification isn't held up by the network.
+        notificationEvent(notificationId, NotificationEventType.RECEIVED, System.currentTimeMillis())?.let(events::add)
+
+        val outcome = displayer.show(pushMessage)
+        val shownAt = System.currentTimeMillis()
+        when (outcome) {
+            DisplayOutcome.Displayed -> notificationEvent(notificationId, NotificationEventType.DISPLAYED, shownAt)
+            is DisplayOutcome.Suppressed ->
+                notificationEvent(notificationId, NotificationEventType.SUPPRESSED, shownAt, outcome.reason)
+            // A duplicate was reported when it first arrived; the other outcomes
+            // aren't events the backend knows.
+            DisplayOutcome.Duplicate, DisplayOutcome.Ignored, DisplayOutcome.Failed -> null
+        }?.let(events::add)
+        events.send()
+        return outcome != DisplayOutcome.Ignored
     }
 }
 

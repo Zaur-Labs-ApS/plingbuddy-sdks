@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import com.google.firebase.messaging.RemoteMessage
+import org.json.JSONArray
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -14,6 +15,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.IOException
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -28,12 +30,22 @@ import kotlin.test.assertTrue
 internal class NotificationBackendMessagingTest {
     private lateinit var application: Application
     private lateinit var notificationManager: NotificationManager
+    private lateinit var queue: EventQueue
+    private lateinit var sharedStateStore: SharedStateStore
+    private lateinit var transport: FakeTransport
+    private var imageLoader = ImageLoader { null }
+
+    private val notificationId = "5f0c6f2e-8d0a-4f43-9a51-1c6f0e0a7b2d"
+    private val state = SharedState("application-id", "https://example.com/push/", "subscription-id")
 
     @Before
     fun setUp() {
         application = RuntimeEnvironment.getApplication()
         notificationManager = application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         shadowOf(notificationManager).setNotificationsEnabled(true)
+        queue = EventQueue(application)
+        sharedStateStore = SharedStateStore(application)
+        transport = FakeTransport()
     }
 
     @Test
@@ -114,6 +126,122 @@ internal class NotificationBackendMessagingTest {
         assertFalse(handled)
         assertTrue(notificationManager.activeNotifications.isEmpty())
     }
+
+    // MARK: - Events
+
+    @Test
+    fun handleMessage_reportsReceivedAndDisplayedInOneRequest() {
+        sharedStateStore.write(state)
+
+        handle(message("notification_id" to notificationId, "body" to "World"))
+
+        assertEquals(listOf(listOf("received", "displayed")), transport.eventTypes)
+        val (url, body) = transport.requests.single()
+        assertEquals("https://example.com/push/sdk/v1/events/notifications/", url.toString())
+        val events = body.getJSONArray("events")
+        assertEquals(notificationId, events.getJSONObject(0).getString("notification_id"))
+        assertEquals(notificationId, events.getJSONObject(1).getString("notification_id"))
+        assertTrue(queue.pending().isEmpty())
+    }
+
+    @Test
+    fun handleMessage_reportsSuppressedWhenNotificationsAreOff() {
+        sharedStateStore.write(state)
+        shadowOf(notificationManager).setNotificationsEnabled(false)
+
+        handle(message("notification_id" to notificationId, "body" to "World"))
+
+        assertEquals(listOf(listOf("received", "suppressed")), transport.eventTypes)
+        assertEquals("permission_denied", sentEvents().getJSONObject(1).getString("reason"))
+    }
+
+    @Test
+    fun handleMessage_reportsSuppressedWhenTheChannelIsOff() {
+        sharedStateStore.write(state)
+        ensureNotificationChannel(application)
+        notificationManager.getNotificationChannel(NOTIFICATION_CHANNEL_ID).importance =
+            NotificationManager.IMPORTANCE_NONE
+
+        handle(message("notification_id" to notificationId, "body" to "World"))
+
+        assertEquals(listOf(listOf("received", "suppressed")), transport.eventTypes)
+        assertEquals("channel_disabled", sentEvents().getJSONObject(1).getString("reason"))
+    }
+
+    @Test
+    fun handleMessage_reportsOnlyReceivedForADuplicate() {
+        sharedStateStore.write(state)
+        handle(message("notification_id" to notificationId, "body" to "World"))
+
+        handle(message("notification_id" to notificationId, "body" to "World"))
+
+        assertEquals(listOf(listOf("received", "displayed"), listOf("received")), transport.eventTypes)
+    }
+
+    @Test
+    fun handleMessage_queuesReceivedBeforeTheNotificationIsShown() {
+        sharedStateStore.write(state)
+        var queuedWhileLoading = emptyList<String>()
+        imageLoader = ImageLoader {
+            queuedWhileLoading = queue.pending().map { it.event.getString("event_type") }
+            null
+        }
+
+        handle(message("notification_id" to notificationId, "body" to "World", "image" to "https://example.com/a.png"))
+
+        assertEquals(listOf("received"), queuedWhileLoading)
+        assertTrue(transport.requests.isNotEmpty())
+    }
+
+    @Test
+    fun handleMessage_keepsTheEventsWhenTheyCantBeSent() {
+        sharedStateStore.write(state)
+        transport.error = IOException("Connection refused")
+
+        handle(message("notification_id" to notificationId, "body" to "World"))
+
+        assertEquals(listOf("received", "displayed"), queue.pending().map { it.event.getString("event_type") })
+        assertEquals(listOf("subscription-id", "subscription-id"), queue.pending().map { it.subscriptionId })
+        assertEquals(1, notificationManager.activeNotifications.size)
+    }
+
+    @Test
+    fun handleMessage_withoutASharedSubscription_onlyQueuesTheEvents() {
+        handle(message("notification_id" to notificationId, "body" to "World"))
+
+        assertTrue(transport.requests.isEmpty())
+        assertEquals(listOf(null, null), queue.pending().map { it.subscriptionId })
+    }
+
+    @Test
+    fun handleMessage_showsButDoesntReportAnIdThatIsntAUuid() {
+        sharedStateStore.write(state)
+
+        val handled = handle(message("notification_id" to "id-1", "body" to "World"))
+
+        assertTrue(handled)
+        assertEquals(1, notificationManager.activeNotifications.size)
+        assertTrue(transport.requests.isEmpty())
+        assertTrue(queue.pending().isEmpty())
+    }
+
+    @Test
+    fun handleMessage_reportsNothingForAnotherSendersMessage() {
+        sharedStateStore.write(state)
+
+        handle(message("title" to "Hello", "body" to "World"))
+
+        assertTrue(transport.requests.isEmpty())
+        assertTrue(queue.pending().isEmpty())
+    }
+
+    private fun handle(message: RemoteMessage): Boolean = NotificationBackendMessaging.handleMessage(
+        message,
+        NotificationDisplayer(application, SeenNotificationIds(application), imageLoader),
+        EventReporter(queue, sharedStateStore, EventSender(transport)),
+    )
+
+    private fun sentEvents(): JSONArray = transport.requests.single().second.getJSONArray("events")
 
     private fun message(vararg data: Pair<String, String>): RemoteMessage =
         RemoteMessage.Builder("sender@fcm.googleapis.com").setData(mapOf(*data)).build()

@@ -1,6 +1,7 @@
 package dk.zaur.notification_backend
 
 import android.content.Context
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -53,6 +54,12 @@ internal class EventSender(private val transport: EventTransport = HttpEventTran
             transport.post(URL(URL(state.baseUrl), "sdk/v1/events/${endpoint.wireName}/"), body.toString())
         } catch (error: IOException) {
             return SendOutcome.KEPT
+        } catch (error: RuntimeException) {
+            // E.g. a base URL that isn't http(s), which HttpURLConnection can't
+            // open. Callers run in the app's background process, where an
+            // uncaught exception would end it.
+            Log.w(TAG, "Could not send events", error)
+            return SendOutcome.KEPT
         }
         return when (status) {
             // The same successes Dart accepts, so both senders treat an answer alike.
@@ -60,6 +67,10 @@ internal class EventSender(private val transport: EventTransport = HttpEventTran
             400 -> SendOutcome.REJECTED
             else -> SendOutcome.KEPT
         }
+    }
+
+    private companion object {
+        const val TAG = "notification_backend"
     }
 }
 

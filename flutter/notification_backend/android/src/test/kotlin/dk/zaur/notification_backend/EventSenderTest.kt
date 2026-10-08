@@ -9,21 +9,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.IOException
-import java.net.URL
 import java.util.TimeZone
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-
-/** Answers every request with [status], or throws [error], and records what was sent. */
-private class FakeTransport(var status: Int = 204, var error: IOException? = null) : EventTransport {
-    val requests = mutableListOf<Pair<URL, JSONObject>>()
-
-    override fun post(url: URL, body: String): Int {
-        requests.add(url to JSONObject(body))
-        error?.let { throw it }
-        return status
-    }
-}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -94,6 +82,13 @@ internal class EventSenderTest {
         assertEquals(SendOutcome.KEPT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))
     }
 
+    @Test
+    fun send_isKeptWhenTheTransportFailsUnexpectedly() {
+        val transport = EventTransport { _, _ -> throw ClassCastException("Not an HttpURLConnection") }
+
+        assertEquals(SendOutcome.KEPT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))
+    }
+
     // MARK: - EventReporter
 
     @Test
@@ -152,8 +147,7 @@ internal class EventSenderTest {
 
         batch.send()
 
-        val events = transport.requests.single().second.getJSONArray("events")
-        assertEquals(listOf("received", "displayed"), (0 until events.length()).map { events.getJSONObject(it).getString("event_type") })
+        assertEquals(listOf(listOf("received", "displayed")), transport.eventTypes)
         assertTrue(queue.pending().isEmpty())
     }
 
