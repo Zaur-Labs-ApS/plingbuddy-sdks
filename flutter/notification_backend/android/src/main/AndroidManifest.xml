@@ -11,5 +11,9 @@
         <action android:name="com.google.firebase.MESSAGING_EVENT" />
       </intent-filter>
     </service>
+    <!-- Gets the delete intent of the SDK's notifications, to report them dismissed. -->
+    <receiver
+        android:name="dk.zaur.notification_backend.NotificationDismissedReceiver"
+        android:exported="false" />
   </application>
 </manifest>

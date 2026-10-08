@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:notification_backend/src/backend_client.dart';
 import 'package:notification_backend/src/common.dart';
+import 'package:notification_backend/src/device_events.dart';
 import 'package:notification_backend/src/events.dart';
 import 'package:notification_backend/src/notification_backend_exception.dart';
 import 'package:notification_backend/src/recipients.dart';
@@ -52,6 +53,13 @@ class NotificationBackend {
   /// Sends the native event queue; null until the first setup succeeded.
   EventService? _events;
 
+  /// Queues device events; null until the first setup succeeded. Kept across
+  /// [init] calls, so its checks run one at a time.
+  DeviceEventRecorder? _deviceEvents;
+
+  /// The store the latest setup loaded, which [_deviceEvents] reads.
+  late StateStore _stateStore;
+
   /// The send of queued events in progress, see [_sendQueuedEvents].
   Future<void>? _sendingEvents;
 
@@ -94,12 +102,19 @@ class NotificationBackend {
   /// [subscriptionData] is sent with every subscription write until the next
   /// [init], and sent again on its own when it changes.
   ///
+  /// [showNotificationsInForeground] sets whether the service's notifications
+  /// are shown while the app is in the foreground. Null keeps each platform's
+  /// default: Android shows them, iOS hides them. Either way they're reported
+  /// to the backend as shown or hidden.
+  ///
   /// It's safe to call again, for example to retry after it failed or to send
   /// changed [recipientData] or [subscriptionData].
   ///
-  /// Afterwards, also when it failed, events waiting on the device (such as a
-  /// notification being opened) are sent in the background. Failing to send
-  /// them never fails [init]; they wait for the next try.
+  /// Afterwards, also when it failed, the app being opened and a change of the
+  /// notification permission are recorded, and events waiting on the device
+  /// (such as a notification being opened) are sent in the background.
+  /// Failing to record or send them never fails [init]; they wait for the
+  /// next try.
   ///
   /// [externalId] identifies the user in the app. When the stored recipient
   /// is anonymous (the user signed in), it gets [externalId] and keeps the
@@ -129,18 +144,31 @@ class NotificationBackend {
     String? externalId,
     RecipientData? recipientData,
     SubscriptionData? subscriptionData,
+    bool? showNotificationsInForeground,
   }) async {
     // Fail before the native calls below, which would otherwise throw a
     // MissingPluginException that doesn't say what's wrong.
     currentPlatformNames();
     final backendUrl = normalizedBaseUrl(baseUrl);
+    final calledAt = DateTime.now();
 
-    final ready = _enqueue(() => _setUp(applicationId: applicationId, baseUrl: backendUrl));
+    final ready = _enqueue(() => _setUp(
+          applicationId: applicationId,
+          baseUrl: backendUrl,
+          showNotificationsInForeground: showNotificationsInForeground,
+        ));
     _ready = ready;
     await ready;
 
     // Only now, so a resume during setup can't reach services that don't exist yet.
-    _lifecycleListener ??= AppLifecycleListener(onResume: _syncOnResume);
+    _lifecycleListener ??= AppLifecycleListener(
+      onResume: _syncOnResume,
+      // A return from the background, not a resume after a system dialog or
+      // Notification Center, which only makes the app inactive.
+      onShow: () => DeviceEventRecorder.appBecameVisible(DateTime.now()),
+      onHide: DeviceEventRecorder.appHidden,
+    );
+    if (_isAppVisible()) DeviceEventRecorder.appBecameVisible(calledAt);
 
     await _enqueue(() async {
       // Applied here rather than at the call, so a write queued before this
@@ -156,7 +184,7 @@ class NotificationBackend {
       }
       // A move already wrote the subscription, or left none to check in.
       await _syncToken(checkIn: change == _RecipientChange.none || change == _RecipientChange.claimedRecipient);
-    }).whenComplete(_sendQueuedEvents);
+    }).whenComplete(_recordDeviceEvents).whenComplete(_sendQueuedEvents);
   }
 
   /// Detaches this device from the current user, for example when they sign
@@ -229,7 +257,7 @@ class NotificationBackend {
         reregisterRecipient: _reregisterRecipient,
       );
       return token != null;
-    }).whenComplete(_sendQueuedEvents);
+    }).whenComplete(_recordDeviceEvents).whenComplete(_sendQueuedEvents);
   }
 
   /// Returns this device's push token if notifications are enabled, otherwise
@@ -245,7 +273,12 @@ class NotificationBackend {
     _client = null;
   }
 
-  Future<void> _setUp({required String applicationId, required Uri baseUrl}) async {
+  Future<void> _setUp({
+    required String applicationId,
+    required Uri baseUrl,
+    required bool? showNotificationsInForeground,
+  }) async {
+    await _setShowInForeground(showNotificationsInForeground);
     final packageInfo = _packageInfo ??= await PackageInfo.fromPlatform();
     final operatingSystemVersion =
         _operatingSystemVersion ??= await NotificationBackendPlatform.instance.getOperatingSystemVersion() ?? '';
@@ -274,6 +307,63 @@ class NotificationBackend {
     );
     _sharedStateScope = (applicationId: applicationId, baseUrl: baseUrl.toString());
     _events = EventService(applicationId: applicationId, baseUrl: baseUrl, client: client);
+    _stateStore = stateStore;
+    _deviceEvents ??= DeviceEventRecorder(
+      stateStore: () => _stateStore,
+      readSubscriptionId: () => _subscriptions.getSubscriptionId(),
+    );
+  }
+
+  /// Whether the app is on screen, or about to be: a launch in the
+  /// background, e.g. to handle a push, doesn't count as opening it.
+  bool _isAppVisible() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return state == null || state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
+  }
+
+  /// Queues the device events since the last call (the app being opened, a
+  /// permission change) and, on iOS, `displayed` for the service's
+  /// notifications iOS showed while the app wasn't running, so the send that
+  /// follows includes them.
+  ///
+  /// Runs after a queued write, outside [_enqueue], and never throws, so it
+  /// can't replace the write's error.
+  Future<void> _recordDeviceEvents() async {
+    final deviceEvents = _deviceEvents;
+    if (deviceEvents == null) return;
+    await deviceEvents.recordPending();
+    if (currentPlatformNames().provider != 'apple') return;
+    try {
+      await NotificationBackendPlatform.instance.reportDeliveredNotifications(
+        subscriptionId: await _subscriptions.getSubscriptionId(),
+      );
+    } catch (error, stackTrace) {
+      FlutterError.reportError(FlutterErrorDetails(
+        exception: error,
+        stack: stackTrace,
+        library: 'notification_backend',
+        context: ErrorDescription('while looking for notifications shown in the background'),
+      ));
+    }
+  }
+
+  /// Tells the native side whether to show notifications in the foreground.
+  /// Sent on every [init], so passing null again restores the default.
+  ///
+  /// Never throws: a failure only means the previous choice, or the default,
+  /// still applies, which isn't worth failing [init] for. Errors go to
+  /// [FlutterError.onError].
+  Future<void> _setShowInForeground(bool? show) async {
+    try {
+      await NotificationBackendPlatform.instance.setShowInForeground(show);
+    } catch (error, stackTrace) {
+      FlutterError.reportError(FlutterErrorDetails(
+        exception: error,
+        stack: stackTrace,
+        library: 'notification_backend',
+        context: ErrorDescription('while setting whether notifications show in the foreground'),
+      ));
+    }
   }
 
   Future<void> _whenReady() {
@@ -422,18 +512,26 @@ class NotificationBackend {
     if (recipientId == null) return;
 
     final token = await NotificationBackendPlatform.instance.getToken();
+    final seenAt = DateTime.now();
     if (await _subscriptions.getSubscriptionId() == null) {
       if (token == null) return;
     } else if (!checkIn && await _subscriptions.isUpToDate(token: token, subscriptionData: _subscriptionData)) {
       return;
     }
 
+    final previousToken = await _subscriptions.getLastSeenToken();
     await _subscriptions.createUpdateSubscription(
       recipientId: recipientId,
       token: token,
       subscriptionData: _subscriptionData,
       reregisterRecipient: _reregisterRecipient,
     );
+    // Only once the new token is stored, so a write that fails and is tried
+    // again doesn't report it twice. Not awaited: it's queued on the device
+    // event chain, which the send after this write waits for.
+    if (previousToken != null && token != null && token != previousToken) {
+      unawaited(_deviceEvents?.tokenRefreshed(seenAt));
+    }
   }
 
   /// A resume has no caller to hand errors to, so they go to
@@ -444,7 +542,7 @@ class NotificationBackend {
     unawaited(_whenReady().then((_) => _enqueue(() async {
           await _finishRecipientChange();
           await _syncToken();
-        }).whenComplete(_sendQueuedEvents)).catchError((Object error, StackTrace stackTrace) {
+        }).whenComplete(_recordDeviceEvents).whenComplete(_sendQueuedEvents)).catchError((Object error, StackTrace stackTrace) {
       FlutterError.reportError(FlutterErrorDetails(
         exception: error,
         stack: stackTrace,

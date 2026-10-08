@@ -84,4 +84,23 @@ class MethodChannelNotificationBackend extends NotificationBackendPlatform {
   Future<void> removeEvents(List<String> names) {
     return methodChannel.invokeMethod<void>('removeEvents', {'names': names});
   }
+
+  @override
+  Future<void> setShowInForeground(bool? show) {
+    return methodChannel.invokeMethod<void>('setShowInForeground', {'show': show});
+  }
+
+  @override
+  Future<NotificationPermission> getPermissionStatus() async {
+    final status = await methodChannel.invokeMethod<String>('getPermissionStatus');
+    // A status a newer native side adds is taken as not decided, so it's
+    // never reported as a change.
+    return NotificationPermission.values.asNameMap()[status] ?? NotificationPermission.notDetermined;
+  }
+
+  @override
+  Future<int> reportDeliveredNotifications({String? subscriptionId}) async {
+    final count = await methodChannel.invokeMethod<int>('reportDeliveredNotifications', {'subscriptionId': subscriptionId});
+    return count ?? 0;
+  }
 }

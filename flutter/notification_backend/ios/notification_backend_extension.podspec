@@ -25,6 +25,7 @@ plugin shares with it through an App Group. Doesn't depend on Flutter.
   # Extensions may only link code that avoids app-only APIs.
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'APPLICATION_EXTENSION_API_ONLY' => 'YES' }
 
-  # Declares the App Group UserDefaults access; the extension sends nothing.
+  # Declares the App Group UserDefaults access, and the `received` event the
+  # extension sends (Other Usage Data, for app functionality and analytics).
   s.resource_bundles = {'notification_backend_extension_privacy' => ['notification_backend/Sources/notification_backend_extension/PrivacyInfo.xcprivacy']}
 end

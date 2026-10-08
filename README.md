@@ -1,6 +1,6 @@
 # notification-sdks
 
-Client SDKs for the notification backend, the notification service Zaur Labs hosts for applications. They register a device and its push token with the service and keep them in sync.
+Client SDKs for the notification backend, the notification service Zaur Labs hosts for applications. They register a device and its push token with the service, keep them in sync, and report what happens to the service's notifications on the device.
 
 | SDK | Path | Platforms |
 |---|---|---|

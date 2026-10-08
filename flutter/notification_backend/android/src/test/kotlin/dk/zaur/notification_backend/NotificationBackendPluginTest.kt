@@ -59,7 +59,10 @@ internal class NotificationBackendPluginTest {
     private lateinit var activityBinding: ActivityPluginBinding
     private lateinit var flutterBinding: FlutterPlugin.FlutterPluginBinding
     private lateinit var tokenSource: FakeTokenSource
+    private lateinit var transport: FakeTransport
     private lateinit var plugin: NotificationBackendPlugin
+
+    private val notificationId = "5f0c6f2e-8d0a-4f43-9a51-1c6f0e0a7b2d"
 
     @Before
     fun setUp() {
@@ -74,6 +77,8 @@ internal class NotificationBackendPluginTest {
 
         activityBinding = bindingFor(activity)
         tokenSource = FakeTokenSource()
+        transport = FakeTransport()
+        SharedStateStore(application).write(SharedState("application-id", "https://example.com/push/", "subscription-id"))
         plugin = attachedPlugin()
 
         setNotificationsEnabled(false)
@@ -241,6 +246,77 @@ internal class NotificationBackendPluginTest {
 
         Mockito.verify(result).error(Mockito.eq("invalid_arguments"), Mockito.anyString(), Mockito.isNull())
         assertEquals(state, SharedStateStore(application).read())
+    }
+
+    // MARK: - getPermissionStatus
+
+    @Test
+    fun getPermissionStatus_isGrantedWhenNotificationsAreEnabled() {
+        setNotificationsEnabled(true)
+
+        Mockito.verify(call("getPermissionStatus")).success("granted")
+    }
+
+    @Test
+    fun getPermissionStatus_isNotDeterminedBeforeTheFirstPrompt() {
+        Mockito.verify(call("getPermissionStatus")).success("notDetermined")
+    }
+
+    @Test
+    fun getPermissionStatus_isDeniedOnceThePromptWasAnswered() {
+        denyPermanently()
+
+        Mockito.verify(call("getPermissionStatus")).success("denied")
+    }
+
+    @Test
+    fun getPermissionStatus_isDeniedOnceTurnedOffInSettings_evenIfTheSdkNeverPrompted() {
+        // E.g. Android 13 granted it on the update from 12, or another plugin asked.
+        setNotificationsEnabled(true)
+        call("getPermissionStatus")
+
+        setNotificationsEnabled(false)
+
+        Mockito.verify(call("getPermissionStatus")).success("denied")
+    }
+
+    @Test
+    @Config(sdk = [32])
+    fun getPermissionStatus_isDeniedBelowAndroid13WhenTurnedOff() {
+        Mockito.verify(call("getPermissionStatus")).success("denied")
+    }
+
+    // MARK: - setShowInForeground
+
+    @Test
+    fun setShowInForeground_storesTheChoiceForTheMessagingService() {
+        val result = call("setShowInForeground", mapOf("show" to false))
+
+        Mockito.verify(result).success(null)
+        assertEquals(false, NotificationSettingsStore(application).showInForeground())
+    }
+
+    @Test
+    fun setShowInForeground_answersAnErrorWhenTheChoiceCantBeSaved() {
+        val store = Mockito.mock(NotificationSettingsStore::class.java)
+        Mockito.`when`(store.setShowInForeground(false)).thenReturn(false)
+        val failingPlugin = NotificationBackendPlugin(tokenSource, createNotificationSettingsStore = { store })
+        failingPlugin.onAttachedToEngine(flutterBinding)
+        val result = Mockito.mock(MethodChannel.Result::class.java)
+
+        failingPlugin.onMethodCall(MethodCall("setShowInForeground", mapOf("show" to false)), result)
+
+        Mockito.verify(result).error(Mockito.eq("write_failed"), Mockito.anyString(), Mockito.isNull())
+    }
+
+    @Test
+    fun setShowInForeground_withNull_goesBackToTheDefault() {
+        NotificationSettingsStore(application).setShowInForeground(false)
+
+        val result = call("setShowInForeground", mapOf("show" to null))
+
+        Mockito.verify(result).success(null)
+        assertNull(NotificationSettingsStore(application).showInForeground())
     }
 
     // MARK: - Event queue
@@ -740,11 +816,76 @@ internal class NotificationBackendPluginTest {
         Mockito.verify(activityBinding).addRequestPermissionsResultListener(plugin)
     }
 
+    // MARK: - Opened
+
+    @Test
+    fun attaching_reportsATapThatStartedTheApp() {
+        plugin.onDetachedFromActivity()
+        activity.intent = tapIntent()
+
+        plugin.onAttachedToActivity(activityBinding)
+
+        assertEquals(listOf(listOf("opened")), transport.eventTypes)
+        val event = transport.requests.single().second.getJSONArray("events").getJSONObject(0)
+        assertEquals(notificationId, event.getString("notification_id"))
+        Mockito.verify(activityBinding, Mockito.atLeastOnce()).addOnNewIntentListener(plugin)
+    }
+
+    @Test
+    fun newIntent_reportsATapWhileTheAppRuns_andLeavesTheIntentToOthers() {
+        val handled = plugin.onNewIntent(tapIntent())
+
+        assertFalse(handled)
+        assertEquals(listOf(listOf("opened")), transport.eventTypes)
+    }
+
+    @Test
+    fun reattachingAfterAConfigChange_doesntReportTheSameTapAgain() {
+        plugin.onDetachedFromActivity()
+        activity.intent = tapIntent()
+        val tapBinding = bindingFor(activity)
+        plugin.onAttachedToActivity(tapBinding)
+
+        plugin.onDetachedFromActivityForConfigChanges()
+        plugin.onReattachedToActivityForConfigChanges(bindingFor(activity))
+
+        assertEquals(1, transport.requests.size)
+        Mockito.verify(tapBinding).removeOnNewIntentListener(plugin)
+    }
+
+    @Test
+    fun reopeningFromRecents_doesntReportTheOldTapAgain() {
+        plugin.onDetachedFromActivity()
+        activity.intent = tapIntent().addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+
+        plugin.onAttachedToActivity(activityBinding)
+
+        assertTrue(transport.requests.isEmpty())
+    }
+
+    @Test
+    fun anIntentThatIsntATap_reportsNothing() {
+        plugin.onNewIntent(Intent(Intent.ACTION_MAIN))
+        plugin.onNewIntent(tapIntent("id-1"))
+
+        assertTrue(transport.requests.isEmpty())
+        assertTrue(EventQueue(application).pending().isEmpty())
+    }
+
     // MARK: - Helpers
+
+    private fun tapIntent(id: String = notificationId) = Intent(Intent.ACTION_MAIN).putExtra(EXTRA_NOTIFICATION_ID, id)
 
     /** A plugin attached to the engine and the activity, using [tokenSource] for tokens. */
     private fun attachedPlugin(): NotificationBackendPlugin {
-        val newPlugin = NotificationBackendPlugin(tokenSource, backgroundExecutor = { task -> task.run() })
+        val newPlugin = NotificationBackendPlugin(
+            tokenSource,
+            backgroundExecutor = { task -> task.run() },
+            reportExecutor = { task -> task.run() },
+            createEventReporter = { context ->
+                EventReporter(EventQueue(context), SharedStateStore(context), EventSender(transport))
+            },
+        )
         newPlugin.onAttachedToEngine(flutterBinding)
         newPlugin.onAttachedToActivity(activityBinding)
         return newPlugin

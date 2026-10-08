@@ -2,7 +2,8 @@ import UserNotifications
 import notification_backend_extension
 
 /// The example's Notification Service Extension. It forwards pushes to the
-/// SDK's helper, which shows the notification service's pushes unchanged.
+/// SDK's helper, which shows the notification service's pushes unchanged and
+/// reports them received.
 class NotificationService: UNNotificationServiceExtension {
   private let notificationBackend = NotificationBackendExtension()
 

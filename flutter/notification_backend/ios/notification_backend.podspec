@@ -33,7 +33,8 @@ device with the notification service hosted by Zaur Labs.
 
   # The privacy manifest declares only what the SDK collects by itself once
   # init() runs: the push token, app and OS versions, subscription state and
-  # APNs environment. Whoever makes the SDK send another field automatically
+  # APNs environment, and the notification and device events (Product
+  # Interaction and Other Usage Data, also for analytics). Whoever makes the SDK send another field automatically
   # must add it there. Data the app passes in (externalId, RecipientData,
   # SubscriptionData) is the app owner's to declare. The plugin doesn't track.
   # Its one required-reason API is UserDefaults in the App Group it shares

@@ -49,6 +49,15 @@ class FakeNotificationBackendPlatform
 
   @override
   Future<void> removeEvents(List<String> names) async {}
+
+  @override
+  Future<void> setShowInForeground(bool? show) async {}
+
+  @override
+  Future<NotificationPermission> getPermissionStatus() async => NotificationPermission.notDetermined;
+
+  @override
+  Future<int> reportDeliveredNotifications({String? subscriptionId}) async => 0;
 }
 
 void main() {

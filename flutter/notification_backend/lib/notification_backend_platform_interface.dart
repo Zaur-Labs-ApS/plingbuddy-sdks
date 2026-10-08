@@ -95,6 +95,45 @@ abstract class NotificationBackendPlatform extends PlatformInterface {
   Future<void> removeEvents(List<String> names) {
     throw UnimplementedError('removeEvents() has not been implemented.');
   }
+
+  /// Sets whether the notification service's notifications are shown while
+  /// the app is in the foreground. Null means the platform's default: shown
+  /// on Android, hidden on iOS. Android stores it for its messaging service.
+  Future<void> setShowInForeground(bool? show) {
+    throw UnimplementedError('setShowInForeground() has not been implemented.');
+  }
+
+  /// Returns whether the user allows this app's notifications. Never prompts.
+  Future<NotificationPermission> getPermissionStatus() {
+    throw UnimplementedError('getPermissionStatus() has not been implemented.');
+  }
+
+  /// Queues a `displayed` event, stamped with [subscriptionId], for each of
+  /// the notification service's notifications in Notification Center that
+  /// wasn't reported yet, without sending them, and returns how many. iOS
+  /// reports nothing when it shows a notification while the app isn't
+  /// running, so this is how those are found.
+  ///
+  /// iOS only: Android reports `displayed` when it posts a notification.
+  Future<int> reportDeliveredNotifications({String? subscriptionId}) {
+    throw UnimplementedError('reportDeliveredNotifications() has not been implemented.');
+  }
+}
+
+/// Whether the user allows an app's notifications.
+enum NotificationPermission {
+  /// Notifications are allowed.
+  granted,
+
+  /// iOS only: notifications are delivered quietly, to Notification Center
+  /// without alerts, until the user decides.
+  provisional,
+
+  /// The user turned notifications off, or didn't allow them.
+  denied,
+
+  /// The user wasn't asked yet, and the system can still ask.
+  notDetermined,
 }
 
 /// An event waiting in the native event queue.

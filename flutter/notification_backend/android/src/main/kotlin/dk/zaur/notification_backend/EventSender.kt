@@ -1,6 +1,7 @@
 package dk.zaur.notification_backend
 
 import android.content.Context
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -10,6 +11,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** What became of a batch of events sent to the backend. */
@@ -52,6 +55,16 @@ internal class EventSender(private val transport: EventTransport = HttpEventTran
         val status = try {
             transport.post(URL(URL(state.baseUrl), "sdk/v1/events/${endpoint.wireName}/"), body.toString())
         } catch (error: IOException) {
+            // Info, not a warning: offline is normal. The reason shows what
+            // else went wrong, e.g. a plain http backend the app's network
+            // security config refuses.
+            Log.i(TAG, "Could not send events, keeping them for later: $error")
+            return SendOutcome.KEPT
+        } catch (error: RuntimeException) {
+            // E.g. a base URL that isn't http(s), which HttpURLConnection can't
+            // open. Callers run in the app's background process, where an
+            // uncaught exception would end it.
+            Log.w(TAG, "Could not send events", error)
             return SendOutcome.KEPT
         }
         return when (status) {
@@ -60,6 +73,10 @@ internal class EventSender(private val transport: EventTransport = HttpEventTran
             400 -> SendOutcome.REJECTED
             else -> SendOutcome.KEPT
         }
+    }
+
+    private companion object {
+        const val TAG = "notification_backend"
     }
 }
 
@@ -94,9 +111,9 @@ internal class HttpEventTransport(private val timeoutMillis: Int = DEFAULT_TIMEO
  * the app may not be running: the entry point for the hooks.
  *
  * Each event is queued first, so it survives the process being killed, then
- * sent once right away. It's removed from the queue if the backend stored or
- * refused it; otherwise it waits for Dart, which sends what's left on the
- * next launch or resume.
+ * sent once right away, alone or with the events of the same [EventBatch]. It's
+ * removed from the queue if the backend stored or refused it; otherwise it
+ * waits for Dart, which sends what's left on the next launch or resume.
  */
 internal class EventReporter(
     private val queue: EventQueue,
@@ -112,14 +129,99 @@ internal class EventReporter(
      * while sending, so don't call it on the main thread.
      */
     fun report(endpoint: EventEndpoint, event: JSONObject) {
-        val state = sharedStateStore.read()
-        val name = queue.add(endpoint, state?.subscriptionId, event)
-        if (state == null) return
-
-        // Sent even if it couldn't be queued: one try is better than none.
-        val outcome = sender.send(state, endpoint, listOf(event))
-        if (outcome != SendOutcome.KEPT && name != null) queue.remove(listOf(name))
+        startBatch(endpoint).apply { add(event) }.send()
     }
+
+    /**
+     * [report]s [event] on [executor] instead of the calling thread, then
+     * calls [done], also if reporting failed. An unexpected error is logged
+     * rather than thrown on that thread, where it would end the app.
+     */
+    fun reportInBackground(
+        endpoint: EventEndpoint,
+        event: JSONObject,
+        executor: Executor = nativeReportExecutor,
+        done: () -> Unit = {},
+    ) {
+        executor.execute {
+            try {
+                report(endpoint, event)
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Could not report an event", error)
+            } finally {
+                done()
+            }
+        }
+    }
+
+    /**
+     * Starts a batch of events for [endpoint] that [EventBatch.send] sends in
+     * one request, under the shared subscription as it is now.
+     */
+    fun startBatch(endpoint: EventEndpoint): EventBatch = EventBatch(endpoint, sharedStateStore.read())
+
+    /**
+     * Events that are queued one by one as they happen and sent together.
+     * Meant for one thread: it isn't synchronized.
+     */
+    inner class EventBatch internal constructor(
+        private val endpoint: EventEndpoint,
+        private val state: SharedState?,
+    ) {
+        private val events = mutableListOf<JSONObject>()
+        private val names = mutableListOf<String>()
+
+        /**
+         * Queues [event] right away, stamped with the batch's subscription, so
+         * it survives the process being killed before [send].
+         */
+        fun add(event: JSONObject) {
+            events.add(event)
+            queue.add(endpoint, state?.subscriptionId, event)?.let(names::add)
+        }
+
+        /**
+         * Sends the added events once and removes them from the queue if the
+         * backend stored or refused them. Without a shared subscription it
+         * sends nothing, and Dart sends them later. Blocks while sending, so
+         * don't call it on the main thread.
+         */
+        fun send() {
+            if (state == null || events.isEmpty()) return
+            // Sent even if some couldn't be queued: one try is better than none.
+            val outcome = sender.send(state, endpoint, events)
+            if (outcome != SendOutcome.KEPT && names.isNotEmpty()) queue.remove(names)
+        }
+
+        /**
+         * [send]s on [executor] instead of the calling thread. Add nothing
+         * after calling it. An unexpected error is logged rather than thrown
+         * on that thread, where it would end the app.
+         */
+        fun sendInBackground(executor: Executor = nativeReportExecutor) {
+            executor.execute {
+                try {
+                    send()
+                } catch (error: RuntimeException) {
+                    Log.w(TAG, "Could not send events", error)
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "notification_backend"
+    }
+}
+
+/**
+ * One thread for the whole process on which native hooks report events when
+ * they can't block their own thread, such as the main thread. Separate from the
+ * plugin's event queue thread, so a slow backend never holds up Dart's queue
+ * calls, and one thread, so reports don't pile up connections.
+ */
+internal val nativeReportExecutor: Executor by lazy {
+    Executors.newSingleThreadExecutor { task -> Thread(task, "notification_backend_reports").apply { isDaemon = true } }
 }
 
 /**

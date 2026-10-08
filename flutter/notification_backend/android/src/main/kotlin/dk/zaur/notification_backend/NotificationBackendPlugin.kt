@@ -40,17 +40,30 @@ import org.json.JSONObject
  * through `shareState` ([SharedStateStore]). Dart also adds events to the
  * [EventQueue] and sends what's queued.
  *
+ * It also reports to the backend when the app is opened by tapping one of the
+ * SDK's notifications.
+ *
  * @param backgroundExecutor Runs the event queue's file work off the main
  *   thread; tests run it right away.
+ * @param reportExecutor Sends the `opened` event off the main thread; tests run
+ *   it right away.
+ * @param createEventReporter Creates the reporter for the `opened` event; tests
+ *   replace the network.
+ * @param createNotificationSettingsStore Creates where `setShowInForeground`
+ *   stores the choice; tests make it fail.
  */
 class NotificationBackendPlugin internal constructor(
     private val tokenSource: TokenSource,
     private val backgroundExecutor: Executor = eventQueueExecutor,
+    private val reportExecutor: Executor = nativeReportExecutor,
+    private val createEventReporter: (Context) -> EventReporter = { EventReporter(it) },
+    private val createNotificationSettingsStore: (Context) -> NotificationSettingsStore = { NotificationSettingsStore(it) },
 ) :
     FlutterPlugin,
     MethodCallHandler,
     ActivityAware,
-    PluginRegistry.RequestPermissionsResultListener {
+    PluginRegistry.RequestPermissionsResultListener,
+    PluginRegistry.NewIntentListener {
 
     /** Creates the plugin with FCM as its token source; Flutter registers it this way. */
     constructor() : this(FirebaseTokenSource)
@@ -58,6 +71,7 @@ class NotificationBackendPlugin internal constructor(
     private lateinit var channel: MethodChannel
     private lateinit var context: Context
     private lateinit var sharedStateStore: SharedStateStore
+    private lateinit var notificationSettingsStore: NotificationSettingsStore
     private lateinit var eventQueue: EventQueue
 
     private var activityBinding: ActivityPluginBinding? = null
@@ -86,6 +100,7 @@ class NotificationBackendPlugin internal constructor(
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         context = flutterPluginBinding.applicationContext
         sharedStateStore = SharedStateStore(context)
+        notificationSettingsStore = createNotificationSettingsStore(context)
         eventQueue = EventQueue(context)
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "notification_backend")
         channel.setMethodCallHandler(this)
@@ -127,7 +142,9 @@ class NotificationBackendPlugin internal constructor(
             }
             "getToken" -> getToken { result.success(it) }
             "getOperatingSystemVersion" -> result.success(Build.VERSION.RELEASE)
+            "getPermissionStatus" -> result.success(permissionStatus())
             "shareState" -> shareState(call, result)
+            "setShowInForeground" -> setShowInForeground(call, result)
             "queueEvent" -> queueEvent(call, result)
             "pendingEvents" -> inBackground(result) { pendingEvents() }
             "removeEvents" -> {
@@ -159,6 +176,19 @@ class NotificationBackendPlugin internal constructor(
             result.success(null)
         } else {
             result.error("write_failed", "Could not save the shared state", null)
+        }
+    }
+
+    /**
+     * Stores whether notifications are shown while the app is in the
+     * foreground, for the messaging service. A null `show` means the app didn't
+     * choose, and they are. Answers an error if it couldn't be saved.
+     */
+    private fun setShowInForeground(call: MethodCall, result: Result) {
+        if (notificationSettingsStore.setShowInForeground(call.argument<Boolean>("show"))) {
+            result.success(null)
+        } else {
+            result.error("write_failed", "Could not save the notification settings", null)
         }
     }
 
@@ -218,6 +248,28 @@ class NotificationBackendPlugin internal constructor(
     /** Calls back with the FCM token if notifications are enabled, without ever prompting. */
     private fun getToken(callback: (String?) -> Unit) {
         if (notificationsEnabled()) fetchToken(callback) else callback(null)
+    }
+
+    /**
+     * Whether notifications are allowed, by the names of Dart's
+     * `NotificationPermission`: `granted`, `notDetermined` while Android 13+
+     * can still show its prompt for the first time, otherwise `denied`.
+     * Android has no provisional permission.
+     *
+     * Notifications that were enabled once and are off now read as `denied`,
+     * also when the SDK never prompted: Android 13 grants the permission
+     * itself to an app updated from 12, and another plugin may have asked.
+     * Dart never reports `notDetermined`, so it would miss them being turned
+     * off in Settings.
+     */
+    private fun permissionStatus(): String = when {
+        notificationsEnabled() -> {
+            rememberNotificationsWereEnabled()
+            "granted"
+        }
+        hasRuntimePermission() && !permissionRequestedMarker().exists() && !notificationsWereEnabledMarker().exists() ->
+            "notDetermined"
+        else -> "denied"
     }
 
     private fun notificationsEnabled(): Boolean =
@@ -390,11 +442,59 @@ class NotificationBackendPlugin internal constructor(
         }
     }
 
+    /**
+     * Marks that notifications were enabled at least once, for
+     * [permissionStatus]. A file in the no-backup directory, like
+     * [permissionRequestedMarker], so a reinstall starts without it.
+     */
+    private fun notificationsWereEnabledMarker() = File(context.noBackupFilesDir, NOTIFICATIONS_WERE_ENABLED_MARKER)
+
+    private fun rememberNotificationsWereEnabled() {
+        val marker = notificationsWereEnabledMarker()
+        if (marker.exists()) return
+        try {
+            marker.createNewFile()
+        } catch (error: IOException) {
+            Log.w(TAG, "Could not record that notifications were enabled", error)
+        }
+    }
+
     // MARK: - ActivityAware
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         activityBinding = binding
         binding.addRequestPermissionsResultListener(this)
+        binding.addOnNewIntentListener(this)
+        // A tap on a notification while the app wasn't running starts the
+        // activity with the tap's intent.
+        reportOpened(binding.activity.intent)
+    }
+
+    /**
+     * A tap on a notification while the app's activity is running: the tap
+     * intent's `SINGLE_TOP` flag hands it to the running activity. Returns
+     * false, so the app and other plugins still get the intent.
+     */
+    override fun onNewIntent(intent: Intent): Boolean {
+        reportOpened(intent)
+        return false
+    }
+
+    /**
+     * Reports `opened` if [intent] is a tap on one of the SDK's notifications,
+     * sent off the main thread.
+     */
+    private fun reportOpened(intent: Intent?) {
+        val notificationId = intent?.getStringExtra(EXTRA_NOTIFICATION_ID) ?: return
+        // Removed from the activity's intent, so attaching again after a
+        // configuration change, which hands over the same intent, doesn't
+        // report the tap twice.
+        intent.removeExtra(EXTRA_NOTIFICATION_ID)
+        // Reopening the app from Recents after its process was killed replays
+        // the intent the activity was first started with: an old tap.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val event = notificationEvent(notificationId, NotificationEventType.OPENED, System.currentTimeMillis()) ?: return
+        createEventReporter(context).reportInBackground(EventEndpoint.NOTIFICATIONS, event, reportExecutor)
     }
 
     /**
@@ -405,6 +505,7 @@ class NotificationBackendPlugin internal constructor(
      */
     override fun onDetachedFromActivityForConfigChanges() {
         activityBinding?.removeRequestPermissionsResultListener(this)
+        activityBinding?.removeOnNewIntentListener(this)
         activityBinding = null
         dismissSettingsPrompt()
     }
@@ -469,6 +570,7 @@ class NotificationBackendPlugin internal constructor(
         const val PERMISSION_REQUEST_CODE = 0x4E42
         const val TOKEN_REQUEST_TIMEOUT_MS = 15_000L
         const val PERMISSION_REQUESTED_MARKER = "notification_backend_permission_requested"
+        const val NOTIFICATIONS_WERE_ENABLED_MARKER = "notification_backend_notifications_were_enabled"
 
         /**
          * One thread for the whole process, so queue operations from every

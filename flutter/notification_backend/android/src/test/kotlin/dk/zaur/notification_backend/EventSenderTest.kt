@@ -1,29 +1,21 @@
 package dk.zaur.notification_backend
 
 import android.app.Application
+import android.util.Log
 import org.json.JSONObject
 import org.junit.Before
 import org.junit.Test
+import org.mockito.Mockito
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import java.io.IOException
-import java.net.URL
 import java.util.TimeZone
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-
-/** Answers every request with [status], or throws [error], and records what was sent. */
-private class FakeTransport(var status: Int = 204, var error: IOException? = null) : EventTransport {
-    val requests = mutableListOf<Pair<URL, JSONObject>>()
-
-    override fun post(url: URL, body: String): Int {
-        requests.add(url to JSONObject(body))
-        error?.let { throw it }
-        return status
-    }
-}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -88,8 +80,18 @@ internal class EventSenderTest {
     }
 
     @Test
-    fun send_isKeptWhenTheBackendCantBeReached() {
-        transport.error = IOException("Connection refused")
+    fun send_isKeptWhenTheBackendCantBeReached_andLogsWhy() {
+        transport.error = IOException("CLEARTEXT communication to 192.168.1.2 not permitted")
+
+        assertEquals(SendOutcome.KEPT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))
+        val log = ShadowLog.getLogsForTag("notification_backend").single()
+        assertEquals(Log.INFO, log.type)
+        assertTrue(log.msg.contains("CLEARTEXT communication to 192.168.1.2 not permitted"))
+    }
+
+    @Test
+    fun send_isKeptWhenTheTransportFailsUnexpectedly() {
+        val transport = EventTransport { _, _ -> throw ClassCastException("Not an HttpURLConnection") }
 
         assertEquals(SendOutcome.KEPT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))
     }
@@ -134,6 +136,104 @@ internal class EventSenderTest {
 
         assertTrue(transport.requests.isEmpty())
         assertEquals(null, queue.pending().single().subscriptionId)
+    }
+
+    @Test
+    fun reportInBackground_reportsOnTheExecutorThenCallsDone() {
+        sharedStateStore.write(state)
+        val tasks = mutableListOf<Runnable>()
+        var done = false
+
+        reporter.reportInBackground(EventEndpoint.NOTIFICATIONS, received, { task -> tasks.add(task) }) { done = true }
+
+        assertTrue(transport.requests.isEmpty())
+        assertFalse(done)
+        tasks.single().run()
+        assertEquals(1, transport.requests.size)
+        assertTrue(done)
+    }
+
+    @Test
+    fun reportInBackground_callsDoneAndDoesntThrowWhenReportingFails() {
+        // The dismiss receiver finishes its broadcast in done, so it must run on every path.
+        val brokenStore = Mockito.mock(SharedStateStore::class.java)
+        Mockito.`when`(brokenStore.read()).thenThrow(IllegalStateException("broken"))
+        var done = false
+
+        EventReporter(queue, brokenStore, EventSender(transport))
+            .reportInBackground(EventEndpoint.NOTIFICATIONS, received, { task -> task.run() }) { done = true }
+
+        assertTrue(done)
+    }
+
+    @Test
+    fun batch_sendInBackground_sendsOnTheExecutor() {
+        sharedStateStore.write(state)
+        val tasks = mutableListOf<Runnable>()
+        val batch = reporter.startBatch(EventEndpoint.NOTIFICATIONS).apply { add(received) }
+
+        batch.sendInBackground { task -> tasks.add(task) }
+
+        assertTrue(transport.requests.isEmpty())
+        tasks.single().run()
+        assertEquals(1, transport.requests.size)
+        assertTrue(queue.pending().isEmpty())
+    }
+
+    // MARK: - EventBatch
+
+    @Test
+    fun batch_queuesEachEventWhenAddedAndSendsThemInOneRequest() {
+        sharedStateStore.write(state)
+        val displayed = JSONObject(received.toString()).put("event_type", "displayed")
+        val batch = reporter.startBatch(EventEndpoint.NOTIFICATIONS)
+
+        batch.add(received)
+        batch.add(displayed)
+
+        assertEquals(2, queue.pending().size)
+        assertTrue(transport.requests.isEmpty())
+
+        batch.send()
+
+        assertEquals(listOf(listOf("received", "displayed")), transport.eventTypes)
+        assertTrue(queue.pending().isEmpty())
+    }
+
+    @Test
+    fun batch_keepsEveryEventWhenNotStored() {
+        sharedStateStore.write(state)
+        transport.status = 503
+        val batch = reporter.startBatch(EventEndpoint.NOTIFICATIONS)
+        batch.add(received)
+        batch.add(JSONObject(received.toString()).put("event_type", "displayed"))
+
+        batch.send()
+
+        assertEquals(listOf("subscription-id", "subscription-id"), queue.pending().map { it.subscriptionId })
+    }
+
+    @Test
+    fun batch_usesTheSubscriptionSharedWhenItStarted() {
+        sharedStateStore.write(state)
+        val batch = reporter.startBatch(EventEndpoint.NOTIFICATIONS)
+        sharedStateStore.write(state.copy(subscriptionId = "other-subscription-id"))
+        transport.status = 503
+
+        batch.add(received)
+        batch.send()
+
+        assertEquals("subscription-id", transport.requests.single().second.getString("subscription_id"))
+        assertEquals("subscription-id", queue.pending().single().subscriptionId)
+    }
+
+    @Test
+    fun batch_withoutEvents_sendsNothing() {
+        sharedStateStore.write(state)
+
+        reporter.startBatch(EventEndpoint.NOTIFICATIONS).send()
+
+        assertTrue(transport.requests.isEmpty())
     }
 
     // MARK: - occurredAt

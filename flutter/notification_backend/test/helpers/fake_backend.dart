@@ -242,8 +242,13 @@ class FakeNotificationBackendPlatform
   Object? pendingEventsError;
   Object? removeEventsError;
 
+  /// Thrown by [queueEvent] instead of queueing, when set.
+  Object? queueEventError;
+
   @override
   Future<String> queueEvent({required String endpoint, String? subscriptionId, required Map<String, Object?> event}) async {
+    final error = queueEventError;
+    if (error != null) throw error;
     final name = 'event-${_queuedEventCount++}';
     queuedEvents.add(QueuedEvent(name: name, endpoint: endpoint, subscriptionId: subscriptionId, event: event));
     return name;
@@ -262,6 +267,34 @@ class FakeNotificationBackendPlatform
     final error = removeEventsError;
     if (error != null) throw error;
     queuedEvents.removeWhere((event) => names.contains(event.name));
+  }
+
+  /// Every value passed to [setShowInForeground], in order.
+  final List<bool?> showInForegroundCalls = [];
+
+  /// Thrown by [setShowInForeground] instead of recording the value, when set.
+  Object? setShowInForegroundError;
+
+  @override
+  Future<void> setShowInForeground(bool? show) async {
+    final error = setShowInForegroundError;
+    if (error != null) throw error;
+    showInForegroundCalls.add(show);
+  }
+
+  /// What [getPermissionStatus] answers.
+  NotificationPermission permission = NotificationPermission.notDetermined;
+
+  @override
+  Future<NotificationPermission> getPermissionStatus() async => permission;
+
+  /// The subscription id of every [reportDeliveredNotifications] call, in order.
+  final List<String?> reportDeliveredNotificationsCalls = [];
+
+  @override
+  Future<int> reportDeliveredNotifications({String? subscriptionId}) async {
+    reportDeliveredNotificationsCalls.add(subscriptionId);
+    return 0;
   }
 }
 
