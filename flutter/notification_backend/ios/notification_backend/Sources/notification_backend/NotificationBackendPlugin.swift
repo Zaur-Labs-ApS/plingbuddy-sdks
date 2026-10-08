@@ -108,12 +108,26 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
     }
   }
 
+  /// The plugin instance that answers notification delegate calls passed on by
+  /// `FlutterAppDelegate`, which passes them to every registered instance: the
+  /// first registered, so with several engines only one answers. Tests reset it.
+  static weak var notificationDelegateInstance: NotificationBackendPlugin?
+
   /// Connects `plugin` to the method channel and, so it receives the
-  /// `didRegisterForRemoteNotifications` callbacks, to the application delegate.
-  static func register(_ plugin: NotificationBackendPlugin, with registrar: FlutterPluginRegistrar) {
+  /// `didRegisterForRemoteNotifications` callbacks, to the application
+  /// delegate, and installs the SDK's delegate on `notificationCenter`.
+  static func register(
+    _ plugin: NotificationBackendPlugin,
+    with registrar: FlutterPluginRegistrar,
+    notificationCenter: NotificationDelegateHolding = UNUserNotificationCenter.current()
+  ) {
     let channel = FlutterMethodChannel(name: "notification_backend", binaryMessenger: registrar.messenger())
     registrar.addMethodCallDelegate(plugin, channel: channel)
     registrar.addApplicationDelegate(plugin)
+    if notificationDelegateInstance == nil {
+      notificationDelegateInstance = plugin
+    }
+    NotificationCenterDelegate.installIfNeeded(on: notificationCenter)
   }
 
   public nonisolated func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -132,6 +146,10 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
         result(UIDevice.current.systemVersion)
       case "getApnsEnvironment":
         result(self.apnsEnvironment())
+      case "setShowInForeground":
+        let args = call.arguments as? [String: Any] ?? [:]
+        ForegroundPresentation.showInForeground = args["show"] as? Bool
+        result(nil)
       case "shareState":
         if self.shareState(arguments: call.arguments) {
           result(nil)
@@ -392,6 +410,90 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
   /// APNs hands over the token as raw bytes; backends expect it hex-encoded.
   nonisolated static func tokenString(from deviceToken: Data) -> String {
     deviceToken.map { String(format: "%02x", $0) }.joined()
+  }
+
+  // MARK: - Notification delegate
+
+  /// For an app that sets its own `UNUserNotificationCenter` delegate after
+  /// the plugin registered, which replaces the plugin's. Call it first in that
+  /// delegate's `willPresent`: for the notification service's notifications
+  /// it calls `completionHandler` with the app's foreground choice from
+  /// `init()` and returns true. For any other it returns false without calling
+  /// it, and the app answers.
+  public nonisolated static func handleWillPresent(
+    _ notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) -> Bool {
+    handleWillPresent(userInfo: notification.request.content.userInfo, withCompletionHandler: completionHandler)
+  }
+
+  /// `handleWillPresent(_:withCompletionHandler:)` on the notification's
+  /// `userInfo`, which tests can make.
+  nonisolated static func handleWillPresent(
+    userInfo: [AnyHashable: Any],
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) -> Bool {
+    guard ForegroundPresentation.isServiceNotification(userInfo) else { return false }
+    onMainActor { completionHandler(ForegroundPresentation.options) }
+    return true
+  }
+
+  /// For an app that sets its own `UNUserNotificationCenter` delegate, like
+  /// `handleWillPresent(_:withCompletionHandler:)`. Call it first in that
+  /// delegate's `didReceive`: for a response to the notification service's
+  /// notifications it calls `completionHandler` and returns true. For any
+  /// other it returns false without calling it, and the app handles it.
+  public nonisolated static func handleDidReceive(
+    _ response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) -> Bool {
+    handleDidReceive(userInfo: response.notification.request.content.userInfo, withCompletionHandler: completionHandler)
+  }
+
+  /// `handleDidReceive(_:withCompletionHandler:)` on the notification's
+  /// `userInfo`, which tests can make.
+  nonisolated static func handleDidReceive(
+    userInfo: [AnyHashable: Any],
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) -> Bool {
+    guard ForegroundPresentation.isServiceNotification(userInfo) else { return false }
+    onMainActor { completionHandler() }
+    return true
+  }
+
+  /// Whether this instance answers the notification delegate calls
+  /// `FlutterAppDelegate` passes on: only while it's `center`'s delegate (so
+  /// not when they came through the SDK's own delegate, which forwarded them
+  /// to it) and only the first registered instance.
+  func answersPassedOnNotificationCalls(delegate: UNUserNotificationCenterDelegate?) -> Bool {
+    delegate is FlutterAppLifeCycleProvider && Self.notificationDelegateInstance === self
+  }
+
+  /// Called by `FlutterAppDelegate` when the app made it the notification
+  /// center's delegate. Answers only for the service's notifications; other
+  /// plugins answer for theirs.
+  public nonisolated func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    MainActor.assumeIsolated {
+      guard answersPassedOnNotificationCalls(delegate: center.delegate) else { return }
+      _ = Self.handleWillPresent(notification, withCompletionHandler: completionHandler)
+    }
+  }
+
+  /// Called by `FlutterAppDelegate` when the app made it the notification
+  /// center's delegate, like `userNotificationCenter(_:willPresent:withCompletionHandler:)`.
+  public nonisolated func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    MainActor.assumeIsolated {
+      guard answersPassedOnNotificationCalls(delegate: center.delegate) else { return }
+      _ = Self.handleDidReceive(response, withCompletionHandler: completionHandler)
+    }
   }
 
   // MARK: - UIApplicationDelegate

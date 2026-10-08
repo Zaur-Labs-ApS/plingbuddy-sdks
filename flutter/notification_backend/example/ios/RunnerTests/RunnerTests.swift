@@ -677,3 +677,229 @@ private final class FakeRegistrar: NSObject, FlutterPluginRegistrar {
 
   func lookupKey(forAsset asset: String, fromPackage package: String) -> String { asset }
 }
+
+// Tests for sharing iOS's one notification delegate slot: the SDK's wrapper,
+// FlutterAppDelegate passing calls on to plugins, and the helpers for apps with
+// a delegate of their own. UNNotification can't be made in tests, so the logic
+// runs on userInfo, with forwarding stubbed.
+@MainActor
+class NotificationCenterDelegateTests: XCTestCase {
+  private var savedDelegate: NotificationCenterDelegate?
+  private var savedInstance: NotificationBackendPlugin?
+
+  private let serviceUserInfo: [AnyHashable: Any] = ["notification_id": "5f0c6f2e-8d0a-4f43-9a51-1c6f0e0a7b2d"]
+  private let otherUserInfo: [AnyHashable: Any] = ["aps": ["alert": "Hello"]]
+
+  override func setUp() async throws {
+    // The host app's plugin installed the real one; tests start from none.
+    savedDelegate = NotificationCenterDelegate.installed
+    savedInstance = NotificationBackendPlugin.notificationDelegateInstance
+    NotificationCenterDelegate.installed = nil
+    NotificationBackendPlugin.notificationDelegateInstance = nil
+    ForegroundPresentation.showInForeground = nil
+  }
+
+  override func tearDown() async throws {
+    NotificationCenterDelegate.installed = savedDelegate
+    NotificationBackendPlugin.notificationDelegateInstance = savedInstance
+    ForegroundPresentation.showInForeground = nil
+  }
+
+  // MARK: - Installing
+
+  func testInstallsOnACenterWithoutADelegate() {
+    let center = FakeDelegateHolder()
+
+    XCTAssertTrue(NotificationCenterDelegate.installIfNeeded(on: center))
+
+    XCTAssertTrue(center.delegate === NotificationCenterDelegate.installed)
+    XCTAssertNil(NotificationCenterDelegate.installed?.previous)
+  }
+
+  func testKeepsTheDelegateThatWasThere() {
+    let appDelegate = RecordingDelegate()
+    let center = FakeDelegateHolder()
+    center.delegate = appDelegate
+
+    NotificationCenterDelegate.installIfNeeded(on: center)
+
+    XCTAssertTrue(center.delegate is NotificationCenterDelegate)
+    XCTAssertTrue(NotificationCenterDelegate.installed?.previous === appDelegate)
+  }
+
+  func testInstallsOncePerProcess() {
+    NotificationCenterDelegate.installIfNeeded(on: FakeDelegateHolder())
+    let secondCenter = FakeDelegateHolder()
+
+    XCTAssertFalse(NotificationCenterDelegate.installIfNeeded(on: secondCenter))
+    XCTAssertNil(secondCenter.delegate)
+  }
+
+  func testDoesntWrapFlutterAppDelegate() {
+    let flutterAppDelegate = FakeLifeCycleProvider()
+    let center = FakeDelegateHolder()
+    center.delegate = flutterAppDelegate
+
+    XCTAssertFalse(NotificationCenterDelegate.installIfNeeded(on: center))
+    XCTAssertTrue(center.delegate === flutterAppDelegate)
+  }
+
+  func testRegisteringInstallsTheDelegate() {
+    let center = FakeDelegateHolder()
+
+    NotificationBackendPlugin.register(NotificationBackendPlugin(), with: FakeRegistrar(), notificationCenter: center)
+
+    XCTAssertTrue(center.delegate is NotificationCenterDelegate)
+  }
+
+  // MARK: - willPresent
+
+  func testHidesTheServicesNotificationsInTheForegroundByDefault() {
+    let answers = willPresent(serviceUserInfo, forwardAnswer: [.banner])
+
+    XCTAssertEqual(answers.options, [[]])
+    XCTAssertEqual(answers.forwarded, 0)
+  }
+
+  func testShowsTheServicesNotificationsWhenTheAppChoseThat() {
+    ForegroundPresentation.showInForeground = true
+
+    let answers = willPresent(serviceUserInfo, forwardAnswer: nil)
+
+    XCTAssertEqual(answers.options, [[.banner, .list, .sound, .badge]])
+  }
+
+  func testForwardsOtherNotificationsToThePreviousDelegate() {
+    let answers = willPresent(otherUserInfo, forwardAnswer: [.banner])
+
+    XCTAssertEqual(answers.forwarded, 1)
+    XCTAssertEqual(answers.options, [[.banner]])
+  }
+
+  func testHidesOtherNotificationsWithoutAPreviousDelegate() {
+    let answers = willPresent(otherUserInfo, forwardAnswer: nil)
+
+    XCTAssertEqual(answers.options, [[]])
+  }
+
+  /// Calls the wrapper's `willPresent` for `userInfo`. The previous delegate
+  /// answers `forwardAnswer`, or doesn't exist if it's nil.
+  private func willPresent(
+    _ userInfo: [AnyHashable: Any],
+    forwardAnswer: UNNotificationPresentationOptions?
+  ) -> (options: [UNNotificationPresentationOptions], forwarded: Int) {
+    var options: [UNNotificationPresentationOptions] = []
+    var forwarded = 0
+    NotificationCenterDelegate(previous: nil).willPresent(
+      userInfo: userInfo,
+      forward: { handler in
+        guard let forwardAnswer else { return false }
+        forwarded += 1
+        handler(forwardAnswer)
+        return true
+      },
+      completionHandler: { options.append($0) }
+    )
+    return (options, forwarded)
+  }
+
+  // MARK: - didReceive
+
+  func testForwardsEveryResponse() {
+    var completions = 0
+    var forwarded = 0
+
+    NotificationCenterDelegate(previous: nil).didReceive(
+      forward: { handler in
+        forwarded += 1
+        handler()
+        return true
+      },
+      completionHandler: { completions += 1 }
+    )
+
+    XCTAssertEqual(forwarded, 1)
+    XCTAssertEqual(completions, 1)
+  }
+
+  func testCompletesAResponseWithoutAPreviousDelegate() {
+    var completions = 0
+
+    NotificationCenterDelegate(previous: nil).didReceive(forward: { _ in false }, completionHandler: { completions += 1 })
+
+    XCTAssertEqual(completions, 1)
+  }
+
+  // MARK: - Helpers for apps with their own delegate
+
+  func testHandleWillPresentAnswersOnlyForTheServicesNotifications() {
+    ForegroundPresentation.showInForeground = true
+    var options: [UNNotificationPresentationOptions] = []
+
+    XCTAssertFalse(NotificationBackendPlugin.handleWillPresent(userInfo: otherUserInfo) { options.append($0) })
+    XCTAssertTrue(NotificationBackendPlugin.handleWillPresent(userInfo: serviceUserInfo) { options.append($0) })
+
+    XCTAssertEqual(options, [[.banner, .list, .sound, .badge]])
+  }
+
+  func testHandleDidReceiveCompletesOnlyForTheServicesNotifications() {
+    var completions = 0
+
+    XCTAssertFalse(NotificationBackendPlugin.handleDidReceive(userInfo: otherUserInfo) { completions += 1 })
+    XCTAssertTrue(NotificationBackendPlugin.handleDidReceive(userInfo: serviceUserInfo) { completions += 1 })
+
+    XCTAssertEqual(completions, 1)
+  }
+
+  // MARK: - Calls FlutterAppDelegate passes on
+
+  func testOnlyTheFirstInstanceAnswersWhileFlutterAppDelegateIsTheDelegate() {
+    let first = NotificationBackendPlugin()
+    let second = NotificationBackendPlugin()
+    NotificationBackendPlugin.register(first, with: FakeRegistrar(), notificationCenter: FakeDelegateHolder())
+    NotificationBackendPlugin.register(second, with: FakeRegistrar(), notificationCenter: FakeDelegateHolder())
+    let flutterAppDelegate = FakeLifeCycleProvider()
+
+    XCTAssertTrue(first.answersPassedOnNotificationCalls(delegate: flutterAppDelegate))
+    XCTAssertFalse(second.answersPassedOnNotificationCalls(delegate: flutterAppDelegate))
+  }
+
+  func testDoesntAnswerCallsItsOwnDelegateForwarded() {
+    let plugin = NotificationBackendPlugin()
+    NotificationBackendPlugin.register(plugin, with: FakeRegistrar(), notificationCenter: FakeDelegateHolder())
+
+    XCTAssertFalse(plugin.answersPassedOnNotificationCalls(delegate: NotificationCenterDelegate.installed))
+  }
+
+  // MARK: - setShowInForeground
+
+  func testSetShowInForegroundStoresTheChoice() {
+    let plugin = NotificationBackendPlugin()
+
+    XCTAssertNil(call(plugin, "setShowInForeground", ["show": true]))
+    XCTAssertEqual(ForegroundPresentation.showInForeground, true)
+
+    call(plugin, "setShowInForeground", ["show": NSNull()])
+    XCTAssertNil(ForegroundPresentation.showInForeground)
+  }
+
+  @discardableResult
+  private func call(_ plugin: NotificationBackendPlugin, _ method: String, _ arguments: Any?) -> Any? {
+    var answer: Any?
+    plugin.handle(FlutterMethodCall(methodName: method, arguments: arguments)) { answer = $0 }
+    return answer
+  }
+}
+
+/// Stands in for `UNUserNotificationCenter`'s delegate slot.
+private final class FakeDelegateHolder: NotificationDelegateHolding {
+  weak var delegate: UNUserNotificationCenterDelegate?
+}
+
+/// A delegate the app set before the plugin registered.
+private final class RecordingDelegate: NSObject, UNUserNotificationCenterDelegate {}
+
+/// Stands in for `FlutterAppDelegate`.
+private final class FakeLifeCycleProvider: NSObject, FlutterAppLifeCycleProvider {
+  func add(_ delegate: FlutterApplicationLifeCycleDelegate) {}
+}
