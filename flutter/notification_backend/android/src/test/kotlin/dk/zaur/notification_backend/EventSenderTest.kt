@@ -11,6 +11,7 @@ import org.robolectric.annotation.Config
 import java.io.IOException
 import java.util.TimeZone
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -129,6 +130,21 @@ internal class EventSenderTest {
 
         assertTrue(transport.requests.isEmpty())
         assertEquals(null, queue.pending().single().subscriptionId)
+    }
+
+    @Test
+    fun reportInBackground_reportsOnTheExecutorThenCallsDone() {
+        sharedStateStore.write(state)
+        val tasks = mutableListOf<Runnable>()
+        var done = false
+
+        reporter.reportInBackground(EventEndpoint.NOTIFICATIONS, received, { task -> tasks.add(task) }) { done = true }
+
+        assertTrue(transport.requests.isEmpty())
+        assertFalse(done)
+        tasks.single().run()
+        assertEquals(1, transport.requests.size)
+        assertTrue(done)
     }
 
     // MARK: - EventBatch

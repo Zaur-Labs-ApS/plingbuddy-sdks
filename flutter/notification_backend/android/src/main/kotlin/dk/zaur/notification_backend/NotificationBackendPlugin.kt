@@ -40,17 +40,27 @@ import org.json.JSONObject
  * through `shareState` ([SharedStateStore]). Dart also adds events to the
  * [EventQueue] and sends what's queued.
  *
+ * It also reports to the backend when the app is opened by tapping one of the
+ * SDK's notifications.
+ *
  * @param backgroundExecutor Runs the event queue's file work off the main
  *   thread; tests run it right away.
+ * @param reportExecutor Sends the `opened` event off the main thread; tests run
+ *   it right away.
+ * @param createEventReporter Creates the reporter for the `opened` event; tests
+ *   replace the network.
  */
 class NotificationBackendPlugin internal constructor(
     private val tokenSource: TokenSource,
     private val backgroundExecutor: Executor = eventQueueExecutor,
+    private val reportExecutor: Executor = nativeReportExecutor,
+    private val createEventReporter: (Context) -> EventReporter = { EventReporter(it) },
 ) :
     FlutterPlugin,
     MethodCallHandler,
     ActivityAware,
-    PluginRegistry.RequestPermissionsResultListener {
+    PluginRegistry.RequestPermissionsResultListener,
+    PluginRegistry.NewIntentListener {
 
     /** Creates the plugin with FCM as its token source; Flutter registers it this way. */
     constructor() : this(FirebaseTokenSource)
@@ -411,6 +421,37 @@ class NotificationBackendPlugin internal constructor(
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         activityBinding = binding
         binding.addRequestPermissionsResultListener(this)
+        binding.addOnNewIntentListener(this)
+        // A tap on a notification while the app wasn't running starts the
+        // activity with the tap's intent.
+        reportOpened(binding.activity.intent)
+    }
+
+    /**
+     * A tap on a notification while the app's activity is running: the tap
+     * intent's `SINGLE_TOP` flag hands it to the running activity. Returns
+     * false, so the app and other plugins still get the intent.
+     */
+    override fun onNewIntent(intent: Intent): Boolean {
+        reportOpened(intent)
+        return false
+    }
+
+    /**
+     * Reports `opened` if [intent] is a tap on one of the SDK's notifications,
+     * sent off the main thread.
+     */
+    private fun reportOpened(intent: Intent?) {
+        val notificationId = intent?.getStringExtra(EXTRA_NOTIFICATION_ID) ?: return
+        // Removed from the activity's intent, so attaching again after a
+        // configuration change, which hands over the same intent, doesn't
+        // report the tap twice.
+        intent.removeExtra(EXTRA_NOTIFICATION_ID)
+        // Reopening the app from Recents after its process was killed replays
+        // the intent the activity was first started with: an old tap.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val event = notificationEvent(notificationId, NotificationEventType.OPENED, System.currentTimeMillis()) ?: return
+        createEventReporter(context).reportInBackground(EventEndpoint.NOTIFICATIONS, event, reportExecutor)
     }
 
     /**
@@ -421,6 +462,7 @@ class NotificationBackendPlugin internal constructor(
      */
     override fun onDetachedFromActivityForConfigChanges() {
         activityBinding?.removeRequestPermissionsResultListener(this)
+        activityBinding?.removeOnNewIntentListener(this)
         activityBinding = null
         dismissSettingsPrompt()
     }

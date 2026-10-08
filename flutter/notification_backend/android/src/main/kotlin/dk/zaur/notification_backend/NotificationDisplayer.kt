@@ -178,7 +178,25 @@ internal class NotificationDisplayer(
         }
 
         openAppIntent(message.notificationId)?.let(builder::setContentIntent)
+        builder.setDeleteIntent(dismissIntent(message.notificationId))
         return builder.build()
+    }
+
+    /**
+     * Tells [NotificationDismissedReceiver] that the user dismissed the
+     * notification, with its id as [EXTRA_NOTIFICATION_ID]. Made distinct per
+     * notification the same way as [openAppIntent].
+     */
+    private fun dismissIntent(notificationId: String): PendingIntent {
+        val intent = Intent(context, NotificationDismissedReceiver::class.java)
+            .putExtra(EXTRA_NOTIFICATION_ID, notificationId)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) intent.setIdentifier(notificationId)
+        return PendingIntent.getBroadcast(
+            context,
+            notificationId.hashCode(),
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 
     /**

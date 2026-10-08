@@ -165,6 +165,28 @@ internal class NotificationDisplayerTest {
     }
 
     @Test
+    fun show_reportsADismissToTheReceiver() {
+        displayer.show(message(notificationId = "id-1"))
+
+        val deleteIntent = notificationManager.activeNotifications.single().notification.deleteIntent
+        assertTrue(shadowOf(deleteIntent).isBroadcastIntent)
+        val sent = shadowOf(deleteIntent).savedIntent
+        assertEquals(ComponentName(application, NotificationDismissedReceiver::class.java), sent.component)
+        assertEquals("id-1", sent.getStringExtra(EXTRA_NOTIFICATION_ID))
+    }
+
+    @Test
+    fun show_givesEachNotificationItsOwnDeleteIntent() {
+        displayer.show(message(notificationId = "Aa"))
+        displayer.show(message(notificationId = "BB"))
+
+        val ids = notificationManager.activeNotifications.map {
+            shadowOf(it.notification.deleteIntent).savedIntent.getStringExtra(EXTRA_NOTIFICATION_ID)
+        }
+        assertEquals(setOf("Aa", "BB"), ids.toSet())
+    }
+
+    @Test
     fun show_suppressesInTheForegroundWhenTheAppChoseThat() {
         displayer = NotificationDisplayer(application, seenIds, imageLoader, showInForeground = false, isInForeground = { true })
 

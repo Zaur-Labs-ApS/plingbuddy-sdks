@@ -11,6 +11,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** What became of a batch of events sent to the backend. */
@@ -127,6 +129,28 @@ internal class EventReporter(
     }
 
     /**
+     * [report]s [event] on [executor] instead of the calling thread, then
+     * calls [done], also if reporting failed. An unexpected error is logged
+     * rather than thrown on that thread, where it would end the app.
+     */
+    fun reportInBackground(
+        endpoint: EventEndpoint,
+        event: JSONObject,
+        executor: Executor = nativeReportExecutor,
+        done: () -> Unit = {},
+    ) {
+        executor.execute {
+            try {
+                report(endpoint, event)
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Could not report an event", error)
+            } finally {
+                done()
+            }
+        }
+    }
+
+    /**
      * Starts a batch of events for [endpoint] that [EventBatch.send] sends in
      * one request, under the shared subscription as it is now.
      */
@@ -165,6 +189,20 @@ internal class EventReporter(
             if (outcome != SendOutcome.KEPT && names.isNotEmpty()) queue.remove(names)
         }
     }
+
+    private companion object {
+        const val TAG = "notification_backend"
+    }
+}
+
+/**
+ * One thread for the whole process on which native hooks report events when
+ * they can't block their own thread, such as the main thread. Separate from the
+ * plugin's event queue thread, so a slow backend never holds up Dart's queue
+ * calls, and one thread, so reports don't pile up connections.
+ */
+internal val nativeReportExecutor: Executor by lazy {
+    Executors.newSingleThreadExecutor { task -> Thread(task, "notification_backend_reports").apply { isDaemon = true } }
 }
 
 /**
