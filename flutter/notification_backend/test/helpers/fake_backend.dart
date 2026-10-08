@@ -242,8 +242,13 @@ class FakeNotificationBackendPlatform
   Object? pendingEventsError;
   Object? removeEventsError;
 
+  /// Thrown by [queueEvent] instead of queueing, when set.
+  Object? queueEventError;
+
   @override
   Future<String> queueEvent({required String endpoint, String? subscriptionId, required Map<String, Object?> event}) async {
+    final error = queueEventError;
+    if (error != null) throw error;
     final name = 'event-${_queuedEventCount++}';
     queuedEvents.add(QueuedEvent(name: name, endpoint: endpoint, subscriptionId: subscriptionId, event: event));
     return name;

@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:notification_backend/notification_backend.dart';
 import 'package:notification_backend/notification_backend_platform_interface.dart';
 import 'package:notification_backend/notification_backend_method_channel.dart';
+import 'package:notification_backend/src/device_events.dart';
 import 'package:notification_backend/src/state_store.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -25,6 +26,8 @@ void main() {
   late NotificationBackend notificationBackend;
 
   setUp(() {
+    // Each test is a fresh launch.
+    DeviceEventRecorder.resetVisit();
     backend = FakeBackend();
     platform = FakeNotificationBackendPlatform();
     NotificationBackendPlatform.instance = platform;
@@ -40,18 +43,25 @@ void main() {
 
   tearDown(() => notificationBackend.dispose());
 
+  /// Launches the app on [storedTokens] and waits for the events it sends in
+  /// the background (at least `app_opened`), so they don't land in a test's
+  /// later requests.
   Future<void> init({
     Map<String, String> storedTokens = const {},
     String? externalId,
     RecipientData? recipientData,
-  }) {
+  }) async {
     useInMemoryPreferences(storedTokens);
-    return backend.run(() => notificationBackend.init(
-          applicationId: applicationId,
-          baseUrl: baseUrl,
-          externalId: externalId,
-          recipientData: recipientData,
-        ));
+    try {
+      await backend.run(() => notificationBackend.init(
+            applicationId: applicationId,
+            baseUrl: baseUrl,
+            externalId: externalId,
+            recipientData: recipientData,
+          ));
+    } finally {
+      await pumpEventQueue();
+    }
   }
 
   const returningUser = {
@@ -60,8 +70,10 @@ void main() {
     lastSeenDeviceTokenSPKey: 'device-token',
   };
 
-  /// Starts the app again on the stored preferences, optionally as a new [version].
-  Future<void> relaunch({String? externalId, String version = '1.2.3'}) {
+  /// Starts the app again on the stored preferences, optionally as a new
+  /// [version], in a new process, and waits like [init].
+  Future<void> relaunch({String? externalId, String version = '1.2.3'}) async {
+    DeviceEventRecorder.resetVisit();
     notificationBackend.dispose();
     notificationBackend = NotificationBackend(retryDelays: instantRetryDelays);
     PackageInfo.setMockInitialValues(
@@ -71,7 +83,8 @@ void main() {
       buildNumber: '45',
       buildSignature: '',
     );
-    return backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl, externalId: externalId));
+    await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl, externalId: externalId));
+    await pumpEventQueue();
   }
 
   test('$MethodChannelNotificationBackend is the default instance', () {
@@ -633,7 +646,7 @@ void main() {
         final claim = backend.requestsTo('PUT', '/recipients/existing-recipient/update_info/');
         expect(claim.single.body['external_id'], 'user-1');
         expect(claim.single.body['email'], 'jane@example.com');
-        expect(backend.requestsTo('POST', ''), isEmpty);
+        expect(backend.requestsTo('POST', '/register/'), isEmpty);
         expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(1));
         expect(await storedValue(recipientSPKey), 'existing-recipient');
         expect(await storedValue(recipientExternalIdSPKey), 'user-1');
@@ -722,7 +735,7 @@ void main() {
 
       final update = backend.requestsTo('PUT', '/recipients/existing-recipient/update_info/');
       expect(update.single.body, isNot(contains('external_id')));
-      expect(backend.requestsTo('POST', ''), isEmpty);
+      expect(backend.requestsTo('POST', '/register/'), isEmpty);
       expect(await storedValue(recipientExternalIdSPKey), 'user-1');
     });
 
@@ -1120,6 +1133,9 @@ void main() {
   });
 
   group('queued events', () {
+    // These are about sending; app_opened is covered under 'device events'.
+    setUp(() => DeviceEventRecorder.resetVisit(alreadyOpened: true));
+
     Future<void> queue(String eventType, {String? stampedWith = 'existing-subscription'}) =>
         platform.queueEvent(endpoint: 'devices', subscriptionId: stampedWith, event: deviceEvent(eventType));
 
@@ -1275,6 +1291,162 @@ void main() {
     });
   });
 
+  group('device events', () {
+    List<Object?> sentDeviceEventTypes() => [
+          for (final request in backend.eventRequests('devices'))
+            for (final event in request.body['events'] as List) (event as Map)['event_type'],
+        ];
+
+    // Flutter's states in order; AppLifecycleListener only accepts steps
+    // between neighbours.
+    const states = [
+      AppLifecycleState.resumed,
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ];
+
+    /// Steps the app's lifecycle state to [state] one neighbour at a time.
+    Future<void> moveApp(AppLifecycleState state) async {
+      var index = states.indexOf(binding.lifecycleState ?? AppLifecycleState.resumed);
+      final target = states.indexOf(state);
+      while (index != target) {
+        index += target > index ? 1 : -1;
+        binding.handleAppLifecycleStateChanged(states[index]);
+      }
+      await pumpEventQueue();
+    }
+
+    setUp(() => binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    tearDown(() => moveApp(AppLifecycleState.resumed));
+
+    test('a launch reports the app opened once', () async {
+      await init(storedTokens: returningUser);
+      await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl));
+      await pumpEventQueue();
+
+      expect(sentDeviceEventTypes(), ['app_opened']);
+      expect(backend.eventRequests('devices').single.body['subscription_id'], 'existing-subscription');
+    });
+
+    test('coming back from the background reports the app opened again', () async {
+      await init(storedTokens: returningUser);
+
+      await moveApp(AppLifecycleState.paused);
+      await moveApp(AppLifecycleState.resumed);
+
+      expect(sentDeviceEventTypes(), ['app_opened', 'app_opened']);
+    });
+
+    test('a resume after a system dialog or Notification Center is not an opening', () async {
+      await init(storedTokens: returningUser);
+
+      await moveApp(AppLifecycleState.inactive);
+      await moveApp(AppLifecycleState.resumed);
+
+      expect(sentDeviceEventTypes(), ['app_opened']);
+    });
+
+    test('a launch in the background is not an opening', () async {
+      await moveApp(AppLifecycleState.paused);
+
+      await init(storedTokens: returningUser);
+
+      expect(sentDeviceEventTypes(), isEmpty);
+    });
+
+    test('permission changes are reported on launch and resume, and only changes', () async {
+      platform.token = 'device-token';
+      platform.permission = NotificationPermission.granted;
+      await init(storedTokens: returningUser);
+      await moveApp(AppLifecycleState.inactive);
+      await moveApp(AppLifecycleState.resumed);
+
+      platform.token = null;
+      platform.permission = NotificationPermission.denied;
+      await moveApp(AppLifecycleState.inactive);
+      await moveApp(AppLifecycleState.resumed);
+
+      expect(sentDeviceEventTypes(), ['app_opened', 'permission_granted', 'permission_denied']);
+    });
+
+    test('askForPermission reports the answer', () async {
+      await init(storedTokens: returningUser);
+      platform.permissionToken = 'device-token';
+      platform.permission = NotificationPermission.granted;
+
+      await notificationBackend.askForPermission();
+      await pumpEventQueue();
+
+      expect(sentDeviceEventTypes(), ['app_opened', 'permission_granted']);
+    });
+
+    test('a new token in place of the one sent reports token_refreshed', () async {
+      platform.token = 'rotated-token';
+
+      await init(storedTokens: returningUser);
+
+      expect(sentDeviceEventTypes(), ['token_refreshed', 'app_opened']);
+      final update = backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/');
+      expect(update.single.body['provider_token'], 'rotated-token');
+    });
+
+    test('a first token is not a refresh', () async {
+      platform.token = 'device-token';
+
+      await init();
+
+      expect(sentDeviceEventTypes(), isNot(contains('token_refreshed')));
+    });
+
+    test('a refresh whose write failed is not reported, so the retry reports it once', () async {
+      platform.token = 'rotated-token';
+      backend.answer(
+        'PUT',
+        '/subscriptions/existing-subscription/update_info/',
+        () => FakeBackend.json(500, {'detail': 'Server error'}),
+        times: 1,
+      );
+
+      await expectLater(init(storedTokens: returningUser), throwsA(isA<NotificationBackendException>()));
+      expect(sentDeviceEventTypes(), ['app_opened']);
+
+      await moveApp(AppLifecycleState.inactive);
+      await moveApp(AppLifecycleState.resumed);
+
+      expect(sentDeviceEventTypes(), ['app_opened', 'token_refreshed']);
+    });
+
+    test('on iOS, notifications shown in the background are looked for under the subscription', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      await init(storedTokens: returningUser);
+
+      expect(platform.reportDeliveredNotificationsCalls, ['existing-subscription']);
+    });
+
+    test('on Android, they are not looked for', () async {
+      await init(storedTokens: returningUser);
+
+      expect(platform.reportDeliveredNotificationsCalls, isEmpty);
+    });
+
+    test('failing to record them is reported and never fails init', () async {
+      final reported = <FlutterErrorDetails>[];
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      platform.queueEventError = PlatformException(code: 'failed');
+
+      await init(storedTokens: returningUser);
+
+      expect(reported, isNotEmpty);
+      expect(reported.map((details) => details.library), everyElement('notification_backend'));
+      expect(backend.requestsTo('PUT', '/recipients/existing-recipient/update_info/'), hasLength(1));
+    });
+  });
+
   group('foreground notifications', () {
     test("keep the platform's default unless init chooses", () async {
       await init();
@@ -1330,7 +1502,10 @@ void main() {
       await pumpEventQueue();
     }
 
-    setUp(() => binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    setUp(() {
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      DeviceEventRecorder.resetVisit(alreadyOpened: true);
+    });
 
     test('syncs a rotated token', () async {
       platform.token = 'device-token';

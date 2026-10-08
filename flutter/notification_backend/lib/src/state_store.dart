@@ -17,6 +17,11 @@ const String lastSentDeviceSPKey = "notification_backend_last_sent_device";
 /// recipient.
 const String pendingLogoutRecipientSPKey = "notification_backend_pending_logout_recipient_id";
 
+/// The notification permission last seen on this device, by the names of
+/// `NotificationPermission`. Cleared with the ids, so a new subscription
+/// reports the permission it starts with.
+const String lastPermissionSPKey = "notification_backend_last_permission";
+
 const List<String> _idKeys = [
   recipientSPKey,
   subscriptionSPKey,
@@ -24,6 +29,7 @@ const List<String> _idKeys = [
   recipientExternalIdSPKey,
   lastSentDeviceSPKey,
   pendingLogoutRecipientSPKey,
+  lastPermissionSPKey,
 ];
 
 /// Which application and backend the stored ids belong to, see [StateStore.load].
