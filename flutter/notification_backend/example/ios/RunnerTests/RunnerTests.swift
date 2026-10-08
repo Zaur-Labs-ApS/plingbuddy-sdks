@@ -757,10 +757,11 @@ class NotificationCenterDelegateTests: XCTestCase {
     try? FileManager.default.removeItem(at: directory)
   }
 
-  /// The `event_type`s queued so far, once the background work is done.
-  private func queuedEventTypes() -> [String?] {
+  /// The `event_type`s queued so far, once the background work is done,
+  /// sorted: events queued in the same millisecond have no order.
+  private func queuedEventTypes() -> [String] {
     AppNotificationEvents.shared.waitForWork()
-    return queue.pending().map { $0.event["event_type"] as? String }
+    return queue.pending().compactMap { $0.event["event_type"] as? String }.sorted()
   }
 
   // MARK: - Installing
@@ -1033,8 +1034,14 @@ class AppNotificationEventsTests: XCTestCase {
     return queue.pending()
   }
 
-  private func types(_ queued: [QueuedEvent]) -> [String?] {
-    queued.map { $0.event["event_type"] as? String }
+  /// The `event_type`s of `queued`, sorted: events queued in the same
+  /// millisecond have no order.
+  private func types(_ queued: [QueuedEvent]) -> [String] {
+    queued.compactMap { $0.event["event_type"] as? String }.sorted()
+  }
+
+  private func event(_ eventType: String, in queued: [QueuedEvent]) -> [String: Any]? {
+    queued.first { $0.event["event_type"] as? String == eventType }?.event
   }
 
   // MARK: - willPresent
@@ -1064,8 +1071,8 @@ class AppNotificationEventsTests: XCTestCase {
 
     let queued = queued()
     XCTAssertEqual(types(queued), ["displayed", "opened"])
-    XCTAssertEqual(queued[0].event["occurred_at"] as? String, EventReporter.occurredAt(deliveredAt))
-    XCTAssertEqual(queued[1].event["occurred_at"] as? String, EventReporter.occurredAt(now))
+    XCTAssertEqual(event("displayed", in: queued)?["occurred_at"] as? String, EventReporter.occurredAt(deliveredAt))
+    XCTAssertEqual(event("opened", in: queued)?["occurred_at"] as? String, EventReporter.occurredAt(now))
   }
 
   func testTheSameResponseIsReportedOnce() {
