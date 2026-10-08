@@ -19,7 +19,8 @@ object NotificationBackendMessaging {
      * it's from the notification backend: its `data` has a `notification_id`.
      * Any other message is left alone. A notification id received before isn't
      * shown again, and nothing is shown while notifications or the SDK's
-     * channel are turned off.
+     * channel are turned off, or while the app is in the foreground if the app
+     * chose that in `init()`.
      *
      * It also reports to the backend that the notification was received, and
      * whether it was displayed or suppressed. Those events are queued first,
@@ -39,7 +40,13 @@ object NotificationBackendMessaging {
     @JvmStatic
     fun handleMessage(context: Context, message: RemoteMessage): Boolean = handleMessage(
         message,
-        NotificationDisplayer(context, SeenNotificationIds(context), HttpsImageLoader()),
+        NotificationDisplayer(
+            context,
+            SeenNotificationIds(context),
+            HttpsImageLoader(),
+            showInForeground = NotificationSettingsStore(context).showInForeground() ?: true,
+            isInForeground = { isAppInForeground(context) },
+        ),
         EventReporter(context),
     )
 

@@ -165,6 +165,43 @@ internal class NotificationDisplayerTest {
     }
 
     @Test
+    fun show_suppressesInTheForegroundWhenTheAppChoseThat() {
+        displayer = NotificationDisplayer(application, seenIds, imageLoader, showInForeground = false, isInForeground = { true })
+
+        val outcome = displayer.show(message(notificationId = "id-1"))
+
+        assertEquals(DisplayOutcome.Suppressed(SuppressionReason.FOREGROUND), outcome)
+        assertTrue(notificationManager.activeNotifications.isEmpty())
+        assertTrue(seenIds.contains("id-1"))
+    }
+
+    @Test
+    fun show_postsInTheBackgroundWhenTheAppHidesForegroundNotifications() {
+        displayer = NotificationDisplayer(application, seenIds, imageLoader, showInForeground = false, isInForeground = { false })
+
+        assertEquals(DisplayOutcome.Displayed, displayer.show(message(notificationId = "id-1")))
+    }
+
+    @Test
+    fun show_postsInTheForegroundByDefault_withoutAskingWhetherItIs() {
+        var asked = false
+        displayer = NotificationDisplayer(application, seenIds, imageLoader, isInForeground = { asked = true; true })
+
+        assertEquals(DisplayOutcome.Displayed, displayer.show(message(notificationId = "id-1")))
+        assertFalse(asked)
+    }
+
+    @Test
+    fun show_reportsTurnedOffNotificationsBeforeTheForeground() {
+        shadowOf(notificationManager).setNotificationsEnabled(false)
+        displayer = NotificationDisplayer(application, seenIds, imageLoader, showInForeground = false, isInForeground = { true })
+
+        val outcome = displayer.show(message(notificationId = "id-1"))
+
+        assertEquals(DisplayOutcome.Suppressed(SuppressionReason.PERMISSION_DENIED), outcome)
+    }
+
+    @Test
     fun show_createsAHighImportanceChannelWithTheDefaultName() {
         displayer.show(message(notificationId = "id-1"))
 

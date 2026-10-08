@@ -58,6 +58,7 @@ class NotificationBackendPlugin internal constructor(
     private lateinit var channel: MethodChannel
     private lateinit var context: Context
     private lateinit var sharedStateStore: SharedStateStore
+    private lateinit var notificationSettingsStore: NotificationSettingsStore
     private lateinit var eventQueue: EventQueue
 
     private var activityBinding: ActivityPluginBinding? = null
@@ -86,6 +87,7 @@ class NotificationBackendPlugin internal constructor(
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         context = flutterPluginBinding.applicationContext
         sharedStateStore = SharedStateStore(context)
+        notificationSettingsStore = NotificationSettingsStore(context)
         eventQueue = EventQueue(context)
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "notification_backend")
         channel.setMethodCallHandler(this)
@@ -128,6 +130,7 @@ class NotificationBackendPlugin internal constructor(
             "getToken" -> getToken { result.success(it) }
             "getOperatingSystemVersion" -> result.success(Build.VERSION.RELEASE)
             "shareState" -> shareState(call, result)
+            "setShowInForeground" -> setShowInForeground(call, result)
             "queueEvent" -> queueEvent(call, result)
             "pendingEvents" -> inBackground(result) { pendingEvents() }
             "removeEvents" -> {
@@ -159,6 +162,19 @@ class NotificationBackendPlugin internal constructor(
             result.success(null)
         } else {
             result.error("write_failed", "Could not save the shared state", null)
+        }
+    }
+
+    /**
+     * Stores whether notifications are shown while the app is in the
+     * foreground, for the messaging service. A null `show` means the app didn't
+     * choose, and they are. Answers an error if it couldn't be saved.
+     */
+    private fun setShowInForeground(call: MethodCall, result: Result) {
+        if (notificationSettingsStore.setShowInForeground(call.argument<Boolean>("show"))) {
+            result.success(null)
+        } else {
+            result.error("write_failed", "Could not save the notification settings", null)
         }
     }
 

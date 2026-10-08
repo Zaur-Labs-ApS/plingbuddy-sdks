@@ -243,6 +243,26 @@ internal class NotificationBackendPluginTest {
         assertEquals(state, SharedStateStore(application).read())
     }
 
+    // MARK: - setShowInForeground
+
+    @Test
+    fun setShowInForeground_storesTheChoiceForTheMessagingService() {
+        val result = call("setShowInForeground", mapOf("show" to false))
+
+        Mockito.verify(result).success(null)
+        assertEquals(false, NotificationSettingsStore(application).showInForeground())
+    }
+
+    @Test
+    fun setShowInForeground_withNull_goesBackToTheDefault() {
+        NotificationSettingsStore(application).setShowInForeground(false)
+
+        val result = call("setShowInForeground", mapOf("show" to null))
+
+        Mockito.verify(result).success(null)
+        assertNull(NotificationSettingsStore(application).showInForeground())
+    }
+
     // MARK: - Event queue
 
     private val appOpened = mapOf("event_type" to "app_opened", "occurred_at" to "2026-10-07T11:30:00.000+02:00")

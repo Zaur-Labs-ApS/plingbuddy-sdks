@@ -1,10 +1,13 @@
 package dk.zaur.notification_backend
 
+import android.app.ActivityManager
+import android.app.ActivityManager.RunningAppProcessInfo
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.os.Process
 import com.google.firebase.messaging.RemoteMessage
 import org.json.JSONArray
 import org.junit.Before
@@ -211,6 +214,28 @@ internal class NotificationBackendMessagingTest {
 
         assertTrue(transport.requests.isEmpty())
         assertEquals(listOf(null, null), queue.pending().map { it.subscriptionId })
+    }
+
+    @Test
+    fun handleMessage_hidesItInTheForegroundWhenTheAppChoseThat() {
+        NotificationSettingsStore(application).setShowInForeground(false)
+        val activityManager = application.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val process = RunningAppProcessInfo().apply {
+            pid = Process.myPid()
+            importance = RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        }
+        shadowOf(activityManager).setProcesses(listOf(process))
+
+        val handled = NotificationBackendMessaging.handleMessage(
+            application,
+            message("notification_id" to notificationId, "body" to "World"),
+        )
+
+        assertTrue(handled)
+        assertTrue(notificationManager.activeNotifications.isEmpty())
+        val queued = queue.pending().map { it.event }
+        assertEquals(listOf("received", "suppressed"), queued.map { it.getString("event_type") })
+        assertEquals("foreground", queued[1].getString("reason"))
     }
 
     @Test

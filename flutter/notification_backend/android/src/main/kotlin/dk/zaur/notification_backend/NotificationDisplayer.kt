@@ -45,6 +45,9 @@ internal enum class SuppressionReason(val wireName: String) {
 
     /** The user turned off the SDK's notification channel. */
     CHANNEL_DISABLED("channel_disabled"),
+
+    /** The app was in the foreground and chose not to show notifications there. */
+    FOREGROUND("foreground"),
 }
 
 /**
@@ -72,18 +75,25 @@ internal fun ensureNotificationChannel(context: Context) {
  * @param context Any context; the application context is used.
  * @param seenIds The ids of notifications already received, to skip duplicates.
  * @param imageLoader Loads a message's picture.
+ * @param showInForeground Whether to show notifications while the app is in
+ *   the foreground.
+ * @param isInForeground Whether the app is in the foreground right now; only
+ *   asked when [showInForeground] is false.
  */
 internal class NotificationDisplayer(
     context: Context,
     private val seenIds: SeenNotificationIds,
     private val imageLoader: ImageLoader,
+    private val showInForeground: Boolean = true,
+    private val isInForeground: () -> Boolean = { false },
 ) {
     private val context = context.applicationContext
     private val notificationManager = NotificationManagerCompat.from(this.context)
 
     /**
      * Posts a notification for [message], unless it has nothing to show, was
-     * received before or the user turned notifications off.
+     * received before, the user turned notifications off, or the app is in the
+     * foreground and doesn't show them there.
      *
      * The notification id is the notification's tag, so it's the notification's
      * identity: an id that was shown or suppressed before isn't shown again.
@@ -110,6 +120,10 @@ internal class NotificationDisplayer(
         val channel = notificationManager.getNotificationChannelCompat(NOTIFICATION_CHANNEL_ID)
         if (channel?.importance == NotificationManagerCompat.IMPORTANCE_NONE) {
             return suppressed(notificationId, SuppressionReason.CHANNEL_DISABLED)
+        }
+        // After the permission checks, so `foreground` means it would have been shown.
+        if (!showInForeground && isInForeground()) {
+            return suppressed(notificationId, SuppressionReason.FOREGROUND)
         }
 
         val image = message.imageUrl?.let(imageLoader::load)
