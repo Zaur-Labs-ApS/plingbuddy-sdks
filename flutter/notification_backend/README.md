@@ -13,6 +13,7 @@ The plugin:
 - can move the device from one user to another, for example when users sign in and out.
 - shows the service's notifications on Android, where they arrive as data messages that Android doesn't show by itself. See [Android notifications](#android-notifications).
 - ships a helper for an optional iOS Notification Service Extension. See [iOS notification service extension](#ios-notification-service-extension).
+- reports what happens to the service's notifications (received, shown, hidden, opened, dismissed) and to the device (app opened, permission changed, token refreshed). See [Events](#events).
 
 Supported platforms: iOS 15+ and Android 7.0 (API 24)+. Other platforms throw `UnsupportedError`.
 
@@ -37,11 +38,43 @@ dependencies:
 
 It works with both CocoaPods and Swift Package Manager.
 
+### Notification delegate
+
+iOS tells an app about a notification arriving while it's open, and about taps, through one delegate on `UNUserNotificationCenter`. The plugin needs those calls, so when it registers it makes itself the delegate and passes everything it doesn't handle on to the delegate that was there before, so other plugins and your own code keep working. Taps on the service's notifications are passed on too.
+
+- **Nothing to do** if your app doesn't touch the delegate, or uses a plugin that shares it the same way, such as `firebase_messaging`.
+- **AppDelegate as the delegate:** if your `AppDelegate` sets `UNUserNotificationCenter.current().delegate = self`, as `flutter_local_notifications` asks, Flutter passes the calls on to every plugin and this one answers for the service's notifications. Nothing more to do.
+- **Your own delegate, set after the plugin registered:** it replaces the plugin's. Let the plugin answer first:
+
+  ```swift
+  import notification_backend
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    if NotificationBackendPlugin.handleWillPresent(notification, withCompletionHandler: completionHandler) { return }
+    completionHandler([.banner, .list, .sound])  // other senders' notifications
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    if NotificationBackendPlugin.handleDidReceive(response, withCompletionHandler: completionHandler) { return }
+    completionHandler()  // other senders' notifications
+  }
+  ```
+
+  Both return `false`, without calling `completionHandler`, for notifications that aren't the service's.
+
 ## iOS notification service extension
 
-Optional for now. Notifications show without it.
+Optional. Notifications show without it, but then the service never learns that they arrived.
 
-A Notification Service Extension is a small separate program in your app that iOS runs for each push before showing it. The service's pushes ask for it (`"mutable-content": 1`) and carry a `notification_id`. The SDK's helper, `NotificationBackendExtension`, currently shows them unchanged. A later version will use it to tell the service that a notification arrived, which only an extension can do while the app isn't running.
+A Notification Service Extension is a small separate program in your app that iOS runs for each push before showing it. The service's pushes ask for it (`"mutable-content": 1`) and carry a `notification_id`. The SDK's helper, `NotificationBackendExtension`, shows them unchanged and tells the service the notification was received, which only an extension can do while the app isn't running. It waits for that for at most 3 seconds before handing the notification to iOS; what isn't sent by then is sent when the app next opens.
 
 A Flutter plugin can't add an extension to your app, so you add it in Xcode. The helper doesn't depend on Flutter, which extensions can't link. The extension reads this device's subscription from an *App Group*, a storage area your app and its extension share, where the plugin keeps it up to date.
 
@@ -99,9 +132,9 @@ A Flutter plugin can't add an extension to your app, so you add it in Xcode. The
 
    `didReceive` returns false, without calling `contentHandler`, for pushes without a `notification_id`, so an extension that also serves other senders keeps handling theirs.
 
-To check it, run the app on a device, put it in the background and send a test notification from the dashboard. It should show as before. In Console.app, select the device and filter on the process name of the extension to see it run.
+To check it, run the app on a device, put it in the background and send a test notification from the dashboard. It should show as before, and the dashboard should count it as received. In Console.app, select the device and filter on the process name of the extension to see it run.
 
-If `NotificationBackendAppGroup` is missing, the plugin doesn't share anything, and the extension still shows the notification. If the key is set but the App Group isn't in a target's capabilities or provisioning profile, that target logs `notification_backend: can't open the App Group …` once per process.
+If `NotificationBackendAppGroup` is missing, the plugin doesn't share anything, and the extension still shows the notification but reports nothing. If the key is set but the App Group isn't in a target's capabilities or provisioning profile, that target logs `notification_backend: can't open the App Group …` once per process.
 
 ## Android setup
 
@@ -138,8 +171,9 @@ The notification service sends Android *data messages*, which Android doesn't sh
 
 - **Duplicates:** every notification has an id. The service may send a notification again when it didn't hear back from FCM, and a copy of one the device already received isn't shown again, even if the user dismissed the first.
 - **Turned off:** nothing is shown while notifications, or the plugin's channel, are turned off for the app.
+- **In the foreground:** shown, unless `init()` was given `showNotificationsInForeground: false`.
 - **Pictures:** a notification with a picture shows it when expanded. The picture is downloaded over https only, at most 5 MB and within 5 seconds; otherwise the notification is shown without it.
-- **Tapping** opens the app's launch activity, with the notification's id in the `dk.zaur.notification_backend.notification_id` intent extra. A running app gets the intent in `onNewIntent`, and native activities on top of the launch activity are closed.
+- **Tapping** opens the app's launch activity, with the notification's id in the `dk.zaur.notification_backend.notification_id` intent extra. A running app gets the intent in `onNewIntent`, and native activities on top of the launch activity are closed. The plugin reports the tap when that activity is a Flutter activity.
 - **Only the service's messages** are shown: those whose `data` has a `notification_id`. Messages from other senders, including ones with a `notification` block, are left to the app.
 
 ### Channel, icon and colour
@@ -230,6 +264,18 @@ final subscribed = await notificationBackend.askForPermission(
 );
 ```
 
+### Notifications while the app is open
+
+```dart
+await notificationBackend.init(
+  applicationId: '<your application id>',
+  baseUrl: '<service URL provided by Zaur Labs>',
+  showNotificationsInForeground: true,
+);
+```
+
+Without it, each platform keeps its default: Android shows the service's notifications while the app is open, iOS hides them. `true` or `false` makes both behave the same. A hidden notification is reported to the service as suppressed. The choice applies until the next `init()`, which sends it again.
+
 ### Users
 
 Pass the app's own user id as `externalId` once it's known:
@@ -283,6 +329,7 @@ The backend merges `metadata` and `deviceProperties` into what it already has, s
 - Before giving up, the plugin retries transient failures once or twice, and recovers from records the backend no longer knows.
 - `askForPermission()` and `logout()` throw `StateError` if `init()` was never called. If `init()` failed, call it again.
 - The token sync that runs when the app resumes has no caller to report to, so its errors go to `FlutterError.onError` with `library == 'notification_backend'`. An unreachable backend is reported as `silent`, so by default it's only printed in debug builds.
+- The same goes for recording and sending [events](#events). They never make `init()` or `askForPermission()` fail.
 
 ```dart
 try {
@@ -301,6 +348,30 @@ try {
 
 You can also pass your own `http.Client` (`NotificationBackend(httpClient: ...)`), along with `requestTimeout` and `retryDelays`.
 
+## Events
+
+The plugin tells the service what happens to its notifications and to the device, so the dashboard can show more than what was sent. Apps don't call anything for it.
+
+| Event | Android | iOS |
+|---|---|---|
+| `received` | When the push arrives | In the [notification service extension](#ios-notification-service-extension), if the app has one |
+| `displayed` | When the notification is posted | Shown while the app is open, or found in Notification Center when the app opens, or tapped |
+| `suppressed` | Notifications or the channel turned off, or hidden in the foreground | Hidden while the app is open |
+| `opened` | Tapped | Tapped |
+| `dismissed` | Swiped away or cleared | Not reported |
+| `app_opened` | App launched or back from the background | Same |
+| `permission_granted`, `permission_denied` | The permission changed since the app last looked | Same, plus `permission_provisional` |
+| `token_refreshed` | The push token changed | Same |
+
+Each event is stored on the device first and sent right away. One that can't be sent, for example offline, is sent the next time the app starts or comes back to the foreground, for up to 30 days. Sending one twice is harmless.
+
+Limits to know when reading the numbers:
+- **iOS without an extension** reports no `received`.
+- **iOS `displayed`** is missing for a notification shown while the app wasn't running and swiped away before the app next opened: iOS tells no app code about either, and Notification Center no longer has it.
+- **iOS `dismissed`** isn't reported. iOS only reports a swipe for notifications with a category that asks for it.
+- **Android `opened`** is only reported when the tap opens a Flutter activity.
+- **`token_refreshed`** is reported when the app starts or comes back to the foreground, not when the platform issues the token.
+
 ## Privacy
 
 The plugin sends data to the notification service Zaur Labs hosts, at `baseUrl`. The service processes it on the app owner's behalf, as a service provider, to deliver the app's notifications. The data falls into two groups.
@@ -314,22 +385,25 @@ The plugin sends data to the notification service Zaur Labs hosts, at `baseUrl`.
 | OS name and version | `operating_system`, `operating_system_version` | iOS, Android |
 | Whether notifications are allowed | `is_subscribed` | iOS, Android |
 | APNs environment (`sandbox`/`production`) | `environment` | iOS |
+| What happened to the service's notifications (received, shown, hidden, opened, dismissed) and when | [Events](#events) | iOS, Android |
+| When the app was opened, permission changes and token refreshes | [Events](#events) | iOS, Android |
 
-All of it is linked to the recipient, used only to deliver notifications, and never used for tracking.
+All of it is linked to the recipient, used only to deliver notifications and show the app owner how they're received, and never used for tracking.
 
 **Provided by your app:** `externalId`, everything in `RecipientData` (email, country, language, time zone, metadata) and `SubscriptionData.deviceProperties`. You decide whether to send these, so you declare them.
 
-**Kept on the device:** with an App Group set up for the [notification service extension](#ios-notification-service-extension), the plugin stores the application id, the service URL and this device's subscription id there, so the extension can read them. On Android it keeps the same three in the app's private storage, so the plugin can use them while the app isn't running. Nothing new is sent off the device for this.
+**Kept on the device:** with an App Group set up for the [notification service extension](#ios-notification-service-extension), the plugin stores the application id, the service URL and this device's subscription id there, so the extension can read them. On Android it keeps the same three in the app's private storage, so the plugin can use them while the app isn't running. Events wait in the app's storage (the App Group on iOS) until they're sent, for at most 30 days, and are excluded from backups. On iOS the plugin also remembers which notifications it reported as shown. Nothing new is sent off the device for this.
 
 ### App Store privacy label
 
 The plugin ships a privacy manifest (`PrivacyInfo.xcprivacy`) that declares the automatically collected data:
 - The push token as *Device ID*.
+- The events as *Product Interaction*.
 - The rest as *Other Data Types*.
-- Both linked to the user, not used for tracking, for *App Functionality*.
+- All linked to the user, not used for tracking, for *App Functionality*.
 - Its use of `UserDefaults` in the App Group shared with the extension, a required-reason API, with reason `1C8F.1`.
 
-The extension helper ships its own manifest, with the same `UserDefaults` entry and no collected data. Xcode includes both in the app's privacy report. All of this data goes to the hosted notification service, which uses it only to deliver the app's notifications. Add the app-provided data you send to your app's own privacy details, for example *Email Address* or *User ID*.
+The extension helper ships its own manifest, with the same `UserDefaults` entry and the `received` event as *Product Interaction*. Xcode includes both in the app's privacy report. All of this data goes to the hosted notification service, which uses it only to deliver the app's notifications. Add the app-provided data you send to your app's own privacy details, for example *Email Address* or *User ID*.
 
 ### Google Play Data safety
 
@@ -339,10 +413,11 @@ Android has no SDK privacy manifest, so this table is the source for your Data s
 |---|---|---|---|---|
 | Push token | Device or other IDs | Yes | No¹ | App functionality |
 | App version, OS name and version, notification state | App info and performance → Other app performance data | Yes | No¹ | App functionality |
+| [Events](#events): notifications received, shown, opened or dismissed, app opens, permission changes | App activity → App interactions | Yes | No¹ | App functionality |
 
 ¹ The hosted notification service processes the data on the app's behalf, as a service provider, which Play doesn't count as sharing.
 
-When a notification has a picture, the device downloads it from the picture's URL, so the server hosting the picture sees the device's IP address, as with any web request. The plugin sends nothing back about the notifications it shows.
+When a notification has a picture, the device downloads it from the picture's URL, so the server hosting the picture sees the device's IP address, as with any web request.
 
 Add the app-provided data you send, such as email or user id. Firebase Cloud Messaging has its own data practices; see Firebase's documentation for what to declare for it.
 
