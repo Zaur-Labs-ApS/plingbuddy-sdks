@@ -1,10 +1,6 @@
 import Flutter
 import UserNotifications
 
-#if NOTIFICATION_BACKEND_EXTENSION_MODULE
-  import notification_backend_extension
-#endif
-
 /// The part of `UNUserNotificationCenter` that holds its delegate, so tests can
 /// replace it.
 protocol NotificationDelegateHolding: AnyObject {
@@ -27,18 +23,13 @@ enum ForegroundPresentation {
   static var options: UNNotificationPresentationOptions {
     showInForeground == true ? [.banner, .list, .sound, .badge] : []
   }
-
-  /// Whether `userInfo` is a push from the notification service, which the
-  /// SDK answers for; any other is left to the app.
-  nonisolated static func isServiceNotification(_ userInfo: [AnyHashable: Any]) -> Bool {
-    NotificationBackendExtension.notificationId(from: userInfo) != nil
-  }
 }
 
 /// The `UNUserNotificationCenter` delegate the plugin installs when it
 /// registers. iOS has one delegate slot, so it keeps the delegate that was
 /// there before and forwards to it every call that isn't about the service's
-/// notifications, and every tap.
+/// notifications, and every tap. It reports the service's notifications
+/// through `AppNotificationEvents`.
 ///
 /// It isn't installed over `FlutterAppDelegate` (any `FlutterAppLifeCycleProvider`),
 /// which passes these calls to every plugin already: the plugin then answers
@@ -80,7 +71,7 @@ final class NotificationCenterDelegate: NSObject, UNUserNotificationCenterDelega
   ) {
     let previous = previous
     willPresent(
-      userInfo: notification.request.content.userInfo,
+      NotificationSnapshot(notification),
       forward: { handler in
         previous?.userNotificationCenter?(center, willPresent: notification, withCompletionHandler: handler) != nil
       },
@@ -95,6 +86,8 @@ final class NotificationCenterDelegate: NSObject, UNUserNotificationCenterDelega
   ) {
     let previous = previous
     didReceive(
+      NotificationSnapshot(response.notification),
+      actionIdentifier: response.actionIdentifier,
       forward: { handler in
         previous?.userNotificationCenter?(center, didReceive: response, withCompletionHandler: handler) != nil
       },
@@ -106,30 +99,36 @@ final class NotificationCenterDelegate: NSObject, UNUserNotificationCenterDelega
     previous?.userNotificationCenter?(center, openSettingsFor: notification)
   }
 
-  /// Answers `willPresent` for a notification with `userInfo`: the service's
-  /// get the app's foreground choice, any other goes to `forward`, which
+  /// Answers `willPresent` for `notification`: the service's get the app's
+  /// foreground choice and are reported, any other goes to `forward`, which
   /// returns false if the previous delegate didn't take it. iOS's default for
   /// those is to hide them. `completionHandler` is called exactly once.
   func willPresent(
-    userInfo: [AnyHashable: Any],
+    _ notification: NotificationSnapshot,
     forward: @escaping (@escaping (UNNotificationPresentationOptions) -> Void) -> Bool,
     completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    let isServiceNotification = ForegroundPresentation.isServiceNotification(userInfo)
     onMainActor {
-      if isServiceNotification {
-        completionHandler(ForegroundPresentation.options)
+      if notification.notificationId != nil {
+        completionHandler(AppNotificationEvents.shared.willPresent(notification))
       } else if !forward(completionHandler) {
         completionHandler([])
       }
     }
   }
 
-  /// Answers `didReceive`: every response goes to `forward`, so the app still
-  /// sees taps on the service's notifications, and if the previous delegate
-  /// didn't take it, `completionHandler` is called here. Exactly once either way.
-  func didReceive(forward: @escaping (@escaping () -> Void) -> Bool, completionHandler: @escaping () -> Void) {
+  /// Answers `didReceive`: a tap on the service's notifications is reported,
+  /// then every response goes to `forward`, so the app still sees it, and if
+  /// the previous delegate didn't take it, `completionHandler` is called here.
+  /// Exactly once either way.
+  func didReceive(
+    _ notification: NotificationSnapshot,
+    actionIdentifier: String,
+    forward: @escaping (@escaping () -> Void) -> Bool,
+    completionHandler: @escaping () -> Void
+  ) {
     onMainActor {
+      AppNotificationEvents.shared.didReceive(notification, actionIdentifier: actionIdentifier)
       if !forward(completionHandler) {
         completionHandler()
       }

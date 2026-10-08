@@ -17,11 +17,18 @@ protocol NotificationAuthorizing {
   /// Shows the system prompt if the user hasn't answered it yet and returns
   /// whether notifications are authorized.
   func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool
+
+  /// Returns the app's notifications in Notification Center.
+  func deliveredNotificationSnapshots() async -> [NotificationSnapshot]
 }
 
 extension UNUserNotificationCenter: NotificationAuthorizing {
   func authorizationStatus() async -> UNAuthorizationStatus {
     await notificationSettings().authorizationStatus
+  }
+
+  func deliveredNotificationSnapshots() async -> [NotificationSnapshot] {
+    await deliveredNotifications().map(NotificationSnapshot.init)
   }
 }
 
@@ -30,12 +37,14 @@ extension UNUserNotificationCenter: NotificationAuthorizing {
 /// hands Dart the hex-encoded APNs token and the OS version. Dart does all
 /// talking to the backend. It also stores the ids Dart shares for the app's
 /// Notification Service Extension in the App Group, and lets Dart add events
-/// to the `EventQueue` and send what's queued.
+/// to the `EventQueue` and send what's queued. It shares the notification
+/// delegate (see `NotificationCenterDelegate`) and reports the service's
+/// notifications shown, hidden and tapped in the app (`AppNotificationEvents`).
 ///
 /// Everything runs on the main actor. Flutter and UIKit call in on the main
 /// thread, which the `nonisolated` entry points assume.
 @MainActor
-public class NotificationBackendPlugin: NSObject, FlutterPlugin {
+public class NotificationBackendPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate {
   private let notificationCenter: NotificationAuthorizing
   private let registerForRemoteNotifications: @MainActor () -> Void
   private let tokenRequestTimeout: TimeInterval
@@ -124,6 +133,7 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
     let channel = FlutterMethodChannel(name: "notification_backend", binaryMessenger: registrar.messenger())
     registrar.addMethodCallDelegate(plugin, channel: channel)
     registrar.addApplicationDelegate(plugin)
+    registrar.addSceneDelegate(plugin)
     if notificationDelegateInstance == nil {
       notificationDelegateInstance = plugin
     }
@@ -146,6 +156,13 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
         result(UIDevice.current.systemVersion)
       case "getApnsEnvironment":
         result(self.apnsEnvironment())
+      case "reportDeliveredNotifications":
+        let args = call.arguments as? [String: Any] ?? [:]
+        let subscriptionId = args["subscriptionId"] as? String
+        Task {
+          let delivered = await self.notificationCenter.deliveredNotificationSnapshots()
+          result(AppNotificationEvents.shared.queueDisplayed(delivered: delivered, subscriptionId: subscriptionId))
+        }
       case "setShowInForeground":
         let args = call.arguments as? [String: Any] ?? [:]
         ForegroundPresentation.showInForeground = args["show"] as? Bool
@@ -424,17 +441,17 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
     _ notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) -> Bool {
-    handleWillPresent(userInfo: notification.request.content.userInfo, withCompletionHandler: completionHandler)
+    handleWillPresent(NotificationSnapshot(notification), withCompletionHandler: completionHandler)
   }
 
-  /// `handleWillPresent(_:withCompletionHandler:)` on the notification's
-  /// `userInfo`, which tests can make.
+  /// `handleWillPresent(_:withCompletionHandler:)` on a snapshot, which tests
+  /// can make.
   nonisolated static func handleWillPresent(
-    userInfo: [AnyHashable: Any],
+    _ notification: NotificationSnapshot,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) -> Bool {
-    guard ForegroundPresentation.isServiceNotification(userInfo) else { return false }
-    onMainActor { completionHandler(ForegroundPresentation.options) }
+    guard notification.notificationId != nil else { return false }
+    onMainActor { completionHandler(AppNotificationEvents.shared.willPresent(notification)) }
     return true
   }
 
@@ -447,17 +464,25 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
     _ response: UNNotificationResponse,
     withCompletionHandler completionHandler: @escaping () -> Void
   ) -> Bool {
-    handleDidReceive(userInfo: response.notification.request.content.userInfo, withCompletionHandler: completionHandler)
+    handleDidReceive(
+      NotificationSnapshot(response.notification),
+      actionIdentifier: response.actionIdentifier,
+      withCompletionHandler: completionHandler
+    )
   }
 
-  /// `handleDidReceive(_:withCompletionHandler:)` on the notification's
-  /// `userInfo`, which tests can make.
+  /// `handleDidReceive(_:withCompletionHandler:)` on a snapshot, which tests
+  /// can make.
   nonisolated static func handleDidReceive(
-    userInfo: [AnyHashable: Any],
+    _ notification: NotificationSnapshot,
+    actionIdentifier: String,
     withCompletionHandler completionHandler: @escaping () -> Void
   ) -> Bool {
-    guard ForegroundPresentation.isServiceNotification(userInfo) else { return false }
-    onMainActor { completionHandler() }
+    guard notification.notificationId != nil else { return false }
+    onMainActor {
+      AppNotificationEvents.shared.didReceive(notification, actionIdentifier: actionIdentifier)
+      completionHandler()
+    }
     return true
   }
 
@@ -494,6 +519,28 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin {
       guard answersPassedOnNotificationCalls(delegate: center.delegate) else { return }
       _ = Self.handleDidReceive(response, withCompletionHandler: completionHandler)
     }
+  }
+
+  // MARK: - FlutterSceneLifeCycleDelegate
+
+  /// A tap on a notification that launched an app using scenes arrives here
+  /// as well, and may arrive before the plugin's notification delegate is
+  /// installed, so it's reported here too; `AppNotificationEvents` reports a
+  /// response once. Returns false, so other plugins still get the connection.
+  public nonisolated func scene(
+    _ scene: UIScene,
+    willConnectTo session: UISceneSession,
+    options connectionOptions: UIScene.ConnectionOptions?
+  ) -> Bool {
+    MainActor.assumeIsolated {
+      if let response = connectionOptions?.notificationResponse {
+        AppNotificationEvents.shared.didReceive(
+          NotificationSnapshot(response.notification),
+          actionIdentifier: response.actionIdentifier
+        )
+      }
+    }
+    return false
   }
 
   // MARK: - UIApplicationDelegate

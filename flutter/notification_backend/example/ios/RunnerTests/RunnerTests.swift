@@ -612,6 +612,7 @@ class RunnerTests: XCTestCase {
 @MainActor
 private final class FakeNotificationCenter: NotificationAuthorizing {
   var status: UNAuthorizationStatus = .notDetermined
+  var delivered: [NotificationSnapshot] = []
   var grants = true
   var requestError: Error?
   private(set) var requestCount = 0
@@ -627,6 +628,10 @@ private final class FakeNotificationCenter: NotificationAuthorizing {
     }
     status = grants ? .authorized : .denied
     return grants
+  }
+
+  func deliveredNotificationSnapshots() async -> [NotificationSnapshot] {
+    delivered
   }
 }
 
@@ -686,23 +691,51 @@ private final class FakeRegistrar: NSObject, FlutterPluginRegistrar {
 class NotificationCenterDelegateTests: XCTestCase {
   private var savedDelegate: NotificationCenterDelegate?
   private var savedInstance: NotificationBackendPlugin?
+  private var savedEvents: AppNotificationEvents!
+  private var directory: URL!
+  private var queue: EventQueue!
 
-  private let serviceUserInfo: [AnyHashable: Any] = ["notification_id": "5f0c6f2e-8d0a-4f43-9a51-1c6f0e0a7b2d"]
-  private let otherUserInfo: [AnyHashable: Any] = ["aps": ["alert": "Hello"]]
+  private let serviceNotification = NotificationSnapshot(
+    userInfo: ["notification_id": "5f0c6f2e-8d0a-4f43-9a51-1c6f0e0a7b2d"],
+    requestIdentifier: "request",
+    date: Date()
+  )
+  private let otherNotification = NotificationSnapshot(
+    userInfo: ["aps": ["alert": "Hello"]],
+    requestIdentifier: "other-request",
+    date: Date()
+  )
 
   override func setUp() async throws {
     // The host app's plugin installed the real one; tests start from none.
     savedDelegate = NotificationCenterDelegate.installed
     savedInstance = NotificationBackendPlugin.notificationDelegateInstance
+    savedEvents = AppNotificationEvents.shared
     NotificationCenterDelegate.installed = nil
     NotificationBackendPlugin.notificationDelegateInstance = nil
     ForegroundPresentation.showInForeground = nil
+    directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("notification_backend_tests.\(UUID().uuidString)", isDirectory: true)
+    queue = EventQueue(directory: directory)
+    AppNotificationEvents.shared = AppNotificationEvents(
+      queue: queue,
+      sharedStateStore: nil,
+      reportedIds: ReportedNotificationIds(file: nil)
+    )
   }
 
   override func tearDown() async throws {
     NotificationCenterDelegate.installed = savedDelegate
     NotificationBackendPlugin.notificationDelegateInstance = savedInstance
+    AppNotificationEvents.shared = savedEvents
     ForegroundPresentation.showInForeground = nil
+    try? FileManager.default.removeItem(at: directory)
+  }
+
+  /// The `event_type`s queued so far, once the background work is done.
+  private func queuedEventTypes() -> [String?] {
+    AppNotificationEvents.shared.waitForWork()
+    return queue.pending().map { $0.event["event_type"] as? String }
   }
 
   // MARK: - Installing
@@ -755,43 +788,46 @@ class NotificationCenterDelegateTests: XCTestCase {
   // MARK: - willPresent
 
   func testHidesTheServicesNotificationsInTheForegroundByDefault() {
-    let answers = willPresent(serviceUserInfo, forwardAnswer: [.banner])
+    let answers = willPresent(serviceNotification, forwardAnswer: [.banner])
 
     XCTAssertEqual(answers.options, [[]])
     XCTAssertEqual(answers.forwarded, 0)
+    XCTAssertEqual(queuedEventTypes(), ["suppressed"])
   }
 
   func testShowsTheServicesNotificationsWhenTheAppChoseThat() {
     ForegroundPresentation.showInForeground = true
 
-    let answers = willPresent(serviceUserInfo, forwardAnswer: nil)
+    let answers = willPresent(serviceNotification, forwardAnswer: nil)
 
     XCTAssertEqual(answers.options, [[.banner, .list, .sound, .badge]])
+    XCTAssertEqual(queuedEventTypes(), ["displayed"])
   }
 
   func testForwardsOtherNotificationsToThePreviousDelegate() {
-    let answers = willPresent(otherUserInfo, forwardAnswer: [.banner])
+    let answers = willPresent(otherNotification, forwardAnswer: [.banner])
 
     XCTAssertEqual(answers.forwarded, 1)
     XCTAssertEqual(answers.options, [[.banner]])
+    XCTAssertEqual(queuedEventTypes(), [])
   }
 
   func testHidesOtherNotificationsWithoutAPreviousDelegate() {
-    let answers = willPresent(otherUserInfo, forwardAnswer: nil)
+    let answers = willPresent(otherNotification, forwardAnswer: nil)
 
     XCTAssertEqual(answers.options, [[]])
   }
 
-  /// Calls the wrapper's `willPresent` for `userInfo`. The previous delegate
-  /// answers `forwardAnswer`, or doesn't exist if it's nil.
+  /// Calls the wrapper's `willPresent` for `notification`. The previous
+  /// delegate answers `forwardAnswer`, or doesn't exist if it's nil.
   private func willPresent(
-    _ userInfo: [AnyHashable: Any],
+    _ notification: NotificationSnapshot,
     forwardAnswer: UNNotificationPresentationOptions?
   ) -> (options: [UNNotificationPresentationOptions], forwarded: Int) {
     var options: [UNNotificationPresentationOptions] = []
     var forwarded = 0
     NotificationCenterDelegate(previous: nil).willPresent(
-      userInfo: userInfo,
+      notification,
       forward: { handler in
         guard let forwardAnswer else { return false }
         forwarded += 1
@@ -805,11 +841,13 @@ class NotificationCenterDelegateTests: XCTestCase {
 
   // MARK: - didReceive
 
-  func testForwardsEveryResponse() {
+  func testReportsATapAndStillForwardsIt() {
     var completions = 0
     var forwarded = 0
 
     NotificationCenterDelegate(previous: nil).didReceive(
+      serviceNotification,
+      actionIdentifier: UNNotificationDefaultActionIdentifier,
       forward: { handler in
         forwarded += 1
         handler()
@@ -820,14 +858,21 @@ class NotificationCenterDelegateTests: XCTestCase {
 
     XCTAssertEqual(forwarded, 1)
     XCTAssertEqual(completions, 1)
+    XCTAssertEqual(queuedEventTypes(), ["displayed", "opened"])
   }
 
   func testCompletesAResponseWithoutAPreviousDelegate() {
     var completions = 0
 
-    NotificationCenterDelegate(previous: nil).didReceive(forward: { _ in false }, completionHandler: { completions += 1 })
+    NotificationCenterDelegate(previous: nil).didReceive(
+      otherNotification,
+      actionIdentifier: UNNotificationDefaultActionIdentifier,
+      forward: { _ in false },
+      completionHandler: { completions += 1 }
+    )
 
     XCTAssertEqual(completions, 1)
+    XCTAssertEqual(queuedEventTypes(), [])
   }
 
   // MARK: - Helpers for apps with their own delegate
@@ -836,19 +881,22 @@ class NotificationCenterDelegateTests: XCTestCase {
     ForegroundPresentation.showInForeground = true
     var options: [UNNotificationPresentationOptions] = []
 
-    XCTAssertFalse(NotificationBackendPlugin.handleWillPresent(userInfo: otherUserInfo) { options.append($0) })
-    XCTAssertTrue(NotificationBackendPlugin.handleWillPresent(userInfo: serviceUserInfo) { options.append($0) })
+    XCTAssertFalse(NotificationBackendPlugin.handleWillPresent(otherNotification) { options.append($0) })
+    XCTAssertTrue(NotificationBackendPlugin.handleWillPresent(serviceNotification) { options.append($0) })
 
     XCTAssertEqual(options, [[.banner, .list, .sound, .badge]])
+    XCTAssertEqual(queuedEventTypes(), ["displayed"])
   }
 
   func testHandleDidReceiveCompletesOnlyForTheServicesNotifications() {
     var completions = 0
 
-    XCTAssertFalse(NotificationBackendPlugin.handleDidReceive(userInfo: otherUserInfo) { completions += 1 })
-    XCTAssertTrue(NotificationBackendPlugin.handleDidReceive(userInfo: serviceUserInfo) { completions += 1 })
+    let tap = UNNotificationDefaultActionIdentifier
+    XCTAssertFalse(NotificationBackendPlugin.handleDidReceive(otherNotification, actionIdentifier: tap) { completions += 1 })
+    XCTAssertTrue(NotificationBackendPlugin.handleDidReceive(serviceNotification, actionIdentifier: tap) { completions += 1 })
 
     XCTAssertEqual(completions, 1)
+    XCTAssertEqual(queuedEventTypes(), ["displayed", "opened"])
   }
 
   // MARK: - Calls FlutterAppDelegate passes on
@@ -902,4 +950,196 @@ private final class RecordingDelegate: NSObject, UNUserNotificationCenterDelegat
 /// Stands in for `FlutterAppDelegate`.
 private final class FakeLifeCycleProvider: NSObject, FlutterAppLifeCycleProvider {
   func add(_ delegate: FlutterApplicationLifeCycleDelegate) {}
+}
+
+// Tests for the events the app reports about the service's notifications:
+// shown or hidden in the foreground, tapped, and found in Notification Center.
+@MainActor
+class AppNotificationEventsTests: XCTestCase {
+  private var directory: URL!
+  private var queue: EventQueue!
+  private var suiteName: String!
+  private var events: AppNotificationEvents!
+  private var savedEvents: AppNotificationEvents!
+
+  private let notificationId = "5f0c6f2e-8d0a-4f43-9a51-1c6f0e0a7b2d"
+  private let now = Date(timeIntervalSince1970: 1_791_365_500)
+  private let deliveredAt = Date(timeIntervalSince1970: 1_791_365_400)
+
+  override func setUp() async throws {
+    StubURLProtocol.answer = .success(204)
+    StubURLProtocol.holdsRequests = false
+    StubURLProtocol.requests = []
+    directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("notification_backend_tests.\(UUID().uuidString)", isDirectory: true)
+    queue = EventQueue(directory: directory)
+    suiteName = "notification_backend_tests.\(UUID().uuidString)"
+    events = makeEvents(sharedStateStore: nil)
+    savedEvents = AppNotificationEvents.shared
+    ForegroundPresentation.showInForeground = nil
+  }
+
+  override func tearDown() async throws {
+    AppNotificationEvents.shared = savedEvents
+    ForegroundPresentation.showInForeground = nil
+    try? FileManager.default.removeItem(at: directory)
+    UserDefaults().removePersistentDomain(forName: suiteName)
+  }
+
+  private func makeEvents(
+    sharedStateStore: SharedStateStore?,
+    reportedIds: ReportedNotificationIds = ReportedNotificationIds(file: nil)
+  ) -> AppNotificationEvents {
+    AppNotificationEvents(
+      queue: queue,
+      sharedStateStore: sharedStateStore,
+      sender: EventSender(session: StubURLProtocol.session()),
+      reportedIds: reportedIds,
+      now: { [now] in now }
+    )
+  }
+
+  private func notification(id: String? = nil, request: String = "request") -> NotificationSnapshot {
+    NotificationSnapshot(userInfo: ["notification_id": id ?? notificationId], requestIdentifier: request, date: deliveredAt)
+  }
+
+  private func queued() -> [QueuedEvent] {
+    events.waitForWork()
+    return queue.pending()
+  }
+
+  private func types(_ queued: [QueuedEvent]) -> [String?] {
+    queued.map { $0.event["event_type"] as? String }
+  }
+
+  // MARK: - willPresent
+
+  func testAHiddenNotificationIsReportedSuppressedInTheForeground() {
+    XCTAssertEqual(events.willPresent(notification()), [])
+
+    let event = queued().first?.event
+    XCTAssertEqual(event?["event_type"] as? String, "suppressed")
+    XCTAssertEqual(event?["reason"] as? String, "foreground")
+    XCTAssertEqual(event?["occurred_at"] as? String, EventReporter.occurredAt(now))
+  }
+
+  func testAShownNotificationIsReportedDisplayed_andATapThenOnlyOpened() {
+    ForegroundPresentation.showInForeground = true
+
+    _ = events.willPresent(notification())
+    events.didReceive(notification(), actionIdentifier: UNNotificationDefaultActionIdentifier)
+
+    XCTAssertEqual(types(queued()), ["displayed", "opened"])
+  }
+
+  // MARK: - didReceive
+
+  func testATapReportsDisplayedAtDeliveryThenOpened() {
+    events.didReceive(notification(), actionIdentifier: UNNotificationDefaultActionIdentifier)
+
+    let queued = queued()
+    XCTAssertEqual(types(queued), ["displayed", "opened"])
+    XCTAssertEqual(queued[0].event["occurred_at"] as? String, EventReporter.occurredAt(deliveredAt))
+    XCTAssertEqual(queued[1].event["occurred_at"] as? String, EventReporter.occurredAt(now))
+  }
+
+  func testTheSameResponseIsReportedOnce() {
+    // A tap that launched the app can arrive through the scene and the delegate.
+    events.didReceive(notification(), actionIdentifier: UNNotificationDefaultActionIdentifier)
+    events.didReceive(notification(), actionIdentifier: UNNotificationDefaultActionIdentifier)
+
+    XCTAssertEqual(types(queued()), ["displayed", "opened"])
+  }
+
+  func testADismissalIsntReportedOpened() {
+    events.didReceive(notification(), actionIdentifier: UNNotificationDismissActionIdentifier)
+
+    XCTAssertEqual(types(queued()), [])
+  }
+
+  func testAnIdThatIsntAUuidIsntReported() {
+    events.didReceive(notification(id: "id-1"), actionIdentifier: UNNotificationDefaultActionIdentifier)
+    _ = events.willPresent(notification(id: "id-1", request: "other"))
+
+    XCTAssertEqual(types(queued()), [])
+  }
+
+  func testATapIsSentInOneRequestWhenTheStateIsShared() {
+    let sharedStateStore = SharedStateStore(defaults: UserDefaults(suiteName: suiteName)!)
+    sharedStateStore.write(
+      SharedState(applicationId: "application-id", baseUrl: "https://example.com/push/", subscriptionId: "subscription-id")
+    )
+    events = makeEvents(sharedStateStore: sharedStateStore)
+
+    events.didReceive(notification(), actionIdentifier: UNNotificationDefaultActionIdentifier)
+
+    let sent = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.queue.pending().isEmpty }, object: nil)
+    wait(for: [sent], timeout: 5)
+    let sentEvents = StubURLProtocol.requests.first?.body["events"] as? [[String: Any]]
+    XCTAssertEqual(StubURLProtocol.requests.count, 1)
+    XCTAssertEqual(sentEvents?.compactMap { $0["event_type"] as? String }, ["displayed", "opened"])
+  }
+
+  // MARK: - Notification Center
+
+  func testQueuesDisplayedForDeliveredNotificationsNotReportedYet() {
+    let other = "6a1d7f3f-9e1b-4a54-8b62-2d7f1f1b8c3e"
+    events.didReceive(notification(), actionIdentifier: UNNotificationDefaultActionIdentifier)
+
+    let count = events.queueDisplayed(
+      delivered: [notification(), notification(id: other, request: "other")],
+      subscriptionId: "subscription-id"
+    )
+
+    XCTAssertEqual(count, 1)
+    let displayed = queued().filter { $0.event["notification_id"] as? String == other }
+    XCTAssertEqual(types(displayed), ["displayed"])
+    XCTAssertEqual(displayed.first?.subscriptionId, "subscription-id")
+    XCTAssertEqual(displayed.first?.event["occurred_at"] as? String, EventReporter.occurredAt(deliveredAt))
+  }
+
+  func testQueuesEachDeliveredNotificationOnce() {
+    XCTAssertEqual(events.queueDisplayed(delivered: [notification()], subscriptionId: nil), 1)
+    XCTAssertEqual(events.queueDisplayed(delivered: [notification()], subscriptionId: nil), 0)
+    XCTAssertEqual(types(queued()), ["displayed"])
+  }
+
+  func testForgetsNotificationsNoLongerDelivered() {
+    let file = directory.appendingPathComponent("reported.json")
+    events = makeEvents(sharedStateStore: nil, reportedIds: ReportedNotificationIds(file: file))
+    _ = events.queueDisplayed(delivered: [notification()], subscriptionId: nil)
+    XCTAssertTrue(ReportedNotificationIds(file: file).contains(notificationId))
+
+    _ = events.queueDisplayed(delivered: [], subscriptionId: nil)
+
+    XCTAssertFalse(ReportedNotificationIds(file: file).contains(notificationId))
+  }
+
+  func testRemembersReportedIdsAcrossLaunches() {
+    let file = directory.appendingPathComponent("reported.json")
+    events = makeEvents(sharedStateStore: nil, reportedIds: ReportedNotificationIds(file: file))
+    events.didReceive(notification(), actionIdentifier: UNNotificationDefaultActionIdentifier)
+
+    let relaunched = makeEvents(sharedStateStore: nil, reportedIds: ReportedNotificationIds(file: file))
+
+    XCTAssertEqual(relaunched.queueDisplayed(delivered: [notification()], subscriptionId: nil), 0)
+  }
+
+  // MARK: - reportDeliveredNotifications
+
+  func testTheChannelMethodQueuesDisplayedForNotificationCenter() async {
+    AppNotificationEvents.shared = events
+    let center = FakeNotificationCenter()
+    center.delivered = [notification()]
+    let plugin = NotificationBackendPlugin(notificationCenter: center)
+
+    let answer = await withCheckedContinuation { continuation in
+      plugin.handle(
+        FlutterMethodCall(methodName: "reportDeliveredNotifications", arguments: ["subscriptionId": "subscription-id"])
+      ) { continuation.resume(returning: $0) }
+    }
+
+    XCTAssertEqual(answer as? Int, 1)
+    XCTAssertEqual(queued().first?.subscriptionId, "subscription-id")
+  }
 }
