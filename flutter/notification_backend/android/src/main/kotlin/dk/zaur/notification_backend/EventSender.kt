@@ -55,6 +55,10 @@ internal class EventSender(private val transport: EventTransport = HttpEventTran
         val status = try {
             transport.post(URL(URL(state.baseUrl), "sdk/v1/events/${endpoint.wireName}/"), body.toString())
         } catch (error: IOException) {
+            // Info, not a warning: offline is normal. The reason shows what
+            // else went wrong, e.g. a plain http backend the app's network
+            // security config refuses.
+            Log.i(TAG, "Could not send events, keeping them for later: $error")
             return SendOutcome.KEPT
         } catch (error: RuntimeException) {
             // E.g. a base URL that isn't http(s), which HttpURLConnection can't

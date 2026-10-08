@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: lets the plugin's native event sends reach a local
+     backend over plain http, wherever it runs: the emulator's host
+     (10.0.2.2), a device through `adb reverse tcp:8000 tcp:8000`
+     (localhost) or the computer's address on the local network. Release
+     builds keep Android's default, which refuses plain http. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

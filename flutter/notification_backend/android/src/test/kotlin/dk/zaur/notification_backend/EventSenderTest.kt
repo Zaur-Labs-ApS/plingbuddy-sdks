@@ -1,6 +1,7 @@
 package dk.zaur.notification_backend
 
 import android.app.Application
+import android.util.Log
 import org.json.JSONObject
 import org.junit.Before
 import org.junit.Test
@@ -8,6 +9,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import java.io.IOException
 import java.util.TimeZone
 import kotlin.test.assertEquals
@@ -77,10 +79,13 @@ internal class EventSenderTest {
     }
 
     @Test
-    fun send_isKeptWhenTheBackendCantBeReached() {
-        transport.error = IOException("Connection refused")
+    fun send_isKeptWhenTheBackendCantBeReached_andLogsWhy() {
+        transport.error = IOException("CLEARTEXT communication to 192.168.1.2 not permitted")
 
         assertEquals(SendOutcome.KEPT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))
+        val log = ShadowLog.getLogsForTag("notification_backend").single()
+        assertEquals(Log.INFO, log.type)
+        assertTrue(log.msg.contains("CLEARTEXT communication to 192.168.1.2 not permitted"))
     }
 
     @Test
