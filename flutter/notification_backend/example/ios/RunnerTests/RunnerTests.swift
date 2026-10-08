@@ -1107,11 +1107,11 @@ class AppNotificationEventsTests: XCTestCase {
 
   // MARK: - Notification Center
 
-  func testQueuesDisplayedForDeliveredNotificationsNotReportedYet() {
+  func testQueuesDisplayedForDeliveredNotificationsNotReportedYet() async {
     let other = "6a1d7f3f-9e1b-4a54-8b62-2d7f1f1b8c3e"
     events.didReceive(notification(), actionIdentifier: UNNotificationDefaultActionIdentifier)
 
-    let count = events.queueDisplayed(
+    let count = await events.queueDisplayed(
       delivered: [notification(), notification(id: other, request: "other")],
       subscriptionId: "subscription-id"
     )
@@ -1123,31 +1123,42 @@ class AppNotificationEventsTests: XCTestCase {
     XCTAssertEqual(displayed.first?.event["occurred_at"] as? String, EventReporter.occurredAt(deliveredAt))
   }
 
-  func testQueuesEachDeliveredNotificationOnce() {
-    XCTAssertEqual(events.queueDisplayed(delivered: [notification()], subscriptionId: nil), 1)
-    XCTAssertEqual(events.queueDisplayed(delivered: [notification()], subscriptionId: nil), 0)
+  func testQueuesEachDeliveredNotificationOnce() async {
+    let first = await events.queueDisplayed(delivered: [notification()], subscriptionId: nil)
+    let second = await events.queueDisplayed(delivered: [notification()], subscriptionId: nil)
+
+    XCTAssertEqual(first, 1)
+    XCTAssertEqual(second, 0)
     XCTAssertEqual(types(queued()), ["displayed"])
   }
 
-  func testForgetsNotificationsNoLongerDelivered() {
+  func testAnswersOnlyOnceTheEventsAreQueued() async {
+    _ = await events.queueDisplayed(delivered: [notification()], subscriptionId: nil)
+
+    // Read without waiting for the background work: Dart's send reads the queue right after the answer.
+    XCTAssertEqual(queue.pending().count, 1)
+  }
+
+  func testForgetsNotificationsNoLongerDelivered() async {
     let file = directory.appendingPathComponent("reported.json")
     events = makeEvents(sharedStateStore: nil, reportedIds: ReportedNotificationIds(file: file))
-    _ = events.queueDisplayed(delivered: [notification()], subscriptionId: nil)
+    _ = await events.queueDisplayed(delivered: [notification()], subscriptionId: nil)
     XCTAssertTrue(ReportedNotificationIds(file: file).contains(notificationId))
 
-    _ = events.queueDisplayed(delivered: [], subscriptionId: nil)
+    _ = await events.queueDisplayed(delivered: [], subscriptionId: nil)
 
     XCTAssertFalse(ReportedNotificationIds(file: file).contains(notificationId))
   }
 
-  func testRemembersReportedIdsAcrossLaunches() {
+  func testRemembersReportedIdsAcrossLaunches() async {
     let file = directory.appendingPathComponent("reported.json")
     events = makeEvents(sharedStateStore: nil, reportedIds: ReportedNotificationIds(file: file))
     events.didReceive(notification(), actionIdentifier: UNNotificationDefaultActionIdentifier)
 
     let relaunched = makeEvents(sharedStateStore: nil, reportedIds: ReportedNotificationIds(file: file))
+    let count = await relaunched.queueDisplayed(delivered: [notification()], subscriptionId: nil)
 
-    XCTAssertEqual(relaunched.queueDisplayed(delivered: [notification()], subscriptionId: nil), 0)
+    XCTAssertEqual(count, 0)
   }
 
   // MARK: - reportDeliveredNotifications

@@ -49,12 +49,15 @@ import org.json.JSONObject
  *   it right away.
  * @param createEventReporter Creates the reporter for the `opened` event; tests
  *   replace the network.
+ * @param createNotificationSettingsStore Creates where `setShowInForeground`
+ *   stores the choice; tests make it fail.
  */
 class NotificationBackendPlugin internal constructor(
     private val tokenSource: TokenSource,
     private val backgroundExecutor: Executor = eventQueueExecutor,
     private val reportExecutor: Executor = nativeReportExecutor,
     private val createEventReporter: (Context) -> EventReporter = { EventReporter(it) },
+    private val createNotificationSettingsStore: (Context) -> NotificationSettingsStore = { NotificationSettingsStore(it) },
 ) :
     FlutterPlugin,
     MethodCallHandler,
@@ -97,7 +100,7 @@ class NotificationBackendPlugin internal constructor(
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         context = flutterPluginBinding.applicationContext
         sharedStateStore = SharedStateStore(context)
-        notificationSettingsStore = NotificationSettingsStore(context)
+        notificationSettingsStore = createNotificationSettingsStore(context)
         eventQueue = EventQueue(context)
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "notification_backend")
         channel.setMethodCallHandler(this)
@@ -252,10 +255,20 @@ class NotificationBackendPlugin internal constructor(
      * `NotificationPermission`: `granted`, `notDetermined` while Android 13+
      * can still show its prompt for the first time, otherwise `denied`.
      * Android has no provisional permission.
+     *
+     * Notifications that were enabled once and are off now read as `denied`,
+     * also when the SDK never prompted: Android 13 grants the permission
+     * itself to an app updated from 12, and another plugin may have asked.
+     * Dart never reports `notDetermined`, so it would miss them being turned
+     * off in Settings.
      */
     private fun permissionStatus(): String = when {
-        notificationsEnabled() -> "granted"
-        hasRuntimePermission() && !permissionRequestedMarker().exists() -> "notDetermined"
+        notificationsEnabled() -> {
+            rememberNotificationsWereEnabled()
+            "granted"
+        }
+        hasRuntimePermission() && !permissionRequestedMarker().exists() && !notificationsWereEnabledMarker().exists() ->
+            "notDetermined"
         else -> "denied"
     }
 
@@ -429,6 +442,23 @@ class NotificationBackendPlugin internal constructor(
         }
     }
 
+    /**
+     * Marks that notifications were enabled at least once, for
+     * [permissionStatus]. A file in the no-backup directory, like
+     * [permissionRequestedMarker], so a reinstall starts without it.
+     */
+    private fun notificationsWereEnabledMarker() = File(context.noBackupFilesDir, NOTIFICATIONS_WERE_ENABLED_MARKER)
+
+    private fun rememberNotificationsWereEnabled() {
+        val marker = notificationsWereEnabledMarker()
+        if (marker.exists()) return
+        try {
+            marker.createNewFile()
+        } catch (error: IOException) {
+            Log.w(TAG, "Could not record that notifications were enabled", error)
+        }
+    }
+
     // MARK: - ActivityAware
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
@@ -540,6 +570,7 @@ class NotificationBackendPlugin internal constructor(
         const val PERMISSION_REQUEST_CODE = 0x4E42
         const val TOKEN_REQUEST_TIMEOUT_MS = 15_000L
         const val PERMISSION_REQUESTED_MARKER = "notification_backend_permission_requested"
+        const val NOTIFICATIONS_WERE_ENABLED_MARKER = "notification_backend_notifications_were_enabled"
 
         /**
          * One thread for the whole process, so queue operations from every

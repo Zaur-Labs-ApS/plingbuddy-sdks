@@ -165,7 +165,7 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         let subscriptionId = args["subscriptionId"] as? String
         Task {
           let delivered = await self.notificationCenter.deliveredNotificationSnapshots()
-          result(AppNotificationEvents.shared.queueDisplayed(delivered: delivered, subscriptionId: subscriptionId))
+          result(await AppNotificationEvents.shared.queueDisplayed(delivered: delivered, subscriptionId: subscriptionId))
         }
       case "setShowInForeground":
         let args = call.arguments as? [String: Any] ?? [:]

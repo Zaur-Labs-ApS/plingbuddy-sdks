@@ -3,6 +3,7 @@ package dk.zaur.notification_backend
 import android.content.Context
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import java.util.concurrent.Executor
 
 /**
  * Shows push messages from the notification backend as notifications.
@@ -26,9 +27,10 @@ object NotificationBackendMessaging {
      * whether it was displayed or suppressed. Those events are queued first,
      * so they're sent later if sending them now fails.
      *
-     * Blocks while the picture loads, for up to 5 seconds, and while the events
-     * are sent, so call it from a background thread. `onMessageReceived`
-     * already runs on one.
+     * Blocks while the picture loads, for up to 5 seconds, so call it from a
+     * background thread. `onMessageReceived` already runs on one. The events
+     * are sent on a thread of the SDK's own, so a slow backend doesn't hold up
+     * the next message.
      *
      * @param context Any context, e.g. the messaging service.
      * @param message The message FCM delivered.
@@ -50,18 +52,24 @@ object NotificationBackendMessaging {
         EventReporter(context),
     )
 
-    /** [handleMessage] with the displayer and the reporter passed in, for tests. */
+    /**
+     * [handleMessage] with the displayer, the reporter and the executor the
+     * events are sent on passed in, for tests.
+     */
     internal fun handleMessage(
         message: RemoteMessage,
         displayer: NotificationDisplayer,
         reporter: EventReporter,
+        sendExecutor: Executor = nativeReportExecutor,
     ): Boolean {
         val pushMessage = PushMessage.from(message) ?: return false
         val notificationId = pushMessage.notificationId
         val events = reporter.startBatch(EventEndpoint.NOTIFICATIONS)
         // Queued before the notification is shown, so it isn't lost if the
         // process is killed while the picture loads. Sent afterwards, together
-        // with the outcome, so the notification isn't held up by the network.
+        // with the outcome, off FCM's thread: FCM delivers one message at a
+        // time, so a slow backend would hold up the next notification. If the
+        // process ends first, they stay queued for Dart.
         notificationEvent(notificationId, NotificationEventType.RECEIVED, System.currentTimeMillis())?.let(events::add)
 
         val outcome = displayer.show(pushMessage)
@@ -74,7 +82,7 @@ object NotificationBackendMessaging {
             // aren't events the backend knows.
             DisplayOutcome.Duplicate, DisplayOutcome.Ignored, DisplayOutcome.Failed -> null
         }?.let(events::add)
-        events.send()
+        events.sendInBackground(sendExecutor)
         return outcome != DisplayOutcome.Ignored
     }
 }

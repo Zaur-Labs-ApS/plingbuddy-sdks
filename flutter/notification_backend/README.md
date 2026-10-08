@@ -40,35 +40,90 @@ It works with both CocoaPods and Swift Package Manager.
 
 ### Notification delegate
 
-iOS tells an app about a notification arriving while it's open, and about taps, through one delegate on `UNUserNotificationCenter`. The plugin needs those calls, so when it registers it makes itself the delegate and passes everything it doesn't handle on to the delegate that was there before, so other plugins and your own code keep working. Taps on the service's notifications are passed on too.
+iOS tells an app about a notification arriving while it's open, and about taps, through a single delegate on `UNUserNotificationCenter`. The plugin needs those calls, so when it registers it makes itself the delegate and passes everything that isn't the service's on to the delegate that was there before. Taps on the service's notifications are passed on too, so your own code still sees them.
 
-- **Nothing to do** if your app doesn't touch the delegate, or uses a plugin that shares it the same way, such as `firebase_messaging`.
-- **AppDelegate as the delegate:** if your `AppDelegate` sets `UNUserNotificationCenter.current().delegate = self`, as `flutter_local_notifications` asks, Flutter passes the calls on to every plugin and this one answers for the service's notifications. Nothing more to do.
-- **Your own delegate, set after the plugin registered:** it replaces the plugin's. Let the plugin answer first:
+Which setup you need depends on what else in your app uses that delegate:
 
-  ```swift
-  import notification_backend
+| Your app | What to do |
+|---|---|
+| Nothing else uses the delegate | Nothing |
+| `flutter_local_notifications`, or anything else that makes your `AppDelegate` the delegate | Nothing |
+| Your own delegate, set after the plugin registered | [Let the plugin answer first](#your-own-delegate) |
+| `firebase_messaging`, or another push SDK that takes over the delegate | [Use the AppDelegate setup](#other-push-sdks) |
 
-  func userNotificationCenter(
+#### Your own delegate
+
+Setting the delegate yourself replaces the plugin's. Let the plugin answer for the service's notifications first:
+
+```swift
+import notification_backend
+
+func userNotificationCenter(
+  _ center: UNUserNotificationCenter,
+  willPresent notification: UNNotification,
+  withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+) {
+  if NotificationBackendPlugin.handleWillPresent(notification, withCompletionHandler: completionHandler) { return }
+  completionHandler([.banner, .list, .sound])  // other senders' notifications
+}
+
+func userNotificationCenter(
+  _ center: UNUserNotificationCenter,
+  didReceive response: UNNotificationResponse,
+  withCompletionHandler completionHandler: @escaping () -> Void
+) {
+  if NotificationBackendPlugin.handleDidReceive(response, withCompletionHandler: completionHandler) { return }
+  completionHandler()  // other senders' notifications
+}
+```
+
+Both return `false`, without calling `completionHandler`, for notifications that aren't the service's.
+
+#### Other push SDKs
+
+Some push SDKs, such as `firebase_messaging`, take over the delegate when the app finishes launching, after this plugin registered, and pass every call on to the delegate they replaced. Their own notifications then reach this plugin, which has nothing to pass them on to and hides them. Without changes, **their notifications don't show while your app is open**. The service's notifications, taps and events keep working.
+
+The fix is to make your `AppDelegate` the delegate before the plugins register. Neither this plugin nor `firebase_messaging` replaces a `FlutterAppDelegate`; it passes each call on to every plugin. Let this plugin answer for the service's notifications, and hand the rest to `super`, which reaches `firebase_messaging`:
+
+```swift
+import Flutter
+import UIKit
+import UserNotifications
+import notification_backend
+
+@main
+@objc class AppDelegate: FlutterAppDelegate {
+  override func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+  ) -> Bool {
+    // Before the plugins register, so none of them takes over the delegate.
+    UNUserNotificationCenter.current().delegate = self
+    GeneratedPluginRegistrant.register(with: self)
+    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  override func userNotificationCenter(
     _ center: UNUserNotificationCenter,
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
     if NotificationBackendPlugin.handleWillPresent(notification, withCompletionHandler: completionHandler) { return }
-    completionHandler([.banner, .list, .sound])  // other senders' notifications
+    super.userNotificationCenter(center, willPresent: notification, withCompletionHandler: completionHandler)
   }
 
-  func userNotificationCenter(
+  override func userNotificationCenter(
     _ center: UNUserNotificationCenter,
     didReceive response: UNNotificationResponse,
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
     if NotificationBackendPlugin.handleDidReceive(response, withCompletionHandler: completionHandler) { return }
-    completionHandler()  // other senders' notifications
+    super.userNotificationCenter(center, didReceive: response, withCompletionHandler: completionHandler)
   }
-  ```
+}
+```
 
-  Both return `false`, without calling `completionHandler`, for notifications that aren't the service's.
+If your app registers its plugins elsewhere, for example in `didInitializeImplicitFlutterEngine` with scenes, keep that and only add the first line of `didFinishLaunchingWithOptions` and the two overrides. The service's notifications never reach `firebase_messaging` this way, so its `onMessage` and `onMessageOpenedApp` don't see them. Its own notifications are presented as you set with `setForegroundNotificationPresentationOptions`.
 
 ## iOS notification service extension
 

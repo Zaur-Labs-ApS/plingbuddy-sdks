@@ -113,11 +113,12 @@ final class AppNotificationEvents {
   /// Queues `displayed`, with their delivery dates, for the service's
   /// notifications in `delivered` (Notification Center) that weren't
   /// reported yet, stamped with `subscriptionId`, without sending them: Dart
-  /// sends them with its next batch. Returns how many it queued.
+  /// sends them with its next batch. Returns how many it queued, once they're
+  /// in the queue, so a send Dart starts after it includes them.
   ///
   /// Afterwards it remembers only the ids still delivered, so the list stays
   /// as small as Notification Center.
-  func queueDisplayed(delivered: [NotificationSnapshot], subscriptionId: String?) -> Int {
+  func queueDisplayed(delivered: [NotificationSnapshot], subscriptionId: String?) async -> Int {
     let deliveredIds = delivered.compactMap(\.notificationId)
     let events = delivered.compactMap { notification -> [String: Any]? in
       guard let notificationId = notification.notificationId, !reportedIds.contains(notificationId) else { return nil }
@@ -125,12 +126,15 @@ final class AppNotificationEvents {
     }
     reportedIds.replace(with: Set(deliveredIds))
     let queue = queue
-    work.async {
-      for event in events {
-        queue?.add(endpoint: .notifications, subscriptionId: subscriptionId, event: event)
+    let work = work
+    return await withCheckedContinuation { continuation in
+      work.async {
+        for event in events {
+          queue?.add(endpoint: .notifications, subscriptionId: subscriptionId, event: event)
+        }
+        continuation.resume(returning: events.count)
       }
     }
-    return events.count
   }
 
   /// Waits until everything handed to the background work so far has run.

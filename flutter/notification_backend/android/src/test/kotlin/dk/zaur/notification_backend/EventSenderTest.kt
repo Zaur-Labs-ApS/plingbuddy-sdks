@@ -5,6 +5,7 @@ import android.util.Log
 import org.json.JSONObject
 import org.junit.Before
 import org.junit.Test
+import org.mockito.Mockito
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -150,6 +151,33 @@ internal class EventSenderTest {
         tasks.single().run()
         assertEquals(1, transport.requests.size)
         assertTrue(done)
+    }
+
+    @Test
+    fun reportInBackground_callsDoneAndDoesntThrowWhenReportingFails() {
+        // The dismiss receiver finishes its broadcast in done, so it must run on every path.
+        val brokenStore = Mockito.mock(SharedStateStore::class.java)
+        Mockito.`when`(brokenStore.read()).thenThrow(IllegalStateException("broken"))
+        var done = false
+
+        EventReporter(queue, brokenStore, EventSender(transport))
+            .reportInBackground(EventEndpoint.NOTIFICATIONS, received, { task -> task.run() }) { done = true }
+
+        assertTrue(done)
+    }
+
+    @Test
+    fun batch_sendInBackground_sendsOnTheExecutor() {
+        sharedStateStore.write(state)
+        val tasks = mutableListOf<Runnable>()
+        val batch = reporter.startBatch(EventEndpoint.NOTIFICATIONS).apply { add(received) }
+
+        batch.sendInBackground { task -> tasks.add(task) }
+
+        assertTrue(transport.requests.isEmpty())
+        tasks.single().run()
+        assertEquals(1, transport.requests.size)
+        assertTrue(queue.pending().isEmpty())
     }
 
     // MARK: - EventBatch

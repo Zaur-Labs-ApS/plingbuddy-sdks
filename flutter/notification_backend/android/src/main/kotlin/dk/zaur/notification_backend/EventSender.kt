@@ -192,6 +192,21 @@ internal class EventReporter(
             val outcome = sender.send(state, endpoint, events)
             if (outcome != SendOutcome.KEPT && names.isNotEmpty()) queue.remove(names)
         }
+
+        /**
+         * [send]s on [executor] instead of the calling thread. Add nothing
+         * after calling it. An unexpected error is logged rather than thrown
+         * on that thread, where it would end the app.
+         */
+        fun sendInBackground(executor: Executor = nativeReportExecutor) {
+            executor.execute {
+                try {
+                    send()
+                } catch (error: RuntimeException) {
+                    Log.w(TAG, "Could not send events", error)
+                }
+            }
+        }
     }
 
     private companion object {

@@ -270,6 +270,17 @@ internal class NotificationBackendPluginTest {
     }
 
     @Test
+    fun getPermissionStatus_isDeniedOnceTurnedOffInSettings_evenIfTheSdkNeverPrompted() {
+        // E.g. Android 13 granted it on the update from 12, or another plugin asked.
+        setNotificationsEnabled(true)
+        call("getPermissionStatus")
+
+        setNotificationsEnabled(false)
+
+        Mockito.verify(call("getPermissionStatus")).success("denied")
+    }
+
+    @Test
     @Config(sdk = [32])
     fun getPermissionStatus_isDeniedBelowAndroid13WhenTurnedOff() {
         Mockito.verify(call("getPermissionStatus")).success("denied")
@@ -283,6 +294,19 @@ internal class NotificationBackendPluginTest {
 
         Mockito.verify(result).success(null)
         assertEquals(false, NotificationSettingsStore(application).showInForeground())
+    }
+
+    @Test
+    fun setShowInForeground_answersAnErrorWhenTheChoiceCantBeSaved() {
+        val store = Mockito.mock(NotificationSettingsStore::class.java)
+        Mockito.`when`(store.setShowInForeground(false)).thenReturn(false)
+        val failingPlugin = NotificationBackendPlugin(tokenSource, createNotificationSettingsStore = { store })
+        failingPlugin.onAttachedToEngine(flutterBinding)
+        val result = Mockito.mock(MethodChannel.Result::class.java)
+
+        failingPlugin.onMethodCall(MethodCall("setShowInForeground", mapOf("show" to false)), result)
+
+        Mockito.verify(result).error(Mockito.eq("write_failed"), Mockito.anyString(), Mockito.isNull())
     }
 
     @Test

@@ -19,6 +19,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.IOException
+import java.util.concurrent.Executor
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -197,6 +198,20 @@ internal class NotificationBackendMessagingTest {
     }
 
     @Test
+    fun handleMessage_sendsOffTheCallingThread_afterTheNotificationIsPosted() {
+        sharedStateStore.write(state)
+        val sends = mutableListOf<Runnable>()
+
+        handle(message("notification_id" to notificationId, "body" to "World")) { sends.add(it) }
+
+        assertEquals(1, notificationManager.activeNotifications.size)
+        assertTrue(transport.requests.isEmpty())
+        assertEquals(2, queue.pending().size)
+        sends.single().run()
+        assertEquals(listOf(listOf("received", "displayed")), transport.eventTypes)
+    }
+
+    @Test
     fun handleMessage_keepsTheEventsWhenTheyCantBeSent() {
         sharedStateStore.write(state)
         transport.error = IOException("Connection refused")
@@ -260,11 +275,13 @@ internal class NotificationBackendMessagingTest {
         assertTrue(queue.pending().isEmpty())
     }
 
-    private fun handle(message: RemoteMessage): Boolean = NotificationBackendMessaging.handleMessage(
-        message,
-        NotificationDisplayer(application, SeenNotificationIds(application), imageLoader),
-        EventReporter(queue, sharedStateStore, EventSender(transport)),
-    )
+    private fun handle(message: RemoteMessage, sendExecutor: Executor = Executor { it.run() }): Boolean =
+        NotificationBackendMessaging.handleMessage(
+            message,
+            NotificationDisplayer(application, SeenNotificationIds(application), imageLoader),
+            EventReporter(queue, sharedStateStore, EventSender(transport)),
+            sendExecutor,
+        )
 
     private fun sentEvents(): JSONArray = transport.requests.single().second.getJSONArray("events")
 
