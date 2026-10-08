@@ -218,8 +218,8 @@ internal class NotificationBackendMessagingTest {
 
         handle(message("notification_id" to notificationId, "body" to "World"))
 
-        // Events queued in the same millisecond have no order.
-        assertEquals(setOf("received", "displayed"), queue.pending().map { it.event.getString("event_type") }.toSet())
+        // Sorted, not a set, so a duplicate still fails: events queued in the same millisecond have no order.
+        assertEquals(listOf("displayed", "received"), queue.pending().map { it.event.getString("event_type") }.sorted())
         assertEquals(listOf("subscription-id", "subscription-id"), queue.pending().map { it.subscriptionId })
         assertEquals(1, notificationManager.activeNotifications.size)
     }
@@ -250,7 +250,7 @@ internal class NotificationBackendMessagingTest {
         assertTrue(handled)
         assertTrue(notificationManager.activeNotifications.isEmpty())
         val queued = queue.pending().map { it.event }
-        assertEquals(setOf("received", "suppressed"), queued.map { it.getString("event_type") }.toSet())
+        assertEquals(listOf("received", "suppressed"), queued.map { it.getString("event_type") }.sorted())
         assertEquals("foreground", queued.single { it.getString("event_type") == "suppressed" }.getString("reason"))
     }
 
