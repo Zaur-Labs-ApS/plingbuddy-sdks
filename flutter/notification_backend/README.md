@@ -388,7 +388,7 @@ The plugin sends data to the notification service Zaur Labs hosts, at `baseUrl`.
 | What happened to the service's notifications (received, shown, hidden, opened, dismissed) and when | [Events](#events) | iOS, Android |
 | When the app was opened, permission changes and token refreshes | [Events](#events) | iOS, Android |
 
-All of it is linked to the recipient, used only to deliver notifications and show the app owner how they're received, and never used for tracking.
+All of it is linked to the recipient and never used for tracking. The events are also used for analytics: the dashboard's numbers on how the app's notifications are received and opened.
 
 **Provided by your app:** `externalId`, everything in `RecipientData` (email, country, language, time zone, metadata) and `SubscriptionData.deviceProperties`. You decide whether to send these, so you declare them.
 
@@ -398,12 +398,12 @@ All of it is linked to the recipient, used only to deliver notifications and sho
 
 The plugin ships a privacy manifest (`PrivacyInfo.xcprivacy`) that declares the automatically collected data:
 - The push token as *Device ID*.
-- The events as *Product Interaction*.
+- The events of what the user did (opened a notification or the app, changed the permission) as *Product Interaction*, and the delivery receipts (received, shown, hidden) and token refreshes as *Other Usage Data*.
 - The rest as *Other Data Types*.
-- All linked to the user, not used for tracking, for *App Functionality*.
+- All linked to the user and not used for tracking. Everything is for *App Functionality*; the events also for *Analytics*.
 - Its use of `UserDefaults` in the App Group shared with the extension, a required-reason API, with reason `1C8F.1`.
 
-The extension helper ships its own manifest, with the same `UserDefaults` entry and the `received` event as *Product Interaction*. Xcode includes both in the app's privacy report. All of this data goes to the hosted notification service, which uses it only to deliver the app's notifications. Add the app-provided data you send to your app's own privacy details, for example *Email Address* or *User ID*.
+The extension helper ships its own manifest, with the same `UserDefaults` entry and the `received` event as *Other Usage Data*, for *App Functionality* and *Analytics*. Xcode includes both in the app's privacy report. All of this data goes to the hosted notification service, which uses it to deliver the app's notifications and to show the app owner how they perform. Add the app-provided data you send to your app's own privacy details, for example *Email Address* or *User ID*.
 
 ### Google Play Data safety
 
@@ -413,7 +413,8 @@ Android has no SDK privacy manifest, so this table is the source for your Data s
 |---|---|---|---|---|
 | Push token | Device or other IDs | Yes | No¹ | App functionality |
 | App version, OS name and version, notification state | App info and performance → Other app performance data | Yes | No¹ | App functionality |
-| [Events](#events): notifications received, shown, opened or dismissed, app opens, permission changes | App activity → App interactions | Yes | No¹ | App functionality |
+| [Events](#events) of what the user did: notifications opened or dismissed, app opens, permission changes | App activity → App interactions | Yes | No¹ | App functionality, Analytics |
+| [Events](#events) the system reports: notifications received, shown or hidden, push token refreshes | App activity → Other actions | Yes | No¹ | App functionality, Analytics |
 
 ¹ The hosted notification service processes the data on the app's behalf, as a service provider, which Play doesn't count as sharing.
 
