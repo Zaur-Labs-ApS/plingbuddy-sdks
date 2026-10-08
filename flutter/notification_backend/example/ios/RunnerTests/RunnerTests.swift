@@ -683,6 +683,31 @@ private final class FakeRegistrar: NSObject, FlutterPluginRegistrar {
   func lookupKey(forAsset asset: String, fromPackage package: String) -> String { asset }
 }
 
+// Tests for reading the notification permission without prompting.
+@MainActor
+class PermissionStatusTests: XCTestCase {
+  func testMapsEachAuthorizationStatusToDartsNames() {
+    XCTAssertEqual(NotificationBackendPlugin.permissionStatus(.authorized), "granted")
+    XCTAssertEqual(NotificationBackendPlugin.permissionStatus(.ephemeral), "granted")
+    XCTAssertEqual(NotificationBackendPlugin.permissionStatus(.provisional), "provisional")
+    XCTAssertEqual(NotificationBackendPlugin.permissionStatus(.denied), "denied")
+    XCTAssertEqual(NotificationBackendPlugin.permissionStatus(.notDetermined), "notDetermined")
+  }
+
+  func testTheChannelMethodReadsTheNotificationCenterWithoutPrompting() async {
+    let center = FakeNotificationCenter()
+    center.status = .provisional
+    let plugin = NotificationBackendPlugin(notificationCenter: center)
+
+    let answer = await withCheckedContinuation { continuation in
+      plugin.handle(FlutterMethodCall(methodName: "getPermissionStatus", arguments: nil)) { continuation.resume(returning: $0) }
+    }
+
+    XCTAssertEqual(answer as? String, "provisional")
+    XCTAssertEqual(center.requestCount, 0)
+  }
+}
+
 // Tests for sharing iOS's one notification delegate slot: the SDK's wrapper,
 // FlutterAppDelegate passing calls on to plugins, and the helpers for apps with
 // a delegate of their own. UNNotification can't be made in tests, so the logic

@@ -137,6 +137,48 @@ void main() {
     });
   });
 
+  group('setShowInForeground', () {
+    test('sends the choice', () async {
+      await platform.setShowInForeground(true);
+      await platform.setShowInForeground(null);
+
+      expect(calls.map((call) => call.method), ['setShowInForeground', 'setShowInForeground']);
+      expect(calls.map((call) => call.arguments), [
+        {'show': true},
+        {'show': null},
+      ]);
+    });
+  });
+
+  group('getPermissionStatus', () {
+    test('reads each status by name', () async {
+      for (final status in NotificationPermission.values) {
+        nativeResult = status.name;
+        expect(await platform.getPermissionStatus(), status);
+      }
+    });
+
+    test('takes a status it doesn\'t know as not decided', () async {
+      nativeResult = 'somethingNew';
+      expect(await platform.getPermissionStatus(), NotificationPermission.notDetermined);
+    });
+  });
+
+  group('reportDeliveredNotifications', () {
+    test('sends the subscription id and returns how many were queued', () async {
+      nativeResult = 2;
+
+      expect(await platform.reportDeliveredNotifications(subscriptionId: 'subscription-id'), 2);
+      expect(calls.single.method, 'reportDeliveredNotifications');
+      expect(calls.single.arguments, {'subscriptionId': 'subscription-id'});
+    });
+
+    test('counts no answer as none', () async {
+      nativeResult = null;
+      expect(await platform.reportDeliveredNotifications(), 0);
+    });
+  });
+
   group('event queue', () {
     test('queueEvent sends the event and returns its name', () async {
       nativeResult = 'event-name';

@@ -154,6 +154,10 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         }
       case "getOperatingSystemVersion":
         result(UIDevice.current.systemVersion)
+      case "getPermissionStatus":
+        Task {
+          result(Self.permissionStatus(await self.notificationCenter.authorizationStatus()))
+        }
       case "getApnsEnvironment":
         result(self.apnsEnvironment())
       case "reportDeliveredNotifications":
@@ -421,6 +425,19 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     Self.eventQueueWork.async {
       let answer = work(queue)
       DispatchQueue.main.async { result(answer) }
+    }
+  }
+
+  /// `status` by the names of Dart's `NotificationPermission`. Temporary
+  /// (App Clip) authorization counts as granted; a status a newer iOS adds as
+  /// not decided, so it's never reported as a change.
+  nonisolated static func permissionStatus(_ status: UNAuthorizationStatus) -> String {
+    switch status {
+    case .authorized, .ephemeral: return "granted"
+    case .provisional: return "provisional"
+    case .denied: return "denied"
+    case .notDetermined: return "notDetermined"
+    @unknown default: return "notDetermined"
     }
   }
 

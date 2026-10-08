@@ -1275,6 +1275,39 @@ void main() {
     });
   });
 
+  group('foreground notifications', () {
+    test("keep the platform's default unless init chooses", () async {
+      await init();
+
+      expect(platform.showInForegroundCalls, [null]);
+    });
+
+    test('follow the choice of every init', () async {
+      useInMemoryPreferences({});
+      await backend.run(() => notificationBackend.init(
+            applicationId: applicationId,
+            baseUrl: baseUrl,
+            showNotificationsInForeground: true,
+          ));
+      await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl));
+
+      expect(platform.showInForegroundCalls, [true, null]);
+    });
+
+    test("can't fail init", () async {
+      final reported = <FlutterErrorDetails>[];
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      platform.setShowInForegroundError = PlatformException(code: 'write_failed');
+
+      await init();
+
+      expect(reported.single.exception, isA<PlatformException>());
+      expect(await storedValue(recipientSPKey), 'recipient-uuid');
+    });
+  });
+
   group('getToken', () {
     test('returns the platform token', () async {
       await init();

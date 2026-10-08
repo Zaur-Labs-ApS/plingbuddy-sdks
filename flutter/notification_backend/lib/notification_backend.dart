@@ -94,6 +94,11 @@ class NotificationBackend {
   /// [subscriptionData] is sent with every subscription write until the next
   /// [init], and sent again on its own when it changes.
   ///
+  /// [showNotificationsInForeground] sets whether the service's notifications
+  /// are shown while the app is in the foreground. Null keeps each platform's
+  /// default: Android shows them, iOS hides them. Either way they're reported
+  /// to the backend as shown or hidden.
+  ///
   /// It's safe to call again, for example to retry after it failed or to send
   /// changed [recipientData] or [subscriptionData].
   ///
@@ -129,13 +134,18 @@ class NotificationBackend {
     String? externalId,
     RecipientData? recipientData,
     SubscriptionData? subscriptionData,
+    bool? showNotificationsInForeground,
   }) async {
     // Fail before the native calls below, which would otherwise throw a
     // MissingPluginException that doesn't say what's wrong.
     currentPlatformNames();
     final backendUrl = normalizedBaseUrl(baseUrl);
 
-    final ready = _enqueue(() => _setUp(applicationId: applicationId, baseUrl: backendUrl));
+    final ready = _enqueue(() => _setUp(
+          applicationId: applicationId,
+          baseUrl: backendUrl,
+          showNotificationsInForeground: showNotificationsInForeground,
+        ));
     _ready = ready;
     await ready;
 
@@ -245,7 +255,12 @@ class NotificationBackend {
     _client = null;
   }
 
-  Future<void> _setUp({required String applicationId, required Uri baseUrl}) async {
+  Future<void> _setUp({
+    required String applicationId,
+    required Uri baseUrl,
+    required bool? showNotificationsInForeground,
+  }) async {
+    await _setShowInForeground(showNotificationsInForeground);
     final packageInfo = _packageInfo ??= await PackageInfo.fromPlatform();
     final operatingSystemVersion =
         _operatingSystemVersion ??= await NotificationBackendPlatform.instance.getOperatingSystemVersion() ?? '';
@@ -274,6 +289,25 @@ class NotificationBackend {
     );
     _sharedStateScope = (applicationId: applicationId, baseUrl: baseUrl.toString());
     _events = EventService(applicationId: applicationId, baseUrl: baseUrl, client: client);
+  }
+
+  /// Tells the native side whether to show notifications in the foreground.
+  /// Sent on every [init], so passing null again restores the default.
+  ///
+  /// Never throws: a failure only means the previous choice, or the default,
+  /// still applies, which isn't worth failing [init] for. Errors go to
+  /// [FlutterError.onError].
+  Future<void> _setShowInForeground(bool? show) async {
+    try {
+      await NotificationBackendPlatform.instance.setShowInForeground(show);
+    } catch (error, stackTrace) {
+      FlutterError.reportError(FlutterErrorDetails(
+        exception: error,
+        stack: stackTrace,
+        library: 'notification_backend',
+        context: ErrorDescription('while setting whether notifications show in the foreground'),
+      ));
+    }
   }
 
   Future<void> _whenReady() {

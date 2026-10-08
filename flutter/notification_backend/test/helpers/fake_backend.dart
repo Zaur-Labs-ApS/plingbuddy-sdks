@@ -263,6 +263,34 @@ class FakeNotificationBackendPlatform
     if (error != null) throw error;
     queuedEvents.removeWhere((event) => names.contains(event.name));
   }
+
+  /// Every value passed to [setShowInForeground], in order.
+  final List<bool?> showInForegroundCalls = [];
+
+  /// Thrown by [setShowInForeground] instead of recording the value, when set.
+  Object? setShowInForegroundError;
+
+  @override
+  Future<void> setShowInForeground(bool? show) async {
+    final error = setShowInForegroundError;
+    if (error != null) throw error;
+    showInForegroundCalls.add(show);
+  }
+
+  /// What [getPermissionStatus] answers.
+  NotificationPermission permission = NotificationPermission.notDetermined;
+
+  @override
+  Future<NotificationPermission> getPermissionStatus() async => permission;
+
+  /// The subscription id of every [reportDeliveredNotifications] call, in order.
+  final List<String?> reportDeliveredNotificationsCalls = [];
+
+  @override
+  Future<int> reportDeliveredNotifications({String? subscriptionId}) async {
+    reportDeliveredNotificationsCalls.add(subscriptionId);
+    return 0;
+  }
 }
 
 /// A device event of [eventType], as the backend takes it.

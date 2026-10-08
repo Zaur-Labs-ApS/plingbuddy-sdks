@@ -248,6 +248,33 @@ internal class NotificationBackendPluginTest {
         assertEquals(state, SharedStateStore(application).read())
     }
 
+    // MARK: - getPermissionStatus
+
+    @Test
+    fun getPermissionStatus_isGrantedWhenNotificationsAreEnabled() {
+        setNotificationsEnabled(true)
+
+        Mockito.verify(call("getPermissionStatus")).success("granted")
+    }
+
+    @Test
+    fun getPermissionStatus_isNotDeterminedBeforeTheFirstPrompt() {
+        Mockito.verify(call("getPermissionStatus")).success("notDetermined")
+    }
+
+    @Test
+    fun getPermissionStatus_isDeniedOnceThePromptWasAnswered() {
+        denyPermanently()
+
+        Mockito.verify(call("getPermissionStatus")).success("denied")
+    }
+
+    @Test
+    @Config(sdk = [32])
+    fun getPermissionStatus_isDeniedBelowAndroid13WhenTurnedOff() {
+        Mockito.verify(call("getPermissionStatus")).success("denied")
+    }
+
     // MARK: - setShowInForeground
 
     @Test

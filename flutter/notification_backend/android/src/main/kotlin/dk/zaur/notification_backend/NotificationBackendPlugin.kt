@@ -139,6 +139,7 @@ class NotificationBackendPlugin internal constructor(
             }
             "getToken" -> getToken { result.success(it) }
             "getOperatingSystemVersion" -> result.success(Build.VERSION.RELEASE)
+            "getPermissionStatus" -> result.success(permissionStatus())
             "shareState" -> shareState(call, result)
             "setShowInForeground" -> setShowInForeground(call, result)
             "queueEvent" -> queueEvent(call, result)
@@ -244,6 +245,18 @@ class NotificationBackendPlugin internal constructor(
     /** Calls back with the FCM token if notifications are enabled, without ever prompting. */
     private fun getToken(callback: (String?) -> Unit) {
         if (notificationsEnabled()) fetchToken(callback) else callback(null)
+    }
+
+    /**
+     * Whether notifications are allowed, by the names of Dart's
+     * `NotificationPermission`: `granted`, `notDetermined` while Android 13+
+     * can still show its prompt for the first time, otherwise `denied`.
+     * Android has no provisional permission.
+     */
+    private fun permissionStatus(): String = when {
+        notificationsEnabled() -> "granted"
+        hasRuntimePermission() && !permissionRequestedMarker().exists() -> "notDetermined"
+        else -> "denied"
     }
 
     private fun notificationsEnabled(): Boolean =
