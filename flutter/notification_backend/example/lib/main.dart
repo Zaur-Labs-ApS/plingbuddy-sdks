@@ -61,7 +61,7 @@ class _MyAppState extends State<MyApp> {
   /// Connects without an external id, which keeps whichever user the device
   /// belongs to, or registers an anonymous recipient on first launch.
   Future<void> _connect() => _run(() async {
-        await _notificationBackend.init(applicationId: applicationId, baseUrl: backendUrl);
+        await _notificationBackend.init(applicationId: applicationId, baseUrl: backendUrl, fetchUserLocaleAndTimezone: true);
         _ready = true;
       });
 
@@ -73,7 +73,12 @@ class _MyAppState extends State<MyApp> {
       // logout is replaced by this sign-in.
       _unfinishedLogout = false;
       try {
-        await _notificationBackend.init(applicationId: applicationId, baseUrl: backendUrl, externalId: externalId);
+        await _notificationBackend.init(
+          applicationId: applicationId,
+          baseUrl: backendUrl,
+          externalId: externalId,
+          fetchUserLocaleAndTimezone: true,
+        );
       } on Object {
         _signedInAs = null;
         _unfinishedSignIn = externalId;

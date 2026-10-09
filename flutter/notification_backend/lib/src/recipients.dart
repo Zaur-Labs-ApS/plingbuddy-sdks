@@ -1,6 +1,6 @@
 import 'package:notification_backend/src/backend_client.dart';
 import 'package:notification_backend/src/common.dart';
-import 'package:notification_backend/src/languages.dart';
+import 'package:notification_backend/notification_backend_platform_interface.dart';
 import 'package:notification_backend/src/notification_backend_exception.dart';
 import 'package:notification_backend/src/state_store.dart';
 
@@ -14,8 +14,10 @@ class RecipientData {
   /// ISO 3166-1 alpha-2 country code such as `DK`. Sent in upper case, which
   /// is the only form the backend accepts.
   final String? countryCode;
-  /// The language notifications should be in.
-  final Languages? language;
+  /// The language notifications should be in: a language code such as `da`,
+  /// or a tag such as `pt-BR`, of which the service keeps only the language.
+  /// The service ignores a language it doesn't know.
+  final String? language;
 
   /// An IANA time zone name such as `Europe/Copenhagen`.
   final String? timezone;
@@ -37,7 +39,7 @@ class RecipientData {
     }
 
     if (language != null) {
-      payload["language"] = language?.name;
+      payload["language"] = language;
     }
 
     if (timezone != null) {
@@ -55,6 +57,20 @@ class RecipientData {
   /// must be a two-letter ISO 3166-1 code, in either case.
   RecipientData({this.email, this.countryCode, this.language, this.timezone, this.metadata})
       : assert(countryCode == null || countryCode.length == 2, 'countryCode must be an ISO 3166-1 alpha-2 code such as "DK"');
+}
+
+/// Returns [recipientData] with its country, language and time zone filled
+/// in from [device] where the app left them null, or [recipientData] itself
+/// when [device] is null.
+RecipientData? withDeviceLocale(RecipientData? recipientData, LocaleAndTimezone? device) {
+  if (device == null) return recipientData;
+  return RecipientData(
+    email: recipientData?.email,
+    countryCode: recipientData?.countryCode ?? device.country,
+    language: recipientData?.language ?? device.language,
+    timezone: recipientData?.timezone ?? device.timezone,
+    metadata: recipientData?.metadata,
+  );
 }
 
 /// Registers and updates the recipient this device belongs to, keeping its
