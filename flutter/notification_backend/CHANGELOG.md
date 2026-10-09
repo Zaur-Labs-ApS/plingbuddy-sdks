@@ -9,7 +9,8 @@ Unreleased.
 * Users:
   * `init(externalId:)` attaches the device to a user: it gives an anonymous recipient the external id, or moves the device when that user already has a recipient or another user signs in.
   * `logout()` moves it to an anonymous recipient.
-* `RecipientData` and `SubscriptionData` send profile fields and device properties.
+* `RecipientData` and `SubscriptionData` send profile fields and device properties. `RecipientData.language` takes any language code or tag, such as `da` or `pt-BR`.
+* `init(fetchUserLocaleAndTimezone: true)` reads the device's country, language and IANA time zone on every call and sends them with the recipient. Fields set in `RecipientData` win.
 * Errors:
   * Failed requests throw `NotificationBackendException`.
   * Transient failures are retried when that can't create duplicates.

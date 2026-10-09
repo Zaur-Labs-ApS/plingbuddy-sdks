@@ -63,7 +63,8 @@ This is the behaviour of the backend's `main` plus the **Unreleased** entries in
   - A token already used by another subscription in the application is refused on update with 400 `{"provider_token": "Provider token is invalid."}`, also when another request takes it at the same moment.
   - An `external_id` already used by another recipient is refused on update with 400 `{"error": ..., "error_code": "does_already_exist"}`, also when another request takes it at the same moment.
   - A blank `external_id` is never in use: `""` on update is accepted and clears it.
-- **`language`** must be one of `en`, `da`, `sv`, `no`, `fi`, `de`, matching the SDKs' `Languages` enum.
+- **`language`** takes any language tag, in any case (`da`, `pt-BR`, `zh_Hans`). Only the language is stored, lowercased: `pt-BR` → `pt`. Withdrawn codes are mapped (`iw` → `he`, `in` → `id`, `tl` → `fil`), and `nb`, `nn` and `no` are kept as sent. A language the backend doesn't know (including `und`) is ignored, not refused: the call succeeds and the stored language is left as it was. `""` clears it, `null` is a 400. SDKs send the device language tag raw, without stripping or mapping it.
+- **`country`** is an upper-case ISO 3166-1 alpha-2 code. Unlike `language`, an unknown code fails the whole call with a 400, so SDKs send a detected region only when it's two letters.
 - **Events** are history only; a subscription's current state still goes through `update_info`. Both endpoints are optional: an SDK that never calls them keeps working.
   - A batch belongs to one subscription. `occurred_at` is ISO 8601 with a timezone and is stored as given, so it's the device's time when it happened, not when it was sent.
   - `204` means stored, but events for a notification that wasn't sent to this subscription (another device's, or an unknown id) are left out silently.
