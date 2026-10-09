@@ -54,6 +54,14 @@ abstract class NotificationBackendPlatform extends PlatformInterface {
     throw UnimplementedError('getOperatingSystemVersion() has not been implemented.');
   }
 
+  /// Returns the device's language, region and time zone as the platform
+  /// reports them, unchecked: the first of the user's languages as a BCP 47
+  /// tag such as `da-DK`, the region of their locale settings such as `DK`,
+  /// and the IANA time zone name such as `Europe/Copenhagen`.
+  Future<LocaleAndTimezone> getLocaleAndTimezone() {
+    throw UnimplementedError('getLocaleAndTimezone() has not been implemented.');
+  }
+
   /// Returns the APNs environment this iOS build's push tokens belong to,
   /// `development` or `production`, read from the app's embedded provisioning
   /// profile. Simulator builds report `development`; builds without a profile
@@ -134,6 +142,22 @@ enum NotificationPermission {
 
   /// The user wasn't asked yet, and the system can still ask.
   notDetermined,
+}
+
+/// The device's language, region and time zone, any of which may be missing.
+class LocaleAndTimezone {
+  /// Creates the values; null means the device reported none.
+  const LocaleAndTimezone({this.language, this.country, this.timezone});
+
+  /// A BCP 47 language tag, such as `da-DK` or `zh-Hant-TW`.
+  final String? language;
+
+  /// The region of the locale settings, normally an ISO 3166-1 alpha-2 code
+  /// such as `DK`, but iOS may also report an area code such as `419`.
+  final String? country;
+
+  /// An IANA time zone name, such as `Europe/Copenhagen`.
+  final String? timezone;
 }
 
 /// An event waiting in the native event queue.

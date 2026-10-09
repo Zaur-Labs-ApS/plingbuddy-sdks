@@ -80,6 +80,42 @@ class RunnerTests: XCTestCase {
     waitForExpectations(timeout: 1)
   }
 
+  // MARK: - getLocaleAndTimezone
+
+  func testLocaleAndTimezoneTakesTheFirstPreferredLanguageAndTheRegion() {
+    let values = NotificationBackendPlugin.localeAndTimezone(
+      preferredLanguages: ["da-DK", "en-GB"],
+      locale: Locale(identifier: "en_DK"),
+      timeZone: TimeZone(identifier: "Europe/Copenhagen")!
+    )
+
+    XCTAssertEqual(values, ["language": "da-DK", "country": "DK", "timezone": "Europe/Copenhagen"])
+  }
+
+  func testLocaleAndTimezoneLeavesOutWhatIsMissing() {
+    let values = NotificationBackendPlugin.localeAndTimezone(
+      preferredLanguages: [],
+      locale: Locale(identifier: "nb"),
+      timeZone: TimeZone(identifier: "Europe/Oslo")!
+    )
+
+    XCTAssertEqual(values, ["timezone": "Europe/Oslo"])
+  }
+
+  func testGetLocaleAndTimezoneAnswersTheDevicesValues() {
+    let plugin = NotificationBackendPlugin()
+    let call = FlutterMethodCall(methodName: "getLocaleAndTimezone", arguments: nil)
+
+    let resultExpectation = expectation(description: "result block must be called")
+    plugin.handle(call) { result in
+      let values = result as? [String: String]
+      XCTAssertEqual(values?["timezone"], TimeZone.current.identifier)
+      XCTAssertEqual(values?["language"], Locale.preferredLanguages.first)
+      resultExpectation.fulfill()
+    }
+    waitForExpectations(timeout: 1)
+  }
+
   // MARK: - Event queue
 
   /// Sends `method` with `arguments` to a plugin on a queue in `directory` and returns its answer.

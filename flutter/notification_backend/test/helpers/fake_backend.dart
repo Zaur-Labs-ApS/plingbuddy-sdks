@@ -170,6 +170,7 @@ class FakeNotificationBackendPlatform
     this.token,
     this.operatingSystemVersion = '17.5',
     this.apnsEnvironment = 'development',
+    this.localeAndTimezone = const LocaleAndTimezone(language: 'da-DK', country: 'DK', timezone: 'Europe/Copenhagen'),
   });
 
   String? permissionToken;
@@ -211,6 +212,20 @@ class FakeNotificationBackendPlatform
   Future<String?> getOperatingSystemVersion() async {
     getOperatingSystemVersionCalls++;
     return operatingSystemVersion;
+  }
+
+  LocaleAndTimezone localeAndTimezone;
+  int getLocaleAndTimezoneCalls = 0;
+
+  /// Thrown by [getLocaleAndTimezone] instead of answering, when set.
+  Object? localeAndTimezoneError;
+
+  @override
+  Future<LocaleAndTimezone> getLocaleAndTimezone() async {
+    getLocaleAndTimezoneCalls++;
+    final error = localeAndTimezoneError;
+    if (error != null) throw error;
+    return localeAndTimezone;
   }
 
   @override

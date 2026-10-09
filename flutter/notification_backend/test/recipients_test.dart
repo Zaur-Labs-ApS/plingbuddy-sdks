@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:notification_backend/src/languages.dart';
+import 'package:notification_backend/notification_backend_platform_interface.dart';
 import 'package:notification_backend/src/notification_backend_exception.dart';
 import 'package:notification_backend/src/recipients.dart';
 import 'package:notification_backend/src/state_store.dart';
@@ -40,12 +40,59 @@ void main() {
       expect(() => RecipientData(countryCode: 'DNK'), throwsA(isA<AssertionError>()));
     });
 
-    test(
-      'payload sends the language code',
-      () {
-        expect(RecipientData(language: Languages.da).getPayload(), {'language': 'da'});
-      },
-    );
+    test('payload sends the language as given', () {
+      expect(RecipientData(language: 'da').getPayload(), {'language': 'da'});
+      expect(RecipientData(language: 'pt-BR').getPayload(), {'language': 'pt-BR'});
+    });
+  });
+
+  group('withDeviceLocale', () {
+    const device = LocaleAndTimezone(language: 'da-DK', country: 'DK', timezone: 'Europe/Copenhagen');
+
+    test('fills in the fields the app left null', () {
+      final data = withDeviceLocale(RecipientData(email: 'jane@example.com', metadata: {'plan': 'pro'}), device);
+
+      expect(data!.getPayload(), {
+        'email': 'jane@example.com',
+        'country': 'DK',
+        'language': 'da-DK',
+        'timezone': 'Europe/Copenhagen',
+        'metadata': {'plan': 'pro'},
+      });
+    });
+
+    test("keeps the app's own values", () {
+      final data = withDeviceLocale(RecipientData(countryCode: 'SE', language: 'sv', timezone: 'Europe/Stockholm'), device);
+
+      expect(data!.getPayload(), {'country': 'SE', 'language': 'sv', 'timezone': 'Europe/Stockholm'});
+    });
+
+    test('fills in each field on its own', () {
+      final data = withDeviceLocale(RecipientData(language: 'en'), device);
+
+      expect(data!.getPayload(), {'country': 'DK', 'language': 'en', 'timezone': 'Europe/Copenhagen'});
+    });
+
+    test('uses only the device values without recipient data', () {
+      expect(withDeviceLocale(null, device)!.getPayload(), {
+        'country': 'DK',
+        'language': 'da-DK',
+        'timezone': 'Europe/Copenhagen',
+      });
+    });
+
+    test('leaves out what the device has none of', () {
+      final data = withDeviceLocale(null, const LocaleAndTimezone(timezone: 'Europe/Oslo'));
+
+      expect(data!.getPayload(), {'timezone': 'Europe/Oslo'});
+    });
+
+    test('returns the recipient data unchanged without device values', () {
+      final data = RecipientData(email: 'jane@example.com');
+
+      expect(withDeviceLocale(data, null), same(data));
+      expect(withDeviceLocale(null, null), isNull);
+    });
   });
 
   group('RecipientService', () {

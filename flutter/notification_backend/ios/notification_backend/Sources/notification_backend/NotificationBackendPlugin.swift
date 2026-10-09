@@ -154,6 +154,8 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         }
       case "getOperatingSystemVersion":
         result(UIDevice.current.systemVersion)
+      case "getLocaleAndTimezone":
+        result(Self.localeAndTimezone())
       case "getPermissionStatus":
         Task {
           result(Self.permissionStatus(await self.notificationCenter.authorizationStatus()))
@@ -336,6 +338,36 @@ public class NotificationBackendPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     if let url = URL(string: urlString) {
       UIApplication.shared.open(url)
     }
+  }
+
+  /// Returns the user's first preferred language as a BCP 47 tag (e.g.
+  /// `da-DK`), the region set in Settings (`DK`) and the IANA time zone name
+  /// (`Europe/Copenhagen`), leaving out what's missing. Dart filters them;
+  /// the backend reduces the language tag to its language.
+  ///
+  /// The language comes from `preferredLanguages`, not `Locale.current`,
+  /// which falls back to the app's development language when the app isn't
+  /// translated into the user's.
+  nonisolated static func localeAndTimezone(
+    preferredLanguages: [String] = Locale.preferredLanguages,
+    locale: Locale = .current,
+    timeZone: TimeZone = .current
+  ) -> [String: String] {
+    var values = ["timezone": timeZone.identifier]
+    if let language = preferredLanguages.first {
+      values["language"] = language
+    }
+    if let country = region(of: locale) {
+      values["country"] = country
+    }
+    return values
+  }
+
+  private nonisolated static func region(of locale: Locale) -> String? {
+    if #available(iOS 16, *) {
+      return locale.region?.identifier
+    }
+    return locale.regionCode
   }
 
   /// Returns the APNs environment this build's tokens belong to,

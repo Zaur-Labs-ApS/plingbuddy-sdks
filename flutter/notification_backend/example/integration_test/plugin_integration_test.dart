@@ -47,6 +47,14 @@ void main() {
     expect(version!.length, lessThanOrEqualTo(50));
   });
 
+  testWidgets('getLocaleAndTimezone returns an IANA time zone name and a language', (WidgetTester tester) async {
+    final values = await NotificationBackendPlatform.instance.getLocaleAndTimezone();
+
+    // An IANA name such as Europe/Copenhagen, or UTC/GMT on a bare simulator, not an abbreviation such as CEST.
+    expect(values.timezone, matches(r'^([A-Za-z_]+(/[A-Za-z0-9_+-]+)+|UTC|GMT)$'));
+    expect(values.language, isNotEmpty);
+  });
+
   testWidgets('getApnsEnvironment names an APNs environment on iOS', (WidgetTester tester) async {
     final environment = await NotificationBackendPlatform.instance.getApnsEnvironment();
 

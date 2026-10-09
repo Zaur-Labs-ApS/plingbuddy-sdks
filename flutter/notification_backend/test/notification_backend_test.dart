@@ -50,6 +50,7 @@ void main() {
     Map<String, String> storedTokens = const {},
     String? externalId,
     RecipientData? recipientData,
+    bool fetchUserLocaleAndTimezone = false,
   }) async {
     useInMemoryPreferences(storedTokens);
     try {
@@ -58,6 +59,7 @@ void main() {
             baseUrl: baseUrl,
             externalId: externalId,
             recipientData: recipientData,
+            fetchUserLocaleAndTimezone: fetchUserLocaleAndTimezone,
           ));
     } finally {
       await pumpEventQueue();
@@ -323,10 +325,10 @@ void main() {
       });
     }
 
-    test('forwards the language code', () async {
-      await init(recipientData: RecipientData(language: Languages.da));
+    test('forwards the language as given', () async {
+      await init(recipientData: RecipientData(language: 'pt-BR'));
 
-      expect(backend.requestsTo('POST', '/recipients/register/').single.body['language'], 'da');
+      expect(backend.requestsTo('POST', '/recipients/register/').single.body['language'], 'pt-BR');
     });
   });
 
@@ -620,6 +622,162 @@ void main() {
       await initWith(pixel, externalId: 'user-2');
 
       expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['device_properties'], {'model': 'Pixel 9'});
+    });
+  });
+
+  group('device locale and time zone', () {
+    const signedInUser = {...returningUser, recipientExternalIdSPKey: 'user-1'};
+
+    Map<String, Object?> localeFields(Map<dynamic, dynamic> body) => {
+          for (final field in ['country', 'language', 'timezone'])
+            if (body.containsKey(field)) field: body[field],
+        };
+
+    const deviceFields = {'country': 'DK', 'language': 'da-DK', 'timezone': 'Europe/Copenhagen'};
+
+    test('are not read or sent by default', () async {
+      await init();
+
+      expect(platform.getLocaleAndTimezoneCalls, 0);
+      expect(localeFields(backend.requestsTo('POST', '/recipients/register/').single.body), isEmpty);
+    });
+
+    test('are sent with the recipient when asked for', () async {
+      await init(fetchUserLocaleAndTimezone: true);
+
+      final register = backend.requestsTo('POST', '/recipients/register/').single.body;
+      expect(localeFields(register), deviceFields);
+    });
+
+    test('fill in only what the recipient data leaves null', () async {
+      await init(
+        storedTokens: returningUser,
+        recipientData: RecipientData(email: 'jane@example.com', language: 'en'),
+        fetchUserLocaleAndTimezone: true,
+      );
+
+      final update = backend.requestsTo('PUT', '/recipients/existing-recipient/update_info/').single.body;
+      expect(update['email'], 'jane@example.com');
+      expect(localeFields(update), {'country': 'DK', 'language': 'en', 'timezone': 'Europe/Copenhagen'});
+    });
+
+    test('leave out a region that is not a country', () async {
+      platform.localeAndTimezone = const LocaleAndTimezone(language: 'es-419', country: '419', timezone: 'America/Mexico_City');
+
+      await init(fetchUserLocaleAndTimezone: true);
+
+      final register = backend.requestsTo('POST', '/recipients/register/').single.body;
+      expect(localeFields(register), {'language': 'es-419', 'timezone': 'America/Mexico_City'});
+    });
+
+    test('are read again on every init', () async {
+      await init(storedTokens: returningUser, fetchUserLocaleAndTimezone: true);
+      platform.localeAndTimezone = const LocaleAndTimezone(language: 'en-US', country: 'US', timezone: 'America/New_York');
+
+      await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl, fetchUserLocaleAndTimezone: true));
+
+      final updates = backend.requestsTo('PUT', '/recipients/existing-recipient/update_info/');
+      expect(localeFields(updates.last.body), {'country': 'US', 'language': 'en-US', 'timezone': 'America/New_York'});
+      expect(platform.getLocaleAndTimezoneCalls, 2);
+    });
+
+    test('are no longer sent once an init stops asking for them', () async {
+      await init(storedTokens: returningUser, fetchUserLocaleAndTimezone: true);
+
+      await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl));
+
+      final updates = backend.requestsTo('PUT', '/recipients/existing-recipient/update_info/');
+      expect(localeFields(updates.last.body), isEmpty);
+    });
+
+    test('are reported and left out when reading them fails, without failing init', () async {
+      final reported = <FlutterErrorDetails>[];
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      platform.localeAndTimezoneError = PlatformException(code: 'failed');
+
+      await init(recipientData: RecipientData(email: 'jane@example.com'), fetchUserLocaleAndTimezone: true);
+
+      final register = backend.requestsTo('POST', '/recipients/register/').single.body;
+      expect(register['email'], 'jane@example.com');
+      expect(localeFields(register), isEmpty);
+      expect(reported.single.exception, isA<PlatformException>());
+      expect(reported.single.library, 'notification_backend');
+    });
+
+    test('are sent when signing in claims the anonymous recipient', () async {
+      await init(storedTokens: returningUser, externalId: 'user-1', fetchUserLocaleAndTimezone: true);
+
+      final claim = backend.requestsTo('PUT', '/recipients/existing-recipient/update_info/').single.body;
+      expect(claim['external_id'], 'user-1');
+      expect(localeFields(claim), deviceFields);
+    });
+
+    test("are sent with the new user's recipient when the device moves", () async {
+      platform.token = 'device-token';
+      backend.recipientUuid = 'user-2-recipient';
+      backend.registerStatus = 200;
+
+      await init(storedTokens: signedInUser, externalId: 'user-2', fetchUserLocaleAndTimezone: true);
+
+      final register = backend.requestsTo('POST', '/recipients/register/').single.body;
+      expect(register['external_id'], 'user-2');
+      expect(localeFields(register), deviceFields);
+    });
+
+    test('are sent with the anonymous recipient a logout moves the device to', () async {
+      platform.token = 'device-token';
+      await init(
+        storedTokens: signedInUser,
+        recipientData: RecipientData(email: 'jane@example.com', language: 'en'),
+        fetchUserLocaleAndTimezone: true,
+      );
+      backend.requests.clear();
+      backend.recipientUuid = 'anonymous-recipient';
+      backend.registerStatus = 200;
+
+      await notificationBackend.logout();
+
+      // The device's own values, not the signed-out user's email or chosen language.
+      expect(backend.requestsTo('POST', '/recipients/register/').single.body, {'application_id': applicationId, ...deviceFields});
+    });
+
+    test('are sent with the anonymous recipient when a failed logout is finished later', () async {
+      platform.token = 'device-token';
+      await init(storedTokens: signedInUser, externalId: 'user-1', fetchUserLocaleAndTimezone: true);
+      backend.answer('POST', '/recipients/register/', FakeBackend.networkError);
+      await expectLater(notificationBackend.logout(), throwsA(isA<NotificationBackendException>()));
+      backend.answer('POST', '/recipients/register/', () => FakeBackend.json(201, {'uuid': 'anonymous-recipient'}));
+      backend.registerStatus = 200;
+      backend.requests.clear();
+      platform.permissionToken = 'device-token';
+
+      await notificationBackend.askForPermission();
+
+      expect(backend.requestsTo('POST', '/recipients/register/').single.body, {'application_id': applicationId, ...deviceFields});
+      expect(await storedValue(recipientSPKey), 'anonymous-recipient');
+    });
+
+    test('keep the queue order of an init followed by a logout', () async {
+      platform.token = 'device-token';
+      useInMemoryPreferences(returningUser);
+      backend.recipientUuid = 'anonymous-recipient';
+
+      // Neither is awaited: the logout is asked for while init still runs.
+      final initializing = backend.run(() => notificationBackend.init(
+            applicationId: applicationId,
+            baseUrl: baseUrl,
+            externalId: 'user-1',
+            fetchUserLocaleAndTimezone: true,
+          ));
+      final loggingOut = notificationBackend.logout();
+      await initializing;
+      await loggingOut;
+
+      expect(backend.requestsTo('PUT', '/recipients/existing-recipient/update_info/').single.body['external_id'], 'user-1');
+      expect(await storedValue(recipientSPKey), 'anonymous-recipient');
+      expect(await storedValue(recipientExternalIdSPKey), isNull);
     });
   });
 

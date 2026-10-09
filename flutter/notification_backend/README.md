@@ -343,7 +343,7 @@ await notificationBackend.init(
   recipientData: RecipientData(
     email: 'jane@example.com',
     countryCode: 'DK',        // ISO 3166-1 alpha-2
-    language: Languages.da,
+    language: 'da',           // or a tag such as 'pt-BR'
     timezone: 'Europe/Copenhagen',
     metadata: {'plan': 'pro'},
   ),
@@ -360,6 +360,27 @@ await notificationBackend.init(
 ```dart
 await notificationBackend.logout();
 ```
+
+### Country, language and time zone
+
+Pass `fetchUserLocaleAndTimezone: true` to have the plugin read the recipient's country, language and time zone from the device, instead of filling them into `RecipientData` yourself:
+
+```dart
+await notificationBackend.init(
+  applicationId: '<your application id>',
+  baseUrl: '<service URL provided by Zaur Labs>',
+  fetchUserLocaleAndTimezone: true,
+);
+```
+
+- **Country:** the region of the device's language and region settings, as an ISO 3166-1 alpha-2 code such as `DK`. A region that isn't a country, such as `419` (Latin America), isn't sent.
+- **Language:** the first language in the device's settings, or the one the user chose for this app, as a tag such as `da-DK`. The service keeps only the language, `da`, since the country covers the region. Every language is accepted, not only the ones the app is translated into.
+- **Time zone:** the full IANA name, such as `Europe/Copenhagen`, never an abbreviation like `CET`.
+- A field you set in `RecipientData` is sent as given; only the ones left null are filled in from the device.
+- They're read on every `init()`, so a new time zone after travelling, or a changed language, reaches the service the next time the app starts. The anonymous recipient `logout()` moves the device to gets them too.
+- If reading them fails, the error goes to `FlutterError.onError` and the recipient is sent without them.
+- Turning it off again stops sending them but doesn't clear what was sent: fields left out are kept by the service.
+- It's off by default. Turned on, the plugin collects this data itself; see [Privacy](#privacy).
 
 ### Device properties
 
@@ -442,10 +463,11 @@ The plugin sends data to the notification service Zaur Labs hosts, at `baseUrl`.
 | APNs environment (`sandbox`/`production`) | `environment` | iOS |
 | What happened to the service's notifications (received, shown, hidden, opened, dismissed) and when | [Events](#events) | iOS, Android |
 | When the app was opened, permission changes and token refreshes | [Events](#events) | iOS, Android |
+| Country, language and time zone, only with `fetchUserLocaleAndTimezone: true` | `country`, `language`, `timezone` | iOS, Android |
 
 All of it is linked to the recipient and never used for tracking. The events are also used for analytics: the dashboard's numbers on how the app's notifications are received and opened.
 
-**Provided by your app:** `externalId`, everything in `RecipientData` (email, country, language, time zone, metadata) and `SubscriptionData.deviceProperties`. You decide whether to send these, so you declare them.
+**Provided by your app:** `externalId`, everything in `RecipientData` (email, country, language, time zone, metadata) and `SubscriptionData.deviceProperties`. You decide whether to send these, so you declare them. With `fetchUserLocaleAndTimezone: true` the country, language and time zone count as collected by the plugin instead.
 
 **Kept on the device:** with an App Group set up for the [notification service extension](#ios-notification-service-extension), the plugin stores the application id, the service URL and this device's subscription id there, so the extension can read them. On Android it keeps the same three in the app's private storage, so the plugin can use them while the app isn't running. Events wait in the app's storage (the App Group on iOS) until they're sent, for at most 30 days, and are excluded from backups. On iOS the plugin also remembers which notifications it reported as shown. Nothing new is sent off the device for this.
 
@@ -454,7 +476,7 @@ All of it is linked to the recipient and never used for tracking. The events are
 The plugin ships a privacy manifest (`PrivacyInfo.xcprivacy`) that declares the automatically collected data:
 - The push token as *Device ID*.
 - The events of what the user did (opened a notification or the app, changed the permission) as *Product Interaction*, and the delivery receipts (received, shown, hidden) and token refreshes as *Other Usage Data*.
-- The rest as *Other Data Types*.
+- The rest as *Other Data Types*, including the country, language and time zone `fetchUserLocaleAndTimezone` sends. They're the device's settings, not where it is, so they aren't *Coarse Location*.
 - All linked to the user and not used for tracking. Everything is for *App Functionality*; the events also for *Analytics*.
 - Its use of `UserDefaults` in the App Group shared with the extension, a required-reason API, with reason `1C8F.1`.
 
@@ -470,14 +492,21 @@ Android has no SDK privacy manifest, so this table is the source for your Data s
 | App version, OS name and version, notification state | App info and performance → Other app performance data | Yes | No¹ | App functionality |
 | [Events](#events) of what the user did: notifications opened or dismissed, app opens, permission changes | App activity → App interactions | Yes | No¹ | App functionality, Analytics |
 | [Events](#events) the system reports: notifications received, shown or hidden, push token refreshes | App activity → Other actions | Yes | No¹ | App functionality, Analytics |
+| Country, language and time zone, only with `fetchUserLocaleAndTimezone: true` | Personal info → Other info² | Yes | No¹ | App functionality |
 
 ¹ The hosted notification service processes the data on the app's behalf, as a service provider, which Play doesn't count as sharing.
+
+² They're the device's settings, not its physical location, so they aren't *Location → Approximate location*.
 
 When a notification has a picture, the device downloads it from the picture's URL, so the server hosting the picture sees the device's IP address, as with any web request.
 
 Add the app-provided data you send, such as email or user id. Firebase Cloud Messaging has its own data practices; see Firebase's documentation for what to declare for it.
 
 Use the `https` URL Zaur Labs provides, so the data is encrypted in transit.
+
+### Your privacy policy
+
+Your app's privacy policy should say that this data is sent to the notification service Zaur Labs hosts, which processes it on your behalf to deliver the app's notifications. With `fetchUserLocaleAndTimezone: true`, also name the country, language and time zone. Today the service stores them with the recipient and shows them to you in its dashboard; it doesn't yet use them to choose which notifications a user gets or when. Describe that use in your policy once you rely on it.
 
 ## License
 

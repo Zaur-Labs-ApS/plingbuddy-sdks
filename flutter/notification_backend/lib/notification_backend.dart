@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:notification_backend/src/backend_client.dart';
 import 'package:notification_backend/src/common.dart';
 import 'package:notification_backend/src/device_events.dart';
+import 'package:notification_backend/src/device_locale.dart';
 import 'package:notification_backend/src/events.dart';
 import 'package:notification_backend/src/notification_backend_exception.dart';
 import 'package:notification_backend/src/recipients.dart';
@@ -14,7 +15,6 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import 'notification_backend_platform_interface.dart';
 
-export 'src/languages.dart';
 export 'src/notification_backend_exception.dart';
 export 'src/recipients.dart' show RecipientData;
 export 'src/subscriptions.dart' show SubscriptionData;
@@ -74,8 +74,15 @@ class NotificationBackend {
   /// The user the latest [init] with an external id named, kept until
   /// [logout] so a later [init] without one can't drop an unfinished switch.
   String? _externalId;
+
+  /// The app's recipient data from the latest [init], with the device's
+  /// language, region and time zone filled in when that [init] asked for them.
   RecipientData? _recipientData;
   SubscriptionData? _subscriptionData;
+
+  /// The device's language, region and time zone, read by the latest [init]
+  /// that asked for them, and null when it didn't or reading them failed.
+  LocaleAndTimezone? _deviceLocale;
 
   /// The application and backend the latest [init] set up, for the state
   /// shared with the native side. Null before the first setup, so nothing is
@@ -106,6 +113,14 @@ class NotificationBackend {
   /// are shown while the app is in the foreground. Null keeps each platform's
   /// default: Android shows them, iOS hides them. Either way they're reported
   /// to the backend as shown or hidden.
+  ///
+  /// With [fetchUserLocaleAndTimezone], the device's region (as the
+  /// recipient's country), language and IANA time zone name are read on every
+  /// call and sent with the recipient, here and on [logout]. A field set in
+  /// [recipientData] is sent as given; only the ones left null are filled in.
+  /// A value the service wouldn't accept, such as a region that isn't a
+  /// country, is left out. If reading them fails, the error is reported to
+  /// [FlutterError.reportError] and the recipient is sent without them.
   ///
   /// It's safe to call again, for example to retry after it failed or to send
   /// changed [recipientData] or [subscriptionData].
@@ -145,6 +160,7 @@ class NotificationBackend {
     RecipientData? recipientData,
     SubscriptionData? subscriptionData,
     bool? showNotificationsInForeground,
+    bool fetchUserLocaleAndTimezone = false,
   }) async {
     // Fail before the native calls below, which would otherwise throw a
     // MissingPluginException that doesn't say what's wrong.
@@ -175,12 +191,15 @@ class NotificationBackend {
       // one, such as a logout, runs with the values that were current then
       // and can't undo the user this call names.
       if (externalId != null) _externalId = externalId;
-      _recipientData = recipientData;
+      // Read in here rather than before queueing, which would let a write
+      // asked for after this call, such as a logout, overtake it.
+      _deviceLocale = fetchUserLocaleAndTimezone ? await _readDeviceLocale() : null;
+      _recipientData = withDeviceLocale(recipientData, _deviceLocale);
       _subscriptionData = subscriptionData;
       final change = await _finishRecipientChange();
       // A claim already sent the recipient's fields along with its external id.
       if (change != _RecipientChange.switchedUser && change != _RecipientChange.claimedRecipient) {
-        await _recipients.createUpdateRecipient(externalId: _externalId, recipientData: recipientData);
+        await _recipients.createUpdateRecipient(externalId: _externalId, recipientData: _recipientData);
       }
       // A move already wrote the subscription, or left none to check in.
       await _syncToken(checkIn: change == _RecipientChange.none || change == _RecipientChange.claimedRecipient);
@@ -190,8 +209,9 @@ class NotificationBackend {
   /// Detaches this device from the current user, for example when they sign
   /// out, so notifications for them no longer reach it.
   ///
-  /// The device is moved to a new anonymous recipient (no external id, no
-  /// recipient data) rather than just forgotten, so it stays reachable and
+  /// The device is moved to a new anonymous recipient (no external id, and no
+  /// recipient data except the device's language, region and time zone when
+  /// [init] read them) rather than just forgotten, so it stays reachable and
   /// the previous user's recipient keeps no subscription for it. Without a
   /// push token the old subscription can't be found again; it stays with the
   /// previous user, unsubscribed, and a new one is registered. Pass an
@@ -211,9 +231,10 @@ class NotificationBackend {
     await _whenReady();
     await _enqueue(() async {
       _externalId = null;
-      _recipientData = null;
+      // They describe the device, not the user who signed out.
+      _recipientData = withDeviceLocale(null, _deviceLocale);
       await _recipients.setPendingLogoutRecipientId(await _recipients.getRecipientId());
-      await _moveToNewRecipient(_recipients.getPayload());
+      await _moveToNewRecipient(_recipients.getPayload(recipientData: _recipientData));
       await _recipients.setPendingLogoutRecipientId(null);
       await _syncToken();
     });
@@ -366,6 +387,23 @@ class NotificationBackend {
     }
   }
 
+  /// Reads the device's language, region and time zone, keeping only what the
+  /// service accepts, or returns null if the native side fails, which is
+  /// reported and never fails [init].
+  Future<LocaleAndTimezone?> _readDeviceLocale() async {
+    try {
+      return usableLocaleAndTimezone(await NotificationBackendPlatform.instance.getLocaleAndTimezone());
+    } catch (error, stackTrace) {
+      FlutterError.reportError(FlutterErrorDetails(
+        exception: error,
+        stack: stackTrace,
+        library: 'notification_backend',
+        context: ErrorDescription('while reading the device locale and time zone'),
+      ));
+      return null;
+    }
+  }
+
   Future<void> _whenReady() {
     final ready = _ready;
     if (ready == null) {
@@ -441,7 +479,7 @@ class NotificationBackend {
     // Once another recipient is stored, the logout got as far as a failed
     // subscription move, which the next write's register finishes.
     if (loggedOutRecipientId == await _recipients.getRecipientId()) {
-      await _moveToNewRecipient(_recipients.getPayload());
+      await _moveToNewRecipient(_recipients.getPayload(recipientData: _recipientData));
     }
     await _recipients.setPendingLogoutRecipientId(null);
     return _RecipientChange.finishedLogout;

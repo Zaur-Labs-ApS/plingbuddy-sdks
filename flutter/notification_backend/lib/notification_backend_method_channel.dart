@@ -42,6 +42,16 @@ class MethodChannelNotificationBackend extends NotificationBackendPlatform {
   }
 
   @override
+  Future<LocaleAndTimezone> getLocaleAndTimezone() async {
+    final values = await methodChannel.invokeMapMethod<String, Object?>('getLocaleAndTimezone') ?? const {};
+    return LocaleAndTimezone(
+      language: values['language'] as String?,
+      country: values['country'] as String?,
+      timezone: values['timezone'] as String?,
+    );
+  }
+
+  @override
   Future<String?> getApnsEnvironment() {
     return methodChannel.invokeMethod<String>('getApnsEnvironment');
   }
