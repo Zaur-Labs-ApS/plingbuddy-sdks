@@ -107,6 +107,40 @@ void main() {
     });
   });
 
+  group('getLocaleAndTimezone', () {
+    test('returns the values from the native side', () async {
+      nativeResult = {'language': 'da-DK', 'country': 'DK', 'timezone': 'Europe/Copenhagen'};
+
+      final values = await platform.getLocaleAndTimezone();
+
+      expect(calls.single.method, 'getLocaleAndTimezone');
+      expect(calls.single.arguments, isNull);
+      expect(values.language, 'da-DK');
+      expect(values.country, 'DK');
+      expect(values.timezone, 'Europe/Copenhagen');
+    });
+
+    test('takes missing and null values as none', () async {
+      nativeResult = {'timezone': 'Europe/Oslo', 'country': null};
+
+      final values = await platform.getLocaleAndTimezone();
+
+      expect(values.language, isNull);
+      expect(values.country, isNull);
+      expect(values.timezone, 'Europe/Oslo');
+    });
+
+    test('takes no answer as no values', () async {
+      nativeResult = null;
+
+      final values = await platform.getLocaleAndTimezone();
+
+      expect(values.language, isNull);
+      expect(values.country, isNull);
+      expect(values.timezone, isNull);
+    });
+  });
+
   group('shareState', () {
     test('sends the ids to the native side', () async {
       nativeResult = null;

@@ -35,6 +35,8 @@ import org.robolectric.shadows.ShadowBuild
 import org.robolectric.shadows.ShadowDialog
 import java.io.File
 import java.time.Duration
+import java.util.Locale
+import java.util.TimeZone
 import org.json.JSONObject
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -206,6 +208,41 @@ internal class NotificationBackendPluginTest {
         val result = call("getOperatingSystemVersion")
 
         Mockito.verify(result).success("14")
+    }
+
+    // MARK: - getLocaleAndTimezone
+
+    @Test
+    fun getLocaleAndTimezone_returnsTheLanguageTagRegionAndTimeZoneName() {
+        withDeviceLocale(Locale.forLanguageTag("da-DK"), TimeZone.getTimeZone("Europe/Copenhagen")) {
+            val result = call("getLocaleAndTimezone")
+
+            Mockito.verify(result).success(
+                mapOf("language" to "da-DK", "country" to "DK", "timezone" to "Europe/Copenhagen")
+            )
+        }
+    }
+
+    @Test
+    fun getLocaleAndTimezone_keepsTheScriptInTheLanguageTag() {
+        withDeviceLocale(Locale.forLanguageTag("zh-Hant-TW"), TimeZone.getTimeZone("Asia/Taipei")) {
+            val result = call("getLocaleAndTimezone")
+
+            Mockito.verify(result).success(
+                mapOf("language" to "zh-Hant-TW", "country" to "TW", "timezone" to "Asia/Taipei")
+            )
+        }
+    }
+
+    @Test
+    fun getLocaleAndTimezone_answersNoCountryForALocaleWithoutRegion() {
+        withDeviceLocale(Locale.forLanguageTag("nb"), TimeZone.getTimeZone("Europe/Oslo")) {
+            val result = call("getLocaleAndTimezone")
+
+            Mockito.verify(result).success(
+                mapOf("language" to "nb", "country" to null, "timezone" to "Europe/Oslo")
+            )
+        }
     }
 
     // MARK: - shareState
@@ -902,6 +939,20 @@ internal class NotificationBackendPluginTest {
         val binding = Mockito.mock(ActivityPluginBinding::class.java)
         Mockito.`when`(binding.activity).thenReturn(activity)
         return binding
+    }
+
+    /** Runs [block] with the JVM's default locale and time zone set, restoring them after. */
+    private fun withDeviceLocale(locale: Locale, timeZone: TimeZone, block: () -> Unit) {
+        val previousLocale = Locale.getDefault()
+        val previousTimeZone = TimeZone.getDefault()
+        Locale.setDefault(locale)
+        TimeZone.setDefault(timeZone)
+        try {
+            block()
+        } finally {
+            Locale.setDefault(previousLocale)
+            TimeZone.setDefault(previousTimeZone)
+        }
     }
 
     private fun call(method: String, arguments: Map<String, Any?>? = null): MethodChannel.Result {

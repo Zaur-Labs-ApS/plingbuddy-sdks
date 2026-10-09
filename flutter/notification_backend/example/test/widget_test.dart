@@ -35,6 +35,10 @@ class FakeNotificationBackendPlatform
   Future<String?> getOperatingSystemVersion() async => '17.5';
 
   @override
+  Future<LocaleAndTimezone> getLocaleAndTimezone() async =>
+      const LocaleAndTimezone(language: 'en-DK', country: 'DK', timezone: 'Europe/Copenhagen');
+
+  @override
   Future<String?> getApnsEnvironment() async => 'development';
 
   @override

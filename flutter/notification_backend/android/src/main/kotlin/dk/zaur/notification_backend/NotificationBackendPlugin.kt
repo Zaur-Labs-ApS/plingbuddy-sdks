@@ -11,6 +11,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
+import android.os.LocaleList
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
@@ -27,6 +28,7 @@ import io.flutter.plugin.common.MethodChannel.Result
 import io.flutter.plugin.common.PluginRegistry
 import java.io.File
 import java.io.IOException
+import java.util.TimeZone
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import org.json.JSONArray
@@ -142,6 +144,7 @@ class NotificationBackendPlugin internal constructor(
             }
             "getToken" -> getToken { result.success(it) }
             "getOperatingSystemVersion" -> result.success(Build.VERSION.RELEASE)
+            "getLocaleAndTimezone" -> result.success(localeAndTimezone())
             "getPermissionStatus" -> result.success(permissionStatus())
             "shareState" -> shareState(call, result)
             "setShowInForeground" -> setShowInForeground(call, result)
@@ -243,6 +246,21 @@ class NotificationBackendPlugin internal constructor(
         // again. Either way the user has to go to Settings, and the resume check
         // picks up the token after.
         showSettingsPrompt(activity, settingsPrompt) { callback(null) }
+    }
+
+    /**
+     * The device's first language as a BCP 47 tag (e.g. `da-DK`), the region
+     * of that locale (`DK`, or null when it has none) and the IANA time zone
+     * name (e.g. `Europe/Copenhagen`). Dart filters them; the backend reduces
+     * the language tag to its language.
+     */
+    private fun localeAndTimezone(): Map<String, String?> {
+        val locale = LocaleList.getDefault()[0]
+        return mapOf(
+            "language" to locale.toLanguageTag(),
+            "country" to locale.country.ifBlank { null },
+            "timezone" to TimeZone.getDefault().id,
+        )
     }
 
     /** Calls back with the FCM token if notifications are enabled, without ever prompting. */
