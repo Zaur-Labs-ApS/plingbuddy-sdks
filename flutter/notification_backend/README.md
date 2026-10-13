@@ -15,7 +15,7 @@ The plugin:
 - ships a helper for an optional iOS Notification Service Extension. See [iOS notification service extension](#ios-notification-service-extension).
 - reports what happens to the service's notifications (received, shown, hidden, opened, dismissed) and to the device (app opened, permission changed, token refreshed). See [Events](#events).
 
-Supported platforms: iOS 15+ and Android 7.0 (API 24)+. Other platforms throw `UnsupportedError`.
+Supported platforms: iOS 15+ and Android 7.0 (API 24)+. On other platforms `init()` reports an `UnsupportedError` (see [Errors](#errors)) and does nothing.
 
 ## Install
 
@@ -353,9 +353,9 @@ await notificationBackend.init(
 - An `externalId` on a device without one (the user signed in) is added to its anonymous recipient, which keeps the device. If another recipient already has that `externalId`, for example because the user signed in on another device first, the device moves to that recipient instead.
 - A different `externalId` from the one the device was registered with (another user signed in) moves the device to that user's recipient. The previous user's recipient isn't renamed.
 - A null `externalId` keeps the current user, or the one an earlier `init()` on the same instance named.
-- If attaching the device to the user fails, `init()` throws and the device stays with its recipient as it was. `askForPermission()`, the sync on resume and the next `init()` try again before sending anything, so nothing is recorded for the previous user meanwhile.
+- If attaching the device to the user fails, the device stays with its recipient as it was. The plugin tries again by itself (see [Errors](#errors)), and `askForPermission()`, the sync on resume and the next `init()` try again before sending anything, so nothing is recorded for the previous user meanwhile.
 - `logout()` moves the device to a new anonymous recipient, so the previous user no longer receives its notifications and the device stays reachable.
-- If `logout()` fails, the plugin remembers it, also across launches. The next `init()`, `askForPermission()` or sync on resume finishes the logout before sending anything. An `init()` with an `externalId` replaces it, since moving to that user also leaves the previous one.
+- If `logout()` fails, the plugin remembers it, also across launches. It tries again by itself, and the next `init()`, `askForPermission()` or sync on resume finishes the logout before sending anything. An `init()` with an `externalId` replaces it, since moving to that user also leaves the previous one.
 
 ```dart
 await notificationBackend.logout();
@@ -398,29 +398,39 @@ The backend merges `metadata` and `deviceProperties` into what it already has, s
 
 ### Errors
 
-- `init()`, `askForPermission()` and `logout()` throw `NotificationBackendException` when the backend refuses a request or can't be reached:
-  - `statusCode` is null when nothing answered (offline, timeout).
-  - `errors` holds the backend's error body, with `hasErrorFor('field')` to check a field.
-  - `isInvalidApplication` means the application id is wrong, which is a configuration error.
-- Before giving up, the plugin retries transient failures once or twice, and recovers from records the backend no longer knows.
-- `askForPermission()` and `logout()` throw `StateError` if `init()` was never called. If `init()` failed, call it again.
-- The token sync that runs when the app resumes has no caller to report to, so its errors go to `FlutterError.onError` with `library == 'notification_backend'`. An unreachable backend is reported as `silent`, so by default it's only printed in debug builds.
-- The same goes for recording and sending [events](#events). They never make `init()` or `askForPermission()` fail.
+The plugin never throws, so it can't crash your app. `init()`, `askForPermission()`, `logout()` and `getToken()` always return, and every error goes to `FlutterError.onError` with `library == 'notification_backend'`, where apps usually log or report errors:
+
+- Being offline and being rate limited by the service happen in normal use, so they're reported as `silent`. By default they're only printed in debug builds.
+- A server error from the service (HTTP 5xx) is reported normally. It's the service's, not the app's, and the plugin sends the write again by itself.
+- Everything else is reported normally too, and is a mistake to fix in the app: a wrong application id (`NotificationBackendException.isInvalidApplication`), another refusal from the service, or calling `askForPermission()` or `logout()` before `init()` (a `StateError`).
+- `askForPermission()` still returns whether permission was granted when sending the subscription failed. It returns false if `init()` was never called.
+- If the user granted permission, the plugin sends the subscription again by itself. A denial that couldn't be sent isn't sent again: without a push token there's nothing to find the device by. The service learns about the device only when the app calls `askForPermission()` again at a later point, for example the next time the user reaches the place where the app offers notifications. The system won't prompt again after a denial, so that call shows the dialog offering the app's settings.
+- `getToken()` returns null if the native side fails.
+
+The plugin sends a failed write again by itself while the app runs. It sends what the latest `init()` asked for, not an older call's values:
+
+- Within one call, it retries a transient failure once or twice, and recovers from records the service no longer knows.
+- The service rate limits requests and answers how long to wait. It's a `NotificationBackendException` with `isRateLimited` and `retryAfter`. The plugin sends nothing more of that kind until the wait has passed, then sends again.
+- When the service can't be reached or has a server error, it tries again after 30 seconds, then waits twice as long each time, up to 15 minutes.
+- A refusal that would happen again, such as a wrong application id, isn't sent again.
+- When the app comes back to the foreground, the plugin finishes a sign-in or logout that failed and sends the subscription if it changed. The recipient's data waits for the plugin's next try or the next `init()`.
+
+To act on the errors yourself, wrap the handler that is already set, so a crash reporter that installed its own still gets every report. Set this after the crash reporter's setup:
 
 ```dart
-try {
-  await notificationBackend.init(applicationId: id, baseUrl: url);
-} on NotificationBackendException catch (error) {
-  if (error.isInvalidApplication) {
-    // Wrong application id.
+final previousOnError = FlutterError.onError;
+FlutterError.onError = (details) {
+  if (details.library == 'notification_backend' && !details.silent) {
+    // E.g. (details.exception as NotificationBackendException).isInvalidApplication
+    // for a wrong application id.
   }
-  // Otherwise try again later, e.g. on the next launch.
-}
+  previousOnError?.call(details);
+};
 ```
 
 ### Cleaning up
 
-`dispose()` stops the resume sync and closes the HTTP client the instance created. Call `init()` again before using the instance after that.
+`dispose()` stops the resume sync, stops the plugin sending failed writes and events again by itself, and closes the HTTP client the instance created. A write still running when it's called isn't sent again if it fails. Call `init()` again before using the instance after that.
 
 You can also pass your own `http.Client` (`NotificationBackend(httpClient: ...)`), along with `requestTimeout` and `retryDelays`.
 
@@ -439,7 +449,7 @@ The plugin tells the service what happens to its notifications and to the device
 | `permission_granted`, `permission_denied` | The permission changed since the app last looked | Same, plus `permission_provisional` |
 | `token_refreshed` | The push token changed | Same |
 
-Each event is stored on the device first and sent right away. One that can't be sent, for example offline, is sent the next time the app starts or comes back to the foreground, for up to 30 days. Sending one twice is harmless.
+Each event is stored on the device first and sent right away. One that can't be sent, for example offline, is sent the next time the app starts or comes back to the foreground, for up to 30 days. When the service rate limits them, they're kept and sent again once the wait it asked for has passed. Sending one twice is harmless.
 
 Limits to know when reading the numbers:
 - **iOS without an extension** reports no `received`.

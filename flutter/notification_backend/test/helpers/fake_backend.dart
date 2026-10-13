@@ -130,6 +130,14 @@ class FakeBackend {
   static http.Response json(int status, Object body) =>
       http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'});
 
+  /// A 429 like the backend's rate limiting sends, asking to wait [seconds],
+  /// or without a `Retry-After` header if null.
+  static http.Response rateLimited([int? seconds = 30]) => http.Response(
+        jsonEncode({'detail': 'Request was throttled.'}),
+        429,
+        headers: {'content-type': 'application/json', if (seconds != null) 'retry-after': '$seconds'},
+      );
+
   /// An HTML error page with [status], like a proxy in front of the backend sends.
   static http.Response html(int status) =>
       http.Response('<html><body>Bad Gateway</body></html>', status, headers: {'content-type': 'text/html'});
@@ -202,9 +210,14 @@ class FakeNotificationBackendPlatform
     return permissionToken;
   }
 
+  /// Thrown by [getToken] instead of answering, when set.
+  Object? getTokenError;
+
   @override
   Future<String?> getToken() async {
     getTokenCalls++;
+    final error = getTokenError;
+    if (error != null) throw error;
     return token;
   }
 
@@ -290,8 +303,13 @@ class FakeNotificationBackendPlatform
   /// Thrown by [setShowInForeground] instead of recording the value, when set.
   Object? setShowInForegroundError;
 
+  /// Awaited by [setShowInForeground] before answering, when set, which
+  /// holds up [NotificationBackend.init]'s setup.
+  Future<void>? setShowInForegroundGate;
+
   @override
   Future<void> setShowInForeground(bool? show) async {
+    await setShowInForegroundGate;
     final error = setShowInForegroundError;
     if (error != null) throw error;
     showInForegroundCalls.add(show);
@@ -300,8 +318,15 @@ class FakeNotificationBackendPlatform
   /// What [getPermissionStatus] answers.
   NotificationPermission permission = NotificationPermission.notDetermined;
 
+  /// Awaited by [getPermissionStatus] before answering, when set, which holds
+  /// up the device events recorded after a write.
+  Future<void>? permissionStatusGate;
+
   @override
-  Future<NotificationPermission> getPermissionStatus() async => permission;
+  Future<NotificationPermission> getPermissionStatus() async {
+    await permissionStatusGate;
+    return permission;
+  }
 
   /// The subscription id of every [reportDeliveredNotifications] call, in order.
   final List<String?> reportDeliveredNotificationsCalls = [];

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -42,6 +43,21 @@ void main() {
   });
 
   tearDown(() => notificationBackend.dispose());
+
+  /// Runs [call], which must not throw, and checks that the SDK reported an
+  /// error matching [exception] to [FlutterError.onError] meanwhile.
+  Future<void> expectReported(Future<Object?> Function() call, Matcher exception) async {
+    final reported = <FlutterErrorDetails>[];
+    final originalOnError = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    try {
+      await call();
+    } finally {
+      FlutterError.onError = originalOnError;
+    }
+    expect(reported.map((details) => details.exception), contains(exception));
+    expect(reported.map((details) => details.library), everyElement('notification_backend'));
+  }
 
   /// Launches the app on [storedTokens] and waits for the events it sends in
   /// the background (at least `app_opened`), so they don't land in a test's
@@ -127,7 +143,7 @@ void main() {
 
     test('can be retried after it failed', () async {
       backend.answer('POST', '/recipients/register/', FakeBackend.networkError, times: 1);
-      await expectLater(init(), throwsA(isA<NotificationBackendException>()));
+      await expectReported(() => init(), isA<NotificationBackendException>());
 
       await backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl));
 
@@ -135,10 +151,10 @@ void main() {
       expect(await storedValue(recipientSPKey), 'recipient-uuid');
     });
 
-    test('does not repeat an anonymous registration after a network error', () async {
+    test('does not repeat an anonymous registration right after a network error', () async {
       backend.answer('POST', '/recipients/register/', FakeBackend.networkError, times: 1);
 
-      await expectLater(init(), throwsA(isA<NotificationBackendException>()));
+      await expectReported(() => init(), isA<NotificationBackendException>());
 
       expect(backend.requestsTo('POST', '/recipients/register/'), hasLength(1));
     });
@@ -271,20 +287,20 @@ void main() {
       expect(update.single.body['provider_token'], 'device-token');
     });
 
-    test('throws when the backend refuses the recipient', () async {
+    test('reports it when the backend refuses the recipient', () async {
       backend.answer('POST', '/recipients/register/', () => FakeBackend.json(400, {'country': ['"XX" is not a valid choice.']}));
 
-      await expectLater(
-        init(recipientData: RecipientData(countryCode: 'XX')),
-        throwsA(isA<NotificationBackendException>().having((exception) => exception.statusCode, 'statusCode', 400)),
+      await expectReported(
+        () => init(recipientData: RecipientData(countryCode: 'XX')),
+        isA<NotificationBackendException>().having((exception) => exception.statusCode, 'statusCode', 400),
       );
     });
 
-    test('refuses unsupported platforms before calling native code or the backend', () async {
+    test('reports unsupported platforms before calling native code or the backend', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
-      await expectLater(init(), throwsUnsupportedError);
+      await expectReported(() => init(), isUnsupportedError);
       expect(platform.getOperatingSystemVersionCalls, 0);
       expect(backend.requests, isEmpty);
     });
@@ -397,12 +413,18 @@ void main() {
       expect(backend.requestsTo('POST', ''), isEmpty);
     });
 
-    test('throws instead of reporting success when the backend refuses the subscription', () async {
+    test('reports it when the backend refuses the subscription, and still answers whether permission was granted',
+        () async {
       await init();
       platform.permissionToken = 'device-token';
       backend.answer('POST', '/subscriptions/register/', () => FakeBackend.json(500, {'detail': 'Server error'}));
 
-      await expectLater(notificationBackend.askForPermission(), throwsA(isA<NotificationBackendException>()));
+      late bool granted;
+      await expectReported(
+        () async => granted = await notificationBackend.askForPermission(),
+        isA<NotificationBackendException>(),
+      );
+      expect(granted, isTrue);
       expect(await storedValue(subscriptionSPKey), isNull);
     });
 
@@ -423,7 +445,7 @@ void main() {
 
     test('registers the recipient first when init could not', () async {
       backend.answer('POST', '/recipients/register/', () => FakeBackend.json(500, {}), times: 1);
-      await expectLater(init(externalId: 'user-1'), throwsA(isA<NotificationBackendException>()));
+      await expectReported(() => init(externalId: 'user-1'), isA<NotificationBackendException>());
       platform.permissionToken = 'device-token';
 
       expect(await notificationBackend.askForPermission(), isTrue);
@@ -450,8 +472,10 @@ void main() {
       });
     });
 
-    test('throws before init is called', () async {
-      await expectLater(notificationBackend.askForPermission(), throwsStateError);
+    test('reports being called before init, and answers false without asking', () async {
+      late bool granted;
+      await expectReported(() async => granted = await notificationBackend.askForPermission(), isStateError);
+      expect(granted, isFalse);
       expect(platform.askForPermissionCalls, 0);
     });
 
@@ -747,7 +771,7 @@ void main() {
       platform.token = 'device-token';
       await init(storedTokens: signedInUser, externalId: 'user-1', fetchUserLocaleAndTimezone: true);
       backend.answer('POST', '/recipients/register/', FakeBackend.networkError);
-      await expectLater(notificationBackend.logout(), throwsA(isA<NotificationBackendException>()));
+      await expectReported(() => notificationBackend.logout(), isA<NotificationBackendException>());
       backend.answer('POST', '/recipients/register/', () => FakeBackend.json(201, {'uuid': 'anonymous-recipient'}));
       backend.registerStatus = 200;
       backend.requests.clear();
@@ -841,7 +865,7 @@ void main() {
 
       test('askForPermission claims the recipient first after a failed claim', () async {
         backend.answer('PUT', '/recipients/existing-recipient/update_info/', FakeBackend.networkError);
-        await expectLater(signIn(), throwsA(isA<NotificationBackendException>()));
+        await expectReported(() => signIn(), isA<NotificationBackendException>());
         expect(await storedValue(recipientExternalIdSPKey), isNull);
         backend.answer('PUT', '/recipients/existing-recipient/update_info/', () => http.Response('', 204));
         backend.requests.clear();
@@ -900,7 +924,10 @@ void main() {
     test('keeps the stored ids when registering the new user fails', () async {
       backend.answer('POST', '/recipients/register/', FakeBackend.networkError);
 
-      await expectLater(init(storedTokens: signedInUser, externalId: 'user-2'), throwsA(isA<NotificationBackendException>()));
+      await expectReported(
+        () => init(storedTokens: signedInUser, externalId: 'user-2'),
+        isA<NotificationBackendException>(),
+      );
 
       expect(await storedValue(recipientSPKey), 'existing-recipient');
       expect(await storedValue(recipientExternalIdSPKey), 'user-1');
@@ -967,7 +994,10 @@ void main() {
       Future<void> failSwitch() async {
         platform.token = 'device-token';
         backend.answer('POST', '/recipients/register/', FakeBackend.networkError);
-        await expectLater(init(storedTokens: signedInUser, externalId: 'user-2'), throwsA(isA<NotificationBackendException>()));
+        await expectReported(
+          () => init(storedTokens: signedInUser, externalId: 'user-2'),
+          isA<NotificationBackendException>(),
+        );
         backend.answer('POST', '/recipients/register/', () => FakeBackend.json(200, {'uuid': 'user-2-recipient'}));
         backend.subscriptionUuid = 'existing-subscription';
         backend.registerStatus = 200;
@@ -989,12 +1019,12 @@ void main() {
         expect(await storedValue(recipientExternalIdSPKey), 'user-2');
       });
 
-      test('askForPermission throws without writing when the move fails again', () async {
+      test('askForPermission writes nothing when the move fails again', () async {
         await failSwitch();
         backend.answer('POST', '/recipients/register/', FakeBackend.networkError);
         platform.permissionToken = 'device-token';
 
-        await expectLater(notificationBackend.askForPermission(), throwsA(isA<NotificationBackendException>()));
+        await expectReported(() => notificationBackend.askForPermission(), isA<NotificationBackendException>());
 
         expect(backend.requests.where((request) => !request.path.endsWith('/recipients/register/')), isEmpty);
         expect(await storedValue(recipientSPKey), 'existing-recipient');
@@ -1077,7 +1107,7 @@ void main() {
         platform.token = 'device-token';
         await init(storedTokens: {...returningUser, recipientExternalIdSPKey: ?previousUser}, externalId: previousUser);
         backend.answer('POST', '/recipients/register/', FakeBackend.networkError);
-        await expectLater(notificationBackend.logout(), throwsA(isA<NotificationBackendException>()));
+        await expectReported(() => notificationBackend.logout(), isA<NotificationBackendException>());
         expect(await storedValue(pendingLogoutRecipientSPKey), 'existing-recipient');
         backend.answer('POST', '/recipients/register/', () => FakeBackend.json(201, {'uuid': 'anonymous-recipient'}));
         backend.subscriptionUuid = 'existing-subscription';
@@ -1117,12 +1147,12 @@ void main() {
         });
       }
 
-      test('askForPermission throws without writing when the logout fails again', () async {
+      test('askForPermission writes nothing when the logout fails again', () async {
         await failLogout();
         backend.answer('POST', '/recipients/register/', FakeBackend.networkError);
         platform.permissionToken = 'device-token';
 
-        await expectLater(notificationBackend.askForPermission(), throwsA(isA<NotificationBackendException>()));
+        await expectReported(() => notificationBackend.askForPermission(), isA<NotificationBackendException>());
 
         expect(backend.requests.where((request) => !request.path.endsWith('/recipients/register/')), isEmpty);
         expect(await storedValue(pendingLogoutRecipientSPKey), 'existing-recipient');
@@ -1134,7 +1164,7 @@ void main() {
         await init(storedTokens: signedInUser, externalId: 'user-1');
         backend.recipientUuid = 'anonymous-recipient';
         backend.answer('POST', '/subscriptions/register/', () => FakeBackend.json(500, {}), times: 1);
-        await expectLater(notificationBackend.logout(), throwsA(isA<NotificationBackendException>()));
+        await expectReported(() => notificationBackend.logout(), isA<NotificationBackendException>());
         backend.requests.clear();
         platform.permissionToken = 'device-token';
 
@@ -1179,8 +1209,8 @@ void main() {
       });
     });
 
-    test('logout throws before init is called', () async {
-      await expectLater(notificationBackend.logout(), throwsStateError);
+    test('logout reports being called before init', () async {
+      await expectReported(() => notificationBackend.logout(), isStateError);
     });
   });
 
@@ -1250,9 +1280,9 @@ void main() {
       platform.token = 'device-token';
       backend.answer('POST', '/subscriptions/register/', FakeBackend.networkError);
 
-      await expectLater(
-        init(storedTokens: {...returningUser, recipientExternalIdSPKey: 'user-1'}, externalId: 'user-2'),
-        throwsA(isA<NotificationBackendException>()),
+      await expectReported(
+        () => init(storedTokens: {...returningUser, recipientExternalIdSPKey: 'user-1'}, externalId: 'user-2'),
+        isA<NotificationBackendException>(),
       );
 
       expect(await storedValue(subscriptionSPKey), isNull);
@@ -1292,6 +1322,9 @@ void main() {
 
   group('queued events', () {
     // These are about sending; app_opened is covered under 'device events'.
+    // Tests using fakeAsync create their instance inside it: one created
+    // outside chains its writes on a future of the real zone, which fakeAsync
+    // never runs.
     setUp(() => DeviceEventRecorder.resetVisit(alreadyOpened: true));
 
     Future<void> queue(String eventType, {String? stampedWith = 'existing-subscription'}) =>
@@ -1360,6 +1393,50 @@ void main() {
       expect(details.library, 'notification_backend');
       expect(details.silent, isTrue);
       expect(platform.queuedEvents, hasLength(1));
+    });
+
+    test('the backend rate limited are sent again once the wait has passed, and not before', () {
+      fakeAsync((async) {
+        final reported = <FlutterErrorDetails>[];
+        final originalOnError = FlutterError.onError;
+        FlutterError.onError = reported.add;
+        addTearDown(() => FlutterError.onError = originalOnError);
+        notificationBackend = NotificationBackend(retryDelays: instantRetryDelays);
+        backend.answer('POST', '/events/devices/', () => FakeBackend.rateLimited(30), times: 1);
+        queue('app_opened');
+        init(storedTokens: returningUser);
+        async.elapse(const Duration(seconds: 1));
+
+        expect(backend.eventRequests('devices'), hasLength(1));
+        expect(platform.queuedEvents, hasLength(1));
+        expect(reported.single.silent, isTrue);
+
+        async.elapse(const Duration(seconds: 28));
+        expect(backend.eventRequests('devices'), hasLength(1));
+
+        async.elapse(const Duration(seconds: 1));
+        expect(backend.eventRequests('devices'), hasLength(2));
+        expect(platform.queuedEvents, isEmpty);
+      });
+    });
+
+    test('a rate-limited send is not tried again after dispose', () {
+      fakeAsync((async) {
+        final originalOnError = FlutterError.onError;
+        FlutterError.onError = (_) {};
+        addTearDown(() => FlutterError.onError = originalOnError);
+        notificationBackend = NotificationBackend(retryDelays: instantRetryDelays);
+        backend.answer('POST', '/events/devices/', () => FakeBackend.rateLimited(30), times: 1);
+        queue('app_opened');
+        init(storedTokens: returningUser);
+        async.elapse(const Duration(seconds: 1));
+
+        notificationBackend.dispose();
+        async.elapse(const Duration(minutes: 2));
+
+        expect(backend.eventRequests('devices'), hasLength(1));
+        expect(platform.queuedEvents, hasLength(1));
+      });
     });
 
     test('a round after a re-init with another application sends under that application', () async {
@@ -1566,7 +1643,7 @@ void main() {
         times: 1,
       );
 
-      await expectLater(init(storedTokens: returningUser), throwsA(isA<NotificationBackendException>()));
+      await expectReported(() => init(storedTokens: returningUser), isA<NotificationBackendException>());
       expect(sentDeviceEventTypes(), ['app_opened']);
 
       await moveApp(AppLifecycleState.inactive);
@@ -1638,6 +1715,311 @@ void main() {
     });
   });
 
+  group('catching up failed writes', () {
+    late List<FlutterErrorDetails> reported;
+
+    setUp(() {
+      DeviceEventRecorder.resetVisit(alreadyOpened: true);
+      reported = [];
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+    });
+
+    /// Runs [body] in fake time, on an instance created inside it: one
+    /// created outside chains its writes on a future of the real zone, which
+    /// fakeAsync never runs.
+    void inFakeTime(void Function(FakeAsync async) body) {
+      fakeAsync((async) {
+        notificationBackend = NotificationBackend(retryDelays: instantRetryDelays);
+        body(async);
+        notificationBackend.dispose();
+      });
+    }
+
+    String? stored(FakeAsync async, String key) {
+      String? value;
+      storedValue(key).then((storedValue) => value = storedValue);
+      async.flushMicrotasks();
+      return value;
+    }
+
+    List<RecordedRequest> recipientUpdates() => backend.requestsTo('PUT', '/recipients/existing-recipient/update_info/');
+
+    test('a rate-limited init is sent again once the wait has passed, and not before', () {
+      inFakeTime((async) {
+        platform.token = 'device-token';
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', () => FakeBackend.rateLimited(30), times: 1);
+        init(storedTokens: returningUser, recipientData: RecipientData(metadata: {'plan': 'free'}));
+        async.elapse(const Duration(seconds: 1));
+
+        expect(recipientUpdates(), hasLength(1));
+        expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), isEmpty);
+        expect(reported.single.silent, isTrue);
+
+        async.elapse(const Duration(seconds: 28));
+        expect(recipientUpdates(), hasLength(1));
+
+        async.elapse(const Duration(seconds: 2));
+        expect(recipientUpdates(), hasLength(2));
+        expect(recipientUpdates().last.body['metadata'], {'plan': 'free'});
+        expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(1));
+        expect(reported, hasLength(1));
+      });
+    });
+
+    test('sends the latest init values, not those of the init that failed', () {
+      inFakeTime((async) {
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', () => FakeBackend.rateLimited(30), times: 1);
+        init(storedTokens: returningUser, recipientData: RecipientData(metadata: {'plan': 'free'}));
+        async.elapse(const Duration(seconds: 1));
+
+        backend.run(() => notificationBackend.init(
+              applicationId: applicationId,
+              baseUrl: baseUrl,
+              recipientData: RecipientData(metadata: {'plan': 'paid'}),
+            ));
+        async.elapse(const Duration(seconds: 1));
+        // The wait wasn't over, so that init sent nothing either.
+        expect(recipientUpdates(), hasLength(1));
+
+        async.elapse(const Duration(seconds: 31));
+        expect(recipientUpdates(), hasLength(2));
+        expect(recipientUpdates().last.body['metadata'], {'plan': 'paid'});
+      });
+    });
+
+    test('while offline, waits longer after every failed try and starts over after a success', () {
+      inFakeTime((async) {
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', FakeBackend.networkError);
+        init(storedTokens: returningUser);
+        async.elapse(const Duration(seconds: 1));
+        expect(reported, hasLength(1));
+        expect(reported.single.silent, isTrue);
+
+        // Tries at 30 s, then 60 s and 120 s after the try before.
+        async.elapse(const Duration(seconds: 30));
+        expect(reported, hasLength(2));
+        async.elapse(const Duration(seconds: 58));
+        expect(reported, hasLength(2));
+        async.elapse(const Duration(seconds: 2));
+        expect(reported, hasLength(3));
+
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', () => http.Response('', 204));
+        async.elapse(const Duration(seconds: 120));
+        expect(reported, hasLength(3));
+        expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(1));
+
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', FakeBackend.networkError, times: 3);
+        backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl));
+        async.elapse(const Duration(seconds: 1));
+        expect(reported, hasLength(4));
+        async.elapse(const Duration(seconds: 30));
+        expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(2));
+      });
+    });
+
+    test('never waits more than 15 minutes between tries', () {
+      inFakeTime((async) {
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', FakeBackend.networkError);
+        init(storedTokens: returningUser);
+        async.elapse(const Duration(hours: 1));
+        final triesInTheFirstHour = reported.length;
+
+        async.elapse(const Duration(hours: 1));
+        expect(reported.length - triesInTheFirstHour, 4);
+      });
+    });
+
+    test('a refusal that would happen again is reported, not sent again', () {
+      inFakeTime((async) {
+        backend.answer(
+          'PUT',
+          '/recipients/existing-recipient/update_info/',
+          () => FakeBackend.json(400, {'application_id': ['Application not found.']}),
+        );
+        init(storedTokens: returningUser);
+        async.elapse(const Duration(hours: 1));
+
+        expect(recipientUpdates(), hasLength(1));
+        expect(reported.single.silent, isFalse);
+        expect((reported.single.exception as NotificationBackendException).isInvalidApplication, isTrue);
+      });
+    });
+
+    test('registers an anonymous recipient whose register failed', () {
+      inFakeTime((async) {
+        backend.answer('POST', '/recipients/register/', FakeBackend.networkError, times: 1);
+        init();
+        async.elapse(const Duration(seconds: 1));
+        expect(backend.requestsTo('POST', '/recipients/register/'), hasLength(1));
+        expect(stored(async, recipientSPKey), isNull);
+
+        async.elapse(const Duration(seconds: 30));
+        expect(backend.requestsTo('POST', '/recipients/register/'), hasLength(2));
+        expect(stored(async, recipientSPKey), 'recipient-uuid');
+      });
+    });
+
+    test('finishes a failed logout', () {
+      inFakeTime((async) {
+        platform.token = 'device-token';
+        init(storedTokens: {...returningUser, recipientExternalIdSPKey: 'user-1'}, externalId: 'user-1');
+        async.elapse(const Duration(seconds: 1));
+        backend.answer('POST', '/recipients/register/', FakeBackend.networkError, times: 1);
+        backend.recipientUuid = 'anonymous-recipient';
+        backend.subscriptionUuid = 'existing-subscription';
+        backend.registerStatus = 200;
+        notificationBackend.logout();
+        async.elapse(const Duration(seconds: 1));
+        expect(stored(async, pendingLogoutRecipientSPKey), 'existing-recipient');
+
+        async.elapse(const Duration(seconds: 30));
+        expect(stored(async, pendingLogoutRecipientSPKey), isNull);
+        expect(stored(async, recipientSPKey), 'anonymous-recipient');
+        expect(backend.requestsTo('POST', '/subscriptions/register/').single.body['recipient_id'], 'anonymous-recipient');
+      });
+    });
+
+    test('askForPermission answers true while its write was rate limited, and the write follows', () {
+      inFakeTime((async) {
+        init();
+        async.elapse(const Duration(seconds: 1));
+        platform.permissionToken = 'device-token';
+        backend.answer('POST', '/subscriptions/register/', () => FakeBackend.rateLimited(30), times: 1);
+        bool? granted;
+        notificationBackend.askForPermission().then((answer) => granted = answer);
+        async.elapse(const Duration(seconds: 1));
+        expect(granted, isTrue);
+        expect(stored(async, subscriptionSPKey), isNull);
+
+        platform.token = 'device-token';
+        async.elapse(const Duration(seconds: 30));
+        expect(stored(async, subscriptionSPKey), 'subscription-uuid');
+      });
+    });
+
+    test('a failed resume sync is caught up', () {
+      inFakeTime((async) {
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        platform.token = 'device-token';
+        init(storedTokens: returningUser);
+        async.elapse(const Duration(seconds: 1));
+        platform.token = 'rotated-token';
+        backend.answer('PUT', '/subscriptions/existing-subscription/update_info/', () => FakeBackend.json(503, {}), times: 3);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        async.elapse(const Duration(seconds: 1));
+        expect(reported, hasLength(1));
+
+        async.elapse(const Duration(seconds: 30));
+        final updates = backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/');
+        expect(updates.last.body['provider_token'], 'rotated-token');
+        expect(stored(async, lastSeenDeviceTokenSPKey), 'rotated-token');
+      });
+    });
+
+    test('a write failing after dispose is not sent again', () {
+      inFakeTime((async) {
+        final answer = Completer<http.Response>();
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', () => answer.future);
+        init(storedTokens: returningUser);
+        async.elapse(const Duration(seconds: 1));
+        expect(recipientUpdates(), hasLength(1));
+
+        notificationBackend.dispose();
+        answer.completeError(http.ClientException('Connection reset'));
+        async.elapse(const Duration(seconds: 1));
+        // The client's own retries within the call, which were already under way.
+        final sentByTheCall = backend.requests.length;
+        async.elapse(const Duration(hours: 1));
+
+        expect(reported.single.silent, isTrue);
+        expect(backend.requests, hasLength(sentByTheCall));
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
+
+    test('an events send rate limited after dispose is not tried again', () {
+      inFakeTime((async) {
+        final answer = Completer<http.Response>();
+        backend.answer('POST', '/events/devices/', () => answer.future, times: 1);
+        platform.queueEvent(endpoint: 'devices', subscriptionId: 'existing-subscription', event: deviceEvent('app_opened'));
+        init(storedTokens: returningUser);
+        async.elapse(const Duration(seconds: 1));
+
+        notificationBackend.dispose();
+        answer.complete(FakeBackend.rateLimited(30));
+        async.elapse(const Duration(minutes: 2));
+
+        expect(backend.eventRequests('devices'), hasLength(1));
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
+
+    test('a catch-up due while a new init sets up leaves the write to that init', () {
+      inFakeTime((async) {
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', FakeBackend.networkError, times: 3);
+        init(storedTokens: returningUser, recipientData: RecipientData(metadata: {'plan': 'free'}));
+        async.elapse(const Duration(seconds: 10));
+        expect(recipientUpdates(), hasLength(3));
+
+        final setUpGate = Completer<void>();
+        platform.setShowInForegroundGate = setUpGate.future;
+        backend.run(() => notificationBackend.init(
+              applicationId: applicationId,
+              baseUrl: baseUrl,
+              recipientData: RecipientData(metadata: {'plan': 'paid'}),
+            ));
+        // The catch-up is due at 30 s, while the new setup waits.
+        async.elapse(const Duration(seconds: 25));
+        platform.setShowInForegroundGate = null;
+        setUpGate.complete();
+        async.elapse(const Duration(hours: 1));
+
+        final sentAfterTheFailure = recipientUpdates().skip(3).map((request) => request.body['metadata']);
+        expect(sentAfterTheFailure, [
+          {'plan': 'paid'}
+        ]);
+      });
+    });
+
+    test('a write that succeeds after a failed one cancels its catch-up, even before the failed one finished', () {
+      inFakeTime((async) {
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', FakeBackend.networkError, times: 3);
+        // Holds the failed init in its device events, after its write.
+        final recordingGate = Completer<void>();
+        platform.permissionStatusGate = recordingGate.future;
+        init(storedTokens: returningUser);
+        async.elapse(const Duration(seconds: 1));
+
+        backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl));
+        async.elapse(const Duration(seconds: 1));
+        expect(recipientUpdates(), hasLength(4));
+
+        platform.permissionStatusGate = null;
+        recordingGate.complete();
+        async.elapse(const Duration(hours: 1));
+
+        expect(recipientUpdates(), hasLength(4));
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
+
+    test('dispose cancels a waiting catch-up', () {
+      inFakeTime((async) {
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', () => FakeBackend.rateLimited(30), times: 1);
+        init(storedTokens: returningUser);
+        async.elapse(const Duration(seconds: 1));
+
+        notificationBackend.dispose();
+        async.elapse(const Duration(minutes: 2));
+
+        expect(recipientUpdates(), hasLength(1));
+      });
+    });
+  });
+
   group('getToken', () {
     test('returns the platform token', () async {
       await init();
@@ -1650,6 +2032,16 @@ void main() {
       await init();
 
       expect(await notificationBackend.getToken(), isNull);
+    });
+
+    test('reports a native failure and returns null', () async {
+      await init();
+      platform.token = 'device-token';
+      platform.getTokenError = PlatformException(code: 'unavailable');
+
+      String? token = 'not read';
+      await expectReported(() async => token = await notificationBackend.getToken(), isA<PlatformException>());
+      expect(token, isNull);
     });
   });
 
@@ -1762,6 +2154,28 @@ void main() {
       expect(reported.map((details) => details.silent), [false, true]);
     });
 
+    test('reports a rate-limited sync silently, and waits before sending again', () async {
+      final reported = <FlutterErrorDetails>[];
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      platform.token = 'device-token';
+      await init(storedTokens: returningUser);
+
+      platform.token = 'rotated-token';
+      backend.answer('PUT', '/subscriptions/existing-subscription/update_info/', () => FakeBackend.rateLimited(30));
+      await resumeApp();
+      await resumeApp();
+
+      expect(reported.map((details) => details.silent), [true, true]);
+      expect(
+        reported.map((details) => details.exception),
+        everyElement(isA<NotificationBackendException>().having((error) => error.isRateLimited, 'isRateLimited', isTrue)),
+      );
+      // The check-in from init, then the first resume; the second one waited.
+      expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(2));
+    });
+
     test('finishes a failed logout before syncing', () async {
       final reported = <FlutterErrorDetails>[];
       final originalOnError = FlutterError.onError;
@@ -1770,7 +2184,7 @@ void main() {
       platform.token = 'device-token';
       await init(storedTokens: returningUser);
       backend.answer('POST', '/recipients/register/', FakeBackend.networkError);
-      await expectLater(notificationBackend.logout(), throwsA(isA<NotificationBackendException>()));
+      await expectReported(() => notificationBackend.logout(), isA<NotificationBackendException>());
       backend.requests.clear();
 
       platform.token = 'rotated-token';
@@ -1795,9 +2209,9 @@ void main() {
       addTearDown(() => FlutterError.onError = originalOnError);
       platform.token = 'device-token';
       backend.answer('POST', '/recipients/register/', FakeBackend.networkError);
-      await expectLater(
-        init(storedTokens: {...returningUser, recipientExternalIdSPKey: 'user-1'}, externalId: 'user-2'),
-        throwsA(isA<NotificationBackendException>()),
+      await expectReported(
+        () => init(storedTokens: {...returningUser, recipientExternalIdSPKey: 'user-1'}, externalId: 'user-2'),
+        isA<NotificationBackendException>(),
       );
       backend.requests.clear();
 

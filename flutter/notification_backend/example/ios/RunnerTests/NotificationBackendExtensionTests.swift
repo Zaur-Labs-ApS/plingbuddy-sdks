@@ -651,6 +651,12 @@ class EventSenderTests: XCTestCase {
     XCTAssertEqual(send([received]), .rejected)
   }
 
+  func testSendIsKeptWhenRateLimitedSoNoEventIsDropped() {
+    StubURLProtocol.answer = .success(429)
+
+    XCTAssertEqual(send([received]), .kept)
+  }
+
   func testSendIsKeptOn5xxAndOtherStatuses() {
     for status in [500, 502, 503, 404, 202] {
       StubURLProtocol.answer = .success(status)

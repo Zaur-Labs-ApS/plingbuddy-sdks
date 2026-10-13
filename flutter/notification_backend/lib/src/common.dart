@@ -54,13 +54,37 @@ Future<http.Response> checkedResponse(Future<http.Response> request) async {
   }
 
   if (!_successStatusCodes.contains(response.statusCode)) {
+    final isRateLimited = response.statusCode == 429;
     throw NotificationBackendException(
-      'The backend refused the request',
+      isRateLimited ? 'The backend rate limited the request' : 'The backend refused the request',
       statusCode: response.statusCode,
       errors: _decodeObject(response) ?? const {},
+      retryAfter: isRateLimited ? retryAfterFrom(response) : null,
     );
   }
   return response;
+}
+
+/// How long to wait when the backend doesn't say: its limits are per minute.
+const Duration defaultRetryAfter = Duration(minutes: 1);
+
+const Duration _shortestRetryAfter = Duration(seconds: 1);
+const Duration _longestRetryAfter = Duration(hours: 1);
+
+/// Returns how long a rate-limited [response] asks the SDK to wait, from its
+/// `Retry-After` header in whole seconds, as the backend sends it.
+///
+/// A missing or unreadable header (such as the HTTP date form, which the
+/// backend doesn't send) gives [defaultRetryAfter]. The result is kept
+/// between 1 second, so a `0` can't make the SDK resend in a tight loop, and
+/// 1 hour, so a broken value can't stop it sending for days.
+Duration retryAfterFrom(http.Response response) {
+  final seconds = int.tryParse(response.headers['retry-after']?.trim() ?? '');
+  if (seconds == null || seconds < 0) return defaultRetryAfter;
+  // Compared as seconds, before making a Duration, which a huge value would overflow.
+  if (seconds > _longestRetryAfter.inSeconds) return _longestRetryAfter;
+  if (seconds < _shortestRetryAfter.inSeconds) return _shortestRetryAfter;
+  return Duration(seconds: seconds);
 }
 
 /// Returns the `uuid` from a register endpoint's answer, which is 201 for a

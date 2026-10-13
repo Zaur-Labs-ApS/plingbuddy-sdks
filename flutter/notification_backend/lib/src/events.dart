@@ -60,7 +60,9 @@ class EventService {
   /// 400, since sending it again would get the same answer. On any other
   /// failure the batch stays queued, and that endpoint's later batches wait for
   /// the next call; the other endpoint is still sent. The first such failure
-  /// is then thrown as a [NotificationBackendException].
+  /// is then thrown as a [NotificationBackendException]. A 429 (rate limited)
+  /// is such a failure: the events are kept, never dropped, and while the
+  /// wait lasts the other endpoint fails without being sent.
   Future<void> sendQueued(Future<String?> Function() readSubscriptionId) async {
     if (await readSubscriptionId() == null) return;
     final platform = NotificationBackendPlatform.instance;
@@ -98,6 +100,7 @@ class EventService {
             // Sending a batch twice is harmless: the backend counts
             // notifications, not events.
             idempotent: true,
+            budget: RequestBudget.events,
           );
         } on NotificationBackendException catch (error) {
           if (error.statusCode != 400) {
