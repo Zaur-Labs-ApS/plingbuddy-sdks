@@ -210,9 +210,14 @@ class FakeNotificationBackendPlatform
     return permissionToken;
   }
 
+  /// Thrown by [getToken] instead of answering, when set.
+  Object? getTokenError;
+
   @override
   Future<String?> getToken() async {
     getTokenCalls++;
+    final error = getTokenError;
+    if (error != null) throw error;
     return token;
   }
 

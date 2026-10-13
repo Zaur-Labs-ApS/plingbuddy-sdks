@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
@@ -25,6 +26,14 @@ export 'src/subscriptions.dart' show SubscriptionData;
 /// Call [init] once at startup, then [askForPermission] when the app wants to
 /// offer notifications. Every backend write runs one at a time, in the order
 /// it was requested, so overlapping calls and app resumes can't race.
+///
+/// No method throws, so the SDK can never crash the app. Errors go to
+/// [FlutterError.onError] with `library == 'notification_backend'`: being
+/// offline and being rate limited by the service are expected and reported as
+/// `silent`, so by default they're only printed in debug builds; anything else,
+/// such as a wrong application id, is reported normally. A write that failed
+/// because of the network, a server error or rate limiting is sent again by
+/// itself while the app runs (see [init]).
 class NotificationBackend {
   /// Creates an instance that talks to the backend over [httpClient], or over
   /// an `http.Client()` of its own if none is given, which [dispose] closes.
@@ -32,7 +41,8 @@ class NotificationBackend {
   /// Each request attempt gives up after [requestTimeout]. Transient failures
   /// are retried once per entry in [retryDelays], after waiting that long: a
   /// 503 always, and a network error, timeout, 502 or 504 only when sending
-  /// the request twice can't create a duplicate record.
+  /// the request twice can't create a duplicate record. A rate-limited request
+  /// isn't retried right away; see [init] for how it's sent again.
   NotificationBackend({
     http.Client? httpClient,
     Duration requestTimeout = const Duration(seconds: 20),
@@ -70,6 +80,17 @@ class NotificationBackend {
   /// Sends the queued events again once the wait the backend asked for after
   /// rate limiting them has passed; see [_sendUntilNothingNew].
   Timer? _eventRetryTimer;
+
+  /// Sends the current state again after a write failed; see [_scheduleCatchUp].
+  Timer? _catchUpTimer;
+
+  /// How many catch-ups in a row were scheduled after the backend couldn't
+  /// be reached or had a server error, which makes the next wait longer.
+  int _failedCatchUps = 0;
+
+  /// Whether the latest [init]'s setup succeeded, so the services a catch-up
+  /// writes through belong to the application it named.
+  bool _isSetUp = false;
 
   PackageInfo? _packageInfo;
   String? _operatingSystemVersion;
@@ -126,8 +147,14 @@ class NotificationBackend {
   /// country, is left out. If reading them fails, the error is reported to
   /// [FlutterError.reportError] and the recipient is sent without them.
   ///
-  /// It's safe to call again, for example to retry after it failed or to send
-  /// changed [recipientData] or [subscriptionData].
+  /// It's safe to call again, for example to send changed [recipientData] or
+  /// [subscriptionData].
+  ///
+  /// If a write fails because the service can't be reached, has a server
+  /// error or rate limits it, everything the latest [init] asked for is sent
+  /// again by itself while the app runs: after the wait the service asked
+  /// for, or else after 30 seconds, doubling up to 15 minutes. A refusal that
+  /// won't pass by itself, such as a wrong [applicationId], is only reported.
   ///
   /// Afterwards, also when it failed, the app being opened and a change of the
   /// notification permission are recorded, and events waiting on the device
@@ -146,17 +173,18 @@ class NotificationBackend {
   /// named, until [logout], or else the current recipient, whoever it belongs
   /// to; use [logout] to detach the device from a user. If attaching the
   /// device to the user fails, it stays with the stored recipient as it was,
-  /// and [askForPermission], the sync on resume and later [init] calls, with
-  /// or without [externalId], try again before writing anything.
+  /// and [askForPermission], the sync on resume, the catch-up and later
+  /// [init] calls, with or without [externalId], try again before writing
+  /// anything.
   ///
   /// Ids stored for another [applicationId] or
   /// backend are discarded. If the backend no longer knows the stored
   /// recipient, a new one is registered and the device registered again
   /// under it.
   ///
-  /// Throws a [NotificationBackendException] if the backend refuses a request
-  /// or can't be reached, and an [UnsupportedError] on platforms other than
-  /// iOS and Android, before anything is sent.
+  /// Never throws: errors go to [FlutterError.onError] (see
+  /// [NotificationBackend]). On platforms other than iOS and Android, and with
+  /// a [baseUrl] that isn't a URL, it reports that and does nothing else.
   Future<void> init({
     required String applicationId,
     required String baseUrl,
@@ -165,6 +193,31 @@ class NotificationBackend {
     SubscriptionData? subscriptionData,
     bool? showNotificationsInForeground,
     bool fetchUserLocaleAndTimezone = false,
+  }) async {
+    try {
+      await _init(
+        applicationId: applicationId,
+        baseUrl: baseUrl,
+        externalId: externalId,
+        recipientData: recipientData,
+        subscriptionData: subscriptionData,
+        showNotificationsInForeground: showNotificationsInForeground,
+        fetchUserLocaleAndTimezone: fetchUserLocaleAndTimezone,
+      );
+    } catch (error, stackTrace) {
+      _reportError(error, stackTrace, 'while connecting the device to the notification service');
+      _scheduleCatchUp(error);
+    }
+  }
+
+  Future<void> _init({
+    required String applicationId,
+    required String baseUrl,
+    required String? externalId,
+    required RecipientData? recipientData,
+    required SubscriptionData? subscriptionData,
+    required bool? showNotificationsInForeground,
+    required bool fetchUserLocaleAndTimezone,
   }) async {
     // Fail before the native calls below, which would otherwise throw a
     // MissingPluginException that doesn't say what's wrong.
@@ -200,14 +253,26 @@ class NotificationBackend {
       _deviceLocale = fetchUserLocaleAndTimezone ? await _readDeviceLocale() : null;
       _recipientData = withDeviceLocale(recipientData, _deviceLocale);
       _subscriptionData = subscriptionData;
-      final change = await _finishRecipientChange();
-      // A claim already sent the recipient's fields along with its external id.
-      if (change != _RecipientChange.switchedUser && change != _RecipientChange.claimedRecipient) {
-        await _recipients.createUpdateRecipient(externalId: _externalId, recipientData: _recipientData);
-      }
-      // A move already wrote the subscription, or left none to check in.
-      await _syncToken(checkIn: change == _RecipientChange.none || change == _RecipientChange.claimedRecipient);
+      await _writeCurrentState();
     }).whenComplete(_recordDeviceEvents).whenComplete(_sendQueuedEvents);
+  }
+
+  /// Sends what the latest [init] asked for: finishes a user switch or
+  /// [logout] that failed earlier, updates the recipient and checks the
+  /// subscription in. Run in [_enqueue], by [init] and by the catch-up.
+  ///
+  /// Once it succeeded, an earlier failure needs no catch-up anymore.
+  Future<void> _writeCurrentState() async {
+    final change = await _finishRecipientChange();
+    // A claim already sent the recipient's fields along with its external id.
+    if (change != _RecipientChange.switchedUser && change != _RecipientChange.claimedRecipient) {
+      await _recipients.createUpdateRecipient(externalId: _externalId, recipientData: _recipientData);
+    }
+    // A move already wrote the subscription, or left none to check in.
+    await _syncToken(checkIn: change == _RecipientChange.none || change == _RecipientChange.claimedRecipient);
+    _catchUpTimer?.cancel();
+    _catchUpTimer = null;
+    _failedCatchUps = 0;
   }
 
   /// Detaches this device from the current user, for example when they sign
@@ -224,24 +289,30 @@ class NotificationBackend {
   /// If [init] couldn't move the device to the user it named, that move is
   /// dropped and the device leaves the recipient it's stored with.
   ///
-  /// Throws a [StateError] if [init] was never called, and a
-  /// [NotificationBackendException] if the backend refuses a request or
-  /// can't be reached. The device then stays with the previous recipient,
-  /// but the logout is remembered, also across launches: [init],
-  /// [askForPermission] and the sync on resume finish it before writing
-  /// anything, and throw if that fails again. An [init] with an external id
-  /// replaces it, since moving to that user also leaves the previous one.
+  /// Never throws: errors go to [FlutterError.onError] (see
+  /// [NotificationBackend]), including calling it before [init]. If the
+  /// backend refuses a request or can't be reached, the device stays with
+  /// the previous recipient, but the logout is remembered, also across
+  /// launches: [init], [askForPermission], the sync on resume and the
+  /// catch-up finish it before writing anything, and write nothing else if
+  /// that fails again. An [init] with an external id replaces it, since
+  /// moving to that user also leaves the previous one.
   Future<void> logout() async {
-    await _whenReady();
-    await _enqueue(() async {
-      _externalId = null;
-      // They describe the device, not the user who signed out.
-      _recipientData = withDeviceLocale(null, _deviceLocale);
-      await _recipients.setPendingLogoutRecipientId(await _recipients.getRecipientId());
-      await _moveToNewRecipient(_recipients.getPayload(recipientData: _recipientData));
-      await _recipients.setPendingLogoutRecipientId(null);
-      await _syncToken();
-    });
+    try {
+      await _whenReady();
+      await _enqueue(() async {
+        _externalId = null;
+        // They describe the device, not the user who signed out.
+        _recipientData = withDeviceLocale(null, _deviceLocale);
+        await _recipients.setPendingLogoutRecipientId(await _recipients.getRecipientId());
+        await _moveToNewRecipient(_recipients.getPayload(recipientData: _recipientData));
+        await _recipients.setPendingLogoutRecipientId(null);
+        await _syncToken();
+      });
+    } catch (error, stackTrace) {
+      _reportError(error, stackTrace, 'while logging the device out');
+      _scheduleCatchUp(error);
+    }
   }
 
   /// Asks the user for notification permission and records the answer as
@@ -256,38 +327,56 @@ class NotificationBackend {
   /// if [init] couldn't. A user switch or [logout] that failed is finished
   /// first, and nothing is sent if it fails again.
   ///
-  /// Throws a [StateError] if [init] was never called, the error [init] failed
-  /// with if its setup failed, and a [NotificationBackendException] if the
-  /// backend refuses the subscription or can't be reached.
+  /// Never throws: errors go to [FlutterError.onError] (see
+  /// [NotificationBackend]). If the subscription couldn't be sent, it still
+  /// returns whether permission was granted, and the subscription is sent
+  /// again later. It returns false without asking if [init] was never called
+  /// or its setup failed.
   Future<bool> askForPermission({
     String? settingsTitle,
     String? settingsMessage,
     String? settingsOpenButton,
     String? settingsCancelButton,
   }) async {
-    await _whenReady();
-    final token = await NotificationBackendPlatform.instance.askForPermission(
-      settingsTitle: settingsTitle,
-      settingsMessage: settingsMessage,
-      settingsOpenButton: settingsOpenButton,
-      settingsCancelButton: settingsCancelButton,
-    );
-
-    return _enqueue(() async {
-      await _finishRecipientChange();
-      await _subscriptions.createUpdateSubscription(
-        recipientId: await _ensureRecipient(),
-        token: token,
-        subscriptionData: _subscriptionData,
-        reregisterRecipient: _reregisterRecipient,
+    String? token;
+    try {
+      await _whenReady();
+      token = await NotificationBackendPlatform.instance.askForPermission(
+        settingsTitle: settingsTitle,
+        settingsMessage: settingsMessage,
+        settingsOpenButton: settingsOpenButton,
+        settingsCancelButton: settingsCancelButton,
       );
-      return token != null;
-    }).whenComplete(_recordDeviceEvents).whenComplete(_sendQueuedEvents);
+      final grantedToken = token;
+      await _enqueue(() async {
+        await _finishRecipientChange();
+        await _subscriptions.createUpdateSubscription(
+          recipientId: await _ensureRecipient(),
+          token: grantedToken,
+          subscriptionData: _subscriptionData,
+          reregisterRecipient: _reregisterRecipient,
+        );
+      }).whenComplete(_recordDeviceEvents).whenComplete(_sendQueuedEvents);
+    } catch (error, stackTrace) {
+      _reportError(error, stackTrace, 'while asking for notification permission');
+      _scheduleCatchUp(error);
+    }
+    return token != null;
   }
 
   /// Returns this device's push token if notifications are enabled, otherwise
   /// null. Never prompts and doesn't contact the backend.
-  Future<String?> getToken() => NotificationBackendPlatform.instance.getToken();
+  ///
+  /// Never throws: if the native side fails, that goes to
+  /// [FlutterError.onError] and it returns null.
+  Future<String?> getToken() async {
+    try {
+      return await NotificationBackendPlatform.instance.getToken();
+    } catch (error, stackTrace) {
+      _reportError(error, stackTrace, 'while reading the push token');
+      return null;
+    }
+  }
 
   /// Stops syncing the push token when the app resumes and closes the HTTP
   /// client this instance created. Call [init] again before using it again.
@@ -296,6 +385,8 @@ class NotificationBackend {
     _lifecycleListener = null;
     _eventRetryTimer?.cancel();
     _eventRetryTimer = null;
+    _catchUpTimer?.cancel();
+    _catchUpTimer = null;
     _client?.close();
     _client = null;
   }
@@ -305,6 +396,9 @@ class NotificationBackend {
     required Uri baseUrl,
     required bool? showNotificationsInForeground,
   }) async {
+    // Here rather than at the init() call, so a catch-up queued before this
+    // setup still runs on the setup before it.
+    _isSetUp = false;
     await _setShowInForeground(showNotificationsInForeground);
     final packageInfo = _packageInfo ??= await PackageInfo.fromPlatform();
     final operatingSystemVersion =
@@ -339,6 +433,7 @@ class NotificationBackend {
       stateStore: () => _stateStore,
       readSubscriptionId: () => _subscriptions.getSubscriptionId(),
     );
+    _isSetUp = true;
   }
 
   /// Whether the app is on screen, or about to be: a launch in the
@@ -578,23 +673,82 @@ class NotificationBackend {
     }
   }
 
-  /// A resume has no caller to hand errors to, so they go to
-  /// [FlutterError.onError], where apps usually log or report them. An
-  /// unreachable backend is expected (the device is offline), so it's marked
-  /// silent and only printed in debug builds.
+  /// Like every public method, a resume hands its errors to
+  /// [FlutterError.onError], and a failed write is caught up later.
   void _syncOnResume() {
     unawaited(_whenReady().then((_) => _enqueue(() async {
           await _finishRecipientChange();
           await _syncToken();
         }).whenComplete(_recordDeviceEvents).whenComplete(_sendQueuedEvents)).catchError((Object error, StackTrace stackTrace) {
-      FlutterError.reportError(FlutterErrorDetails(
-        exception: error,
-        stack: stackTrace,
-        library: 'notification_backend',
-        context: ErrorDescription('while syncing the push token after the app resumed'),
-        silent: _isExpected(error),
-      ));
+      _reportError(error, stackTrace, 'while syncing the push token after the app resumed');
+      _scheduleCatchUp(error);
     }));
+  }
+
+  /// Sends what the latest [init] asked for again after [error] made a write
+  /// fail, if it's one that passes by itself:
+  ///
+  /// - rate limiting, after the wait the backend asked for;
+  /// - the backend unreachable, timing out or answering a server error,
+  ///   after 30 seconds, doubling with every failed catch-up up to 15
+  ///   minutes, so an offline device doesn't keep trying every few seconds.
+  ///
+  /// Anything else, such as a wrong application id or a platform error, would
+  /// fail the same way again, so it's only reported.
+  ///
+  /// There is at most one catch-up waiting: a newer failure replaces it, and
+  /// a successful [_writeCurrentState] cancels it. The catch-up itself is a
+  /// queued write, so it runs after every write asked for before it and reads
+  /// the user and data the latest [init] set only then. It never sends an
+  /// older [init]'s values over a newer one's.
+  ///
+  /// It sends again even a register whose answer was lost, which for an
+  /// anonymous recipient can leave an orphaned duplicate on the backend.
+  void _scheduleCatchUp(Object error) {
+    if (error is! NotificationBackendException) return;
+    final Duration wait;
+    final statusCode = error.statusCode;
+    if (error.isRateLimited) {
+      wait = error.retryAfter ?? defaultRetryAfter;
+    } else if (statusCode == null || statusCode >= 500) {
+      wait = _catchUpBackoff(_failedCatchUps++);
+    } else {
+      return;
+    }
+    _catchUpTimer?.cancel();
+    _catchUpTimer = Timer(wait, _catchUp);
+  }
+
+  static Duration _catchUpBackoff(int failedCatchUps) {
+    const firstWait = Duration(seconds: 30);
+    const longestWait = Duration(minutes: 15);
+    // Capped before shifting, so a long offline spell can't overflow it.
+    final wait = firstWait * (1 << min(failedCatchUps, 5));
+    return wait > longestWait ? longestWait : wait;
+  }
+
+  void _catchUp() {
+    _catchUpTimer = null;
+    unawaited(_enqueue(() async {
+      // An init() since the failure whose setup failed left services of
+      // another application, which must not be written through.
+      if (!_isSetUp) return;
+      await _writeCurrentState();
+    }).whenComplete(_recordDeviceEvents).whenComplete(_sendQueuedEvents).catchError((Object error, StackTrace stackTrace) {
+      _reportError(error, stackTrace, 'while sending a write again that failed earlier');
+      _scheduleCatchUp(error);
+    }));
+  }
+
+  /// Reports [error] to [FlutterError.onError], silently when it's expected.
+  void _reportError(Object error, StackTrace stackTrace, String context) {
+    FlutterError.reportError(FlutterErrorDetails(
+      exception: error,
+      stack: stackTrace,
+      library: 'notification_backend',
+      context: ErrorDescription(context),
+      silent: _isExpected(error),
+    ));
   }
 
   /// Sends the events waiting in the native queue in the background, under
@@ -635,13 +789,7 @@ class NotificationBackend {
           _eventRetryTimer?.cancel();
           _eventRetryTimer = Timer(error.retryAfter ?? defaultRetryAfter, _sendQueuedEvents);
         }
-        FlutterError.reportError(FlutterErrorDetails(
-          exception: error,
-          stack: stackTrace,
-          library: 'notification_backend',
-          context: ErrorDescription('while sending queued events'),
-          silent: _isExpected(error),
-        ));
+        _reportError(error, stackTrace, 'while sending queued events');
       }
     } while (_sendEventsAgain);
   }

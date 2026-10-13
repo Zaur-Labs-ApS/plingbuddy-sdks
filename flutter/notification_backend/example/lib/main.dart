@@ -19,6 +19,10 @@ void main() {
 /// Demonstrates the plugin: connects on start, asks for permission, and signs
 /// a user in and out to try attaching the device to users and moving it
 /// between recipients.
+///
+/// The plugin never throws. What fails goes to `FlutterError.onError`, which
+/// prints it in the debug console, and the plugin sends it again by itself,
+/// so the screen shows what was asked for rather than what reached the service.
 class MyApp extends StatefulWidget {
   /// Creates the example app.
   const MyApp({super.key});
@@ -33,17 +37,8 @@ class _MyAppState extends State<MyApp> {
 
   bool _ready = false;
   bool _busy = false;
-  String? _errorMessage;
   String? _token;
   String? _signedInAs;
-
-  /// The external id of a sign-in that failed, which the plugin tries again
-  /// before its next write.
-  String? _unfinishedSignIn;
-
-  /// Whether a logout failed, which the plugin remembers and finishes before
-  /// its next write, also after a restart.
-  bool _unfinishedLogout = false;
 
   @override
   void initState() {
@@ -65,79 +60,40 @@ class _MyAppState extends State<MyApp> {
         _ready = true;
       });
 
-  Future<void> _signIn([String? retriedExternalId]) async {
-    final externalId = retriedExternalId ?? _externalIdController.text.trim();
+  /// Attaches the device to the user in the text field. If that fails, the
+  /// device stays with its previous user until the plugin's next try succeeds.
+  Future<void> _signIn() async {
+    final externalId = _externalIdController.text.trim();
     if (externalId.isEmpty) return;
     await _run(() async {
-      // Moving to the new user also leaves the previous one, so a pending
-      // logout is replaced by this sign-in.
-      _unfinishedLogout = false;
-      try {
-        await _notificationBackend.init(
-          applicationId: applicationId,
-          baseUrl: backendUrl,
-          externalId: externalId,
-          fetchUserLocaleAndTimezone: true,
-        );
-      } on Object {
-        _signedInAs = null;
-        _unfinishedSignIn = externalId;
-        rethrow;
-      }
+      await _notificationBackend.init(
+        applicationId: applicationId,
+        baseUrl: backendUrl,
+        externalId: externalId,
+        fetchUserLocaleAndTimezone: true,
+      );
       _signedInAs = externalId;
-      _unfinishedSignIn = null;
     });
   }
 
+  /// Moves the device to a new anonymous recipient. If that fails, the plugin
+  /// remembers it, also across restarts, and finishes it before its next write.
   Future<void> _logout() => _run(() async {
-        // The plugin drops an unfinished sign-in on logout, even if logout fails.
-        _unfinishedSignIn = null;
+        await _notificationBackend.logout();
         _signedInAs = null;
-        try {
-          await _notificationBackend.logout();
-        } on Object {
-          _unfinishedLogout = true;
-          rethrow;
-        }
-        _unfinishedLogout = false;
       });
 
-  Future<void> _askForPermission() => _run(() async {
-        await _notificationBackend.askForPermission();
-        // It finishes an unfinished sign-in or logout first, or throws.
-        if (_unfinishedSignIn != null) {
-          _signedInAs = _unfinishedSignIn;
-          _unfinishedSignIn = null;
-        }
-        _unfinishedLogout = false;
-      });
+  Future<void> _askForPermission() => _run(() => _notificationBackend.askForPermission());
 
-  /// Runs [action] and refreshes the token, showing any failure on screen
-  /// rather than letting it go unhandled.
+  /// Runs [action], then refreshes the token.
   Future<void> _run(Future<void> Function() action) async {
-    setState(() {
-      _busy = true;
-      _errorMessage = null;
-    });
-
-    String? errorMessage;
-    try {
-      await action();
-    } on Object catch (failure) {
-      errorMessage = failure.toString();
-    }
-
-    String? token;
-    try {
-      token = await _notificationBackend.getToken();
-    } on Object catch (failure) {
-      errorMessage ??= failure.toString();
-    }
+    setState(() => _busy = true);
+    await action();
+    final token = await _notificationBackend.getToken();
 
     if (!mounted) return;
     setState(() {
       _busy = false;
-      _errorMessage = errorMessage;
       _token = token;
     });
   }
@@ -152,13 +108,8 @@ class _MyAppState extends State<MyApp> {
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(_ready ? 'Connected to $backendUrl' : (_busy ? 'Connecting to $backendUrl…' : 'Not connected')),
-            if (_errorMessage != null) ...[
-              const SizedBox(height: 8),
-              Text(_errorMessage!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            ],
-            if (!_ready && !_busy)
-              TextButton(onPressed: _connect, child: const Text('Retry')),
+            Text(_ready ? 'Using the service at $backendUrl' : 'Connecting to $backendUrl…'),
+            const Text('Failures are printed in the debug console, and the plugin tries again by itself.'),
             const SizedBox(height: 16),
             Text(
               _token != null
@@ -171,22 +122,7 @@ class _MyAppState extends State<MyApp> {
                 child: const Text('Ask for permission'),
               ),
             const SizedBox(height: 24),
-            if (_unfinishedSignIn != null) ...[
-              Text(
-                "Signing in as $_unfinishedSignIn didn't finish. The device stays with its previous user "
-                'until it does; the plugin tries again before it next writes.',
-              ),
-              TextButton(
-                onPressed: canAct ? () => _signIn(_unfinishedSignIn) : null,
-                child: const Text('Retry sign-in'),
-              ),
-            ] else if (_unfinishedLogout)
-              const Text(
-                "Logging out didn't finish. The device stays with its previous user until it does; "
-                'the plugin tries again before it next writes, also after a restart. Tap Log out to retry now.',
-              )
-            else
-              Text(_signedInAs == null ? 'No user signed in this session.' : 'Signed in as $_signedInAs'),
+            Text(_signedInAs == null ? 'No user signed in this session.' : 'Signed in as $_signedInAs'),
             TextField(
               controller: _externalIdController,
               decoration: const InputDecoration(labelText: 'External id'),
