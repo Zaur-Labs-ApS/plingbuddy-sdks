@@ -70,6 +70,9 @@ This is the behaviour of the backend's `main` plus the **Unreleased** entries in
   - `204` means stored, but events for a notification that wasn't sent to this subscription (another device's, or an unknown id) are left out silently.
   - `400 {"subscription_id": ["Subscription not found."]}` for an unknown, foreign or malformed subscription, and `400 {"events": [...]}` for an empty batch, more than 100, or a malformed event. Nothing in the batch is stored, and sending it again gets the same answer, so SDKs drop it. On a network error or a 5xx they keep it and try again.
   - Sending an event twice is harmless: the backend counts notifications, not events.
+- **Rate limits:** every endpoint can answer `429 {"detail": …}` with `Retry-After` in whole seconds, and nothing in a refused call is stored.
+  - Currently, per minute: 1200 per client IP (per /64 for IPv6) on every endpoint, 60 per `subscription_id` on both events endpoints together, and 30 per `{id}` on each `update_info`. Register is limited per IP only.
+  - The numbers may change, so SDKs don't hard-code them. They keep the events or the pending write, wait at least `Retry-After`, then send again, and never drop events for a 429.
 - **Sending:** the dashboard saves *campaigns*, which a background worker sends, to every reachable subscribed device or, for a test campaign, to the application's test devices. *Send test now* sends one to the ticked test devices right away; test devices are added from a device's recipient page. There's no API for apps to send yet.
 
 ### Push payloads
