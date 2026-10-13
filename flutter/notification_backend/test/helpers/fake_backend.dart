@@ -130,6 +130,14 @@ class FakeBackend {
   static http.Response json(int status, Object body) =>
       http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'});
 
+  /// A 429 like the backend's rate limiting sends, asking to wait [seconds],
+  /// or without a `Retry-After` header if null.
+  static http.Response rateLimited([int? seconds = 30]) => http.Response(
+        jsonEncode({'detail': 'Request was throttled.'}),
+        429,
+        headers: {'content-type': 'application/json', if (seconds != null) 'retry-after': '$seconds'},
+      );
+
   /// An HTML error page with [status], like a proxy in front of the backend sends.
   static http.Response html(int status) =>
       http.Response('<html><body>Bad Gateway</body></html>', status, headers: {'content-type': 'text/html'});

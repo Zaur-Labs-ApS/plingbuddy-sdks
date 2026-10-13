@@ -6,15 +6,20 @@
 /// body, keyed by the field it complains about, for example
 /// `{"recipient_id": ["Recipient not found."]}` or
 /// `{"provider_token": "Provider token is invalid."}`.
+///
+/// A rate-limited request ([isRateLimited], HTTP 429) carries [retryAfter],
+/// how long the backend asked to wait before sending again.
 class NotificationBackendException implements Exception {
   /// Creates an exception with a human-readable [message], the HTTP
   /// [statusCode] if a response arrived, the decoded JSON [errors] body if it
-  /// had one, and the underlying [cause] if another error triggered it.
+  /// had one, the underlying [cause] if another error triggered it, and for a
+  /// rate-limited request the [retryAfter] the backend asked for.
   const NotificationBackendException(
     this.message, {
     this.statusCode,
     this.errors = const {},
     this.cause,
+    this.retryAfter,
   });
 
   /// What went wrong, for logs.
@@ -29,8 +34,16 @@ class NotificationBackendException implements Exception {
   /// The error that caused this one, such as an `http.ClientException`.
   final Object? cause;
 
+  /// How long to wait before sending again, for a rate-limited request;
+  /// otherwise null.
+  final Duration? retryAfter;
+
   /// Whether the backend didn't know the record or application (HTTP 404).
   bool get isNotFound => statusCode == 404;
+
+  /// Whether the backend refused the request because too many were sent
+  /// (HTTP 429). Nothing in it was stored; send it again after [retryAfter].
+  bool get isRateLimited => statusCode == 429;
 
   /// Whether the application id isn't known to the backend. This is a
   /// configuration error in the app, so retrying won't help.
@@ -51,6 +64,7 @@ class NotificationBackendException implements Exception {
   String toString() {
     final status = statusCode == null ? '' : ' (HTTP $statusCode)';
     final details = errors.isEmpty ? '' : ': $errors';
-    return 'NotificationBackendException$status: $message$details';
+    final wait = retryAfter == null ? '' : ' (retry after ${retryAfter!.inSeconds} s)';
+    return 'NotificationBackendException$status: $message$details$wait';
   }
 }

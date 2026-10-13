@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -1292,6 +1293,9 @@ void main() {
 
   group('queued events', () {
     // These are about sending; app_opened is covered under 'device events'.
+    // Tests using fakeAsync create their instance inside it: one created
+    // outside chains its writes on a future of the real zone, which fakeAsync
+    // never runs.
     setUp(() => DeviceEventRecorder.resetVisit(alreadyOpened: true));
 
     Future<void> queue(String eventType, {String? stampedWith = 'existing-subscription'}) =>
@@ -1360,6 +1364,50 @@ void main() {
       expect(details.library, 'notification_backend');
       expect(details.silent, isTrue);
       expect(platform.queuedEvents, hasLength(1));
+    });
+
+    test('the backend rate limited are sent again once the wait has passed, and not before', () {
+      fakeAsync((async) {
+        final reported = <FlutterErrorDetails>[];
+        final originalOnError = FlutterError.onError;
+        FlutterError.onError = reported.add;
+        addTearDown(() => FlutterError.onError = originalOnError);
+        notificationBackend = NotificationBackend(retryDelays: instantRetryDelays);
+        backend.answer('POST', '/events/devices/', () => FakeBackend.rateLimited(30), times: 1);
+        queue('app_opened');
+        init(storedTokens: returningUser);
+        async.elapse(const Duration(seconds: 1));
+
+        expect(backend.eventRequests('devices'), hasLength(1));
+        expect(platform.queuedEvents, hasLength(1));
+        expect(reported.single.silent, isTrue);
+
+        async.elapse(const Duration(seconds: 28));
+        expect(backend.eventRequests('devices'), hasLength(1));
+
+        async.elapse(const Duration(seconds: 1));
+        expect(backend.eventRequests('devices'), hasLength(2));
+        expect(platform.queuedEvents, isEmpty);
+      });
+    });
+
+    test('a rate-limited send is not tried again after dispose', () {
+      fakeAsync((async) {
+        final originalOnError = FlutterError.onError;
+        FlutterError.onError = (_) {};
+        addTearDown(() => FlutterError.onError = originalOnError);
+        notificationBackend = NotificationBackend(retryDelays: instantRetryDelays);
+        backend.answer('POST', '/events/devices/', () => FakeBackend.rateLimited(30), times: 1);
+        queue('app_opened');
+        init(storedTokens: returningUser);
+        async.elapse(const Duration(seconds: 1));
+
+        notificationBackend.dispose();
+        async.elapse(const Duration(minutes: 2));
+
+        expect(backend.eventRequests('devices'), hasLength(1));
+        expect(platform.queuedEvents, hasLength(1));
+      });
     });
 
     test('a round after a re-init with another application sends under that application', () async {
@@ -1760,6 +1808,28 @@ void main() {
       expect(reported.map((details) => details.exception), everyElement(isA<NotificationBackendException>()));
       // Being offline is expected, so only that one is silent.
       expect(reported.map((details) => details.silent), [false, true]);
+    });
+
+    test('reports a rate-limited sync silently, and waits before sending again', () async {
+      final reported = <FlutterErrorDetails>[];
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      platform.token = 'device-token';
+      await init(storedTokens: returningUser);
+
+      platform.token = 'rotated-token';
+      backend.answer('PUT', '/subscriptions/existing-subscription/update_info/', () => FakeBackend.rateLimited(30));
+      await resumeApp();
+      await resumeApp();
+
+      expect(reported.map((details) => details.silent), [true, true]);
+      expect(
+        reported.map((details) => details.exception),
+        everyElement(isA<NotificationBackendException>().having((error) => error.isRateLimited, 'isRateLimited', isTrue)),
+      );
+      // The check-in from init, then the first resume; the second one waited.
+      expect(backend.requestsTo('PUT', '/subscriptions/existing-subscription/update_info/'), hasLength(2));
     });
 
     test('finishes a failed logout before syncing', () async {

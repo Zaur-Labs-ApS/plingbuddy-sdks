@@ -56,6 +56,25 @@ void main() {
       expect(checkedResponse(Future.value(http.Response('["error"]', 400))), throwsBackendException(statusCode: 400));
     });
 
+    test('throws a rate-limited exception with the wait the backend asked for on 429', () {
+      expect(
+        checkedResponse(Future.value(FakeBackend.rateLimited(42))),
+        throwsA(isA<NotificationBackendException>()
+            .having((exception) => exception.isRateLimited, 'isRateLimited', isTrue)
+            .having((exception) => exception.retryAfter, 'retryAfter', const Duration(seconds: 42))
+            .having((exception) => exception.errors, 'errors', {'detail': 'Request was throttled.'})),
+      );
+    });
+
+    test('has no retryAfter for other refusals', () {
+      expect(
+        checkedResponse(Future.value(http.Response('', 503, headers: {'retry-after': '10'}))),
+        throwsA(isA<NotificationBackendException>()
+            .having((exception) => exception.isRateLimited, 'isRateLimited', isFalse)
+            .having((exception) => exception.retryAfter, 'retryAfter', isNull)),
+      );
+    });
+
     test('wraps network errors without a status code', () {
       final request = Future<http.Response>.error(http.ClientException('Connection refused'));
 
@@ -65,6 +84,29 @@ void main() {
             .having((exception) => exception.statusCode, 'statusCode', isNull)
             .having((exception) => exception.cause, 'cause', isA<http.ClientException>())),
       );
+    });
+  });
+
+  group('retryAfterFrom', () {
+    Duration retryAfter(String? header) =>
+        retryAfterFrom(http.Response('', 429, headers: {'retry-after': ?header}));
+
+    test('reads whole seconds', () {
+      expect(retryAfter('30'), const Duration(seconds: 30));
+      expect(retryAfter(' 7 '), const Duration(seconds: 7));
+    });
+
+    test('falls back to a minute when the header is missing or unreadable', () {
+      for (final header in [null, '', 'soon', '-5', '1.5', 'Wed, 21 Oct 2026 07:28:00 GMT']) {
+        expect(retryAfter(header), const Duration(minutes: 1), reason: '$header');
+      }
+    });
+
+    test('waits at least a second and at most an hour', () {
+      expect(retryAfter('0'), const Duration(seconds: 1));
+      expect(retryAfter('86400'), const Duration(hours: 1));
+      expect(retryAfter('99999999999999999999'), const Duration(minutes: 1));
+      expect(retryAfter('9223372036854775807'), const Duration(hours: 1));
     });
   });
 
@@ -117,6 +159,14 @@ void main() {
 
     test('recognizes not found', () {
       expect(const NotificationBackendException('missing', statusCode: 404).isNotFound, isTrue);
+    });
+
+    test('recognizes rate limiting and says how long to wait', () {
+      const exception = NotificationBackendException('slow down', statusCode: 429, retryAfter: Duration(seconds: 30));
+
+      expect(exception.isRateLimited, isTrue);
+      expect(const NotificationBackendException('refused', statusCode: 400).isRateLimited, isFalse);
+      expect(exception.toString(), contains('retry after 30 s'));
     });
   });
 }

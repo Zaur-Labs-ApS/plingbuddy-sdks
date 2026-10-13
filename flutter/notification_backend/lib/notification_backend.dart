@@ -67,6 +67,10 @@ class NotificationBackend {
   /// so it sends once more when it's done.
   bool _sendEventsAgain = false;
 
+  /// Sends the queued events again once the wait the backend asked for after
+  /// rate limiting them has passed; see [_sendUntilNothingNew].
+  Timer? _eventRetryTimer;
+
   PackageInfo? _packageInfo;
   String? _operatingSystemVersion;
   String? _apnsEnvironment;
@@ -290,6 +294,8 @@ class NotificationBackend {
   void dispose() {
     _lifecycleListener?.dispose();
     _lifecycleListener = null;
+    _eventRetryTimer?.cancel();
+    _eventRetryTimer = null;
     _client?.close();
     _client = null;
   }
@@ -586,7 +592,7 @@ class NotificationBackend {
         stack: stackTrace,
         library: 'notification_backend',
         context: ErrorDescription('while syncing the push token after the app resumed'),
-        silent: error is NotificationBackendException && error.statusCode == null,
+        silent: _isExpected(error),
       ));
     }));
   }
@@ -598,7 +604,9 @@ class NotificationBackend {
   ///
   /// Runs outside [_enqueue], so a slow events endpoint never holds up a
   /// registration write. Errors go to [FlutterError.onError], like the resume
-  /// sync's, and the events stay queued for the next call.
+  /// sync's, and the events stay queued for the next call. When the backend
+  /// rate limited them, that call also comes by itself, once the wait it
+  /// asked for has passed.
   void _sendQueuedEvents() {
     if (_events == null) return;
     if (_sendingEvents != null) {
@@ -622,12 +630,17 @@ class NotificationBackend {
         // may send under.
         await _events!.sendQueued(_subscriptions.getSubscriptionId);
       } catch (error, stackTrace) {
+        if (error is NotificationBackendException && error.isRateLimited) {
+          // One timer: a newer wait replaces an older one.
+          _eventRetryTimer?.cancel();
+          _eventRetryTimer = Timer(error.retryAfter ?? defaultRetryAfter, _sendQueuedEvents);
+        }
         FlutterError.reportError(FlutterErrorDetails(
           exception: error,
           stack: stackTrace,
           library: 'notification_backend',
           context: ErrorDescription('while sending queued events'),
-          silent: error is NotificationBackendException && error.statusCode == null,
+          silent: _isExpected(error),
         ));
       }
     } while (_sendEventsAgain);
@@ -636,6 +649,13 @@ class NotificationBackend {
   Future<String> _reregisterRecipient() =>
       _recipients.reregisterRecipient(externalId: _externalId, recipientData: _recipientData);
 }
+
+/// Whether [error] is one that happens in normal use and is retried later by
+/// itself: the backend unreachable (the device is offline) or rate limiting
+/// the request. Such errors are reported as silent, so by default they're
+/// only printed in debug builds.
+bool _isExpected(Object error) =>
+    error is NotificationBackendException && (error.statusCode == null || error.isRateLimited);
 
 /// What `_finishRecipientChange` finished before a write.
 enum _RecipientChange { none, claimedRecipient, switchedUser, finishedLogout }

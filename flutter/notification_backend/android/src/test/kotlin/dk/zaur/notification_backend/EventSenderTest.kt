@@ -71,6 +71,13 @@ internal class EventSenderTest {
     }
 
     @Test
+    fun send_isKeptWhenRateLimited_soNoEventIsDropped() {
+        transport.status = 429
+
+        assertEquals(SendOutcome.KEPT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))
+    }
+
+    @Test
     fun send_isKeptOn5xxAndOtherStatuses_likeDart() {
         for (status in listOf(500, 502, 503, 404, 202)) {
             transport.status = status

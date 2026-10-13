@@ -172,6 +172,24 @@ void main() {
       expect(platform.queuedEvents, hasLength(150));
     });
 
+    test('keeps every event on a 429, and sends nothing more while the wait lasts', () async {
+      backend.answer('POST', '/events/notifications/', () => FakeBackend.rateLimited(30), times: 1);
+      for (var index = 0; index < 150; index++) {
+        await queue('notifications', notificationEvent('received'));
+      }
+      await queue('devices', deviceEvent('app_opened'));
+
+      await expectLater(
+        service.sendQueued(() async => subscriptionId),
+        throwsA(isA<NotificationBackendException>()
+            .having((error) => error.retryAfter, 'retryAfter', const Duration(seconds: 30))),
+      );
+
+      expect(batchSizes('notifications'), [100]);
+      expect(backend.eventRequests('devices'), isEmpty);
+      expect(platform.queuedEvents, hasLength(151));
+    });
+
     test('retries a 503 before keeping the batch', () async {
       backend.answer('POST', '/events/devices/', () => FakeBackend.html(503), times: 1);
       await queue('devices', deviceEvent('app_opened'));
