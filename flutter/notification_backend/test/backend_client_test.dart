@@ -144,6 +144,16 @@ void main() {
       expect(backend.requests, hasLength(1));
     });
 
+    test('a paused request asks to wait at least a second, even when the pause is about to end', () async {
+      backend.answer('POST', '/register/', () => FakeBackend.rateLimited(1), times: 1);
+      await expectLater(send(idempotent: true), throwsA(isRateLimited));
+
+      await expectLater(
+        send(idempotent: true),
+        throwsA(isRateLimited.having((error) => error.retryAfter, 'retryAfter', const Duration(seconds: 1))),
+      );
+    });
+
     test('leaves the other budget alone', () async {
       backend.answer('POST', '/register/', () => FakeBackend.rateLimited(30), times: 1);
       await expectLater(send(idempotent: true), throwsA(isRateLimited));

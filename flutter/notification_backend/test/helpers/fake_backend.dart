@@ -303,8 +303,13 @@ class FakeNotificationBackendPlatform
   /// Thrown by [setShowInForeground] instead of recording the value, when set.
   Object? setShowInForegroundError;
 
+  /// Awaited by [setShowInForeground] before answering, when set, which
+  /// holds up [NotificationBackend.init]'s setup.
+  Future<void>? setShowInForegroundGate;
+
   @override
   Future<void> setShowInForeground(bool? show) async {
+    await setShowInForegroundGate;
     final error = setShowInForegroundError;
     if (error != null) throw error;
     showInForegroundCalls.add(show);
@@ -313,8 +318,15 @@ class FakeNotificationBackendPlatform
   /// What [getPermissionStatus] answers.
   NotificationPermission permission = NotificationPermission.notDetermined;
 
+  /// Awaited by [getPermissionStatus] before answering, when set, which holds
+  /// up the device events recorded after a write.
+  Future<void>? permissionStatusGate;
+
   @override
-  Future<NotificationPermission> getPermissionStatus() async => permission;
+  Future<NotificationPermission> getPermissionStatus() async {
+    await permissionStatusGate;
+    return permission;
+  }
 
   /// The subscription id of every [reportDeliveredNotifications] call, in order.
   final List<String?> reportDeliveredNotificationsCalls = [];

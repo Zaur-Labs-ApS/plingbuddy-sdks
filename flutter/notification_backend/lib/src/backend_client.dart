@@ -97,10 +97,14 @@ class BackendClient {
     final pause = _pauses[budget];
     if (pause == null || !pause.timer.isActive) return;
     final remaining = pause.until.difference(DateTime.now());
+    // At least a second, like a Retry-After of 0: timers are only as precise
+    // as milliseconds, so a wait of microseconds would fire before the pause
+    // ends and fail again for nothing.
+    const shortestWait = Duration(seconds: 1);
     throw NotificationBackendException(
       'Waiting for the backend\'s rate limit to pass; nothing was sent',
       statusCode: 429,
-      retryAfter: remaining > Duration.zero ? remaining : const Duration(seconds: 1),
+      retryAfter: remaining > shortestWait ? remaining : shortestWait,
     );
   }
 

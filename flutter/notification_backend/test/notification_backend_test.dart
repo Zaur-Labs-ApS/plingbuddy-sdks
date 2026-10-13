@@ -1919,6 +1919,93 @@ void main() {
       });
     });
 
+    test('a write failing after dispose is not sent again', () {
+      inFakeTime((async) {
+        final answer = Completer<http.Response>();
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', () => answer.future);
+        init(storedTokens: returningUser);
+        async.elapse(const Duration(seconds: 1));
+        expect(recipientUpdates(), hasLength(1));
+
+        notificationBackend.dispose();
+        answer.completeError(http.ClientException('Connection reset'));
+        async.elapse(const Duration(seconds: 1));
+        // The client's own retries within the call, which were already under way.
+        final sentByTheCall = backend.requests.length;
+        async.elapse(const Duration(hours: 1));
+
+        expect(reported.single.silent, isTrue);
+        expect(backend.requests, hasLength(sentByTheCall));
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
+
+    test('an events send rate limited after dispose is not tried again', () {
+      inFakeTime((async) {
+        final answer = Completer<http.Response>();
+        backend.answer('POST', '/events/devices/', () => answer.future, times: 1);
+        platform.queueEvent(endpoint: 'devices', subscriptionId: 'existing-subscription', event: deviceEvent('app_opened'));
+        init(storedTokens: returningUser);
+        async.elapse(const Duration(seconds: 1));
+
+        notificationBackend.dispose();
+        answer.complete(FakeBackend.rateLimited(30));
+        async.elapse(const Duration(minutes: 2));
+
+        expect(backend.eventRequests('devices'), hasLength(1));
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
+
+    test('a catch-up due while a new init sets up leaves the write to that init', () {
+      inFakeTime((async) {
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', FakeBackend.networkError, times: 3);
+        init(storedTokens: returningUser, recipientData: RecipientData(metadata: {'plan': 'free'}));
+        async.elapse(const Duration(seconds: 10));
+        expect(recipientUpdates(), hasLength(3));
+
+        final setUpGate = Completer<void>();
+        platform.setShowInForegroundGate = setUpGate.future;
+        backend.run(() => notificationBackend.init(
+              applicationId: applicationId,
+              baseUrl: baseUrl,
+              recipientData: RecipientData(metadata: {'plan': 'paid'}),
+            ));
+        // The catch-up is due at 30 s, while the new setup waits.
+        async.elapse(const Duration(seconds: 25));
+        platform.setShowInForegroundGate = null;
+        setUpGate.complete();
+        async.elapse(const Duration(hours: 1));
+
+        final sentAfterTheFailure = recipientUpdates().skip(3).map((request) => request.body['metadata']);
+        expect(sentAfterTheFailure, [
+          {'plan': 'paid'}
+        ]);
+      });
+    });
+
+    test('a write that succeeds after a failed one cancels its catch-up, even before the failed one finished', () {
+      inFakeTime((async) {
+        backend.answer('PUT', '/recipients/existing-recipient/update_info/', FakeBackend.networkError, times: 3);
+        // Holds the failed init in its device events, after its write.
+        final recordingGate = Completer<void>();
+        platform.permissionStatusGate = recordingGate.future;
+        init(storedTokens: returningUser);
+        async.elapse(const Duration(seconds: 1));
+
+        backend.run(() => notificationBackend.init(applicationId: applicationId, baseUrl: baseUrl));
+        async.elapse(const Duration(seconds: 1));
+        expect(recipientUpdates(), hasLength(4));
+
+        platform.permissionStatusGate = null;
+        recordingGate.complete();
+        async.elapse(const Duration(hours: 1));
+
+        expect(recipientUpdates(), hasLength(4));
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
+
     test('dispose cancels a waiting catch-up', () {
       inFakeTime((async) {
         backend.answer('PUT', '/recipients/existing-recipient/update_info/', () => FakeBackend.rateLimited(30), times: 1);

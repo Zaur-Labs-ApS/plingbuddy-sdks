@@ -401,8 +401,10 @@ The backend merges `metadata` and `deviceProperties` into what it already has, s
 The plugin never throws, so it can't crash your app. `init()`, `askForPermission()`, `logout()` and `getToken()` always return, and every error goes to `FlutterError.onError` with `library == 'notification_backend'`, where apps usually log or report errors:
 
 - Being offline and being rate limited by the service happen in normal use, so they're reported as `silent`. By default they're only printed in debug builds.
-- Everything else is reported normally, such as a wrong application id (`NotificationBackendException.isInvalidApplication`), another refusal from the service, or calling `askForPermission()` or `logout()` before `init()` (a `StateError`). These are mistakes to fix in the app.
+- A server error from the service (HTTP 5xx) is reported normally. It's the service's, not the app's, and the plugin sends the write again by itself.
+- Everything else is reported normally too, and is a mistake to fix in the app: a wrong application id (`NotificationBackendException.isInvalidApplication`), another refusal from the service, or calling `askForPermission()` or `logout()` before `init()` (a `StateError`).
 - `askForPermission()` still returns whether permission was granted when sending the subscription failed. It returns false if `init()` was never called.
+- If the user granted permission, the plugin sends the subscription again by itself. A denial that couldn't be sent isn't sent again: without a push token there's nothing to find the device by. The service learns about the device only when the app calls `askForPermission()` again at a later point, for example the next time the user reaches the place where the app offers notifications. The system won't prompt again after a denial, so that call shows the dialog offering the app's settings.
 - `getToken()` returns null if the native side fails.
 
 The plugin sends a failed write again by itself while the app runs. It sends what the latest `init()` asked for, not an older call's values:
@@ -411,22 +413,24 @@ The plugin sends a failed write again by itself while the app runs. It sends wha
 - The service rate limits requests and answers how long to wait. It's a `NotificationBackendException` with `isRateLimited` and `retryAfter`. The plugin sends nothing more of that kind until the wait has passed, then sends again.
 - When the service can't be reached or has a server error, it tries again after 30 seconds, then waits twice as long each time, up to 15 minutes.
 - A refusal that would happen again, such as a wrong application id, isn't sent again.
-- The sync on resume and the next `init()` also send whatever is still missing.
+- When the app comes back to the foreground, the plugin finishes a sign-in or logout that failed and sends the subscription if it changed. The recipient's data waits for the plugin's next try or the next `init()`.
 
-To see the errors, for example in your crash reporter, look at `FlutterError.onError` reports from this library:
+To act on the errors yourself, wrap the handler that is already set, so a crash reporter that installed its own still gets every report. Set this after the crash reporter's setup:
 
 ```dart
+final previousOnError = FlutterError.onError;
 FlutterError.onError = (details) {
   if (details.library == 'notification_backend' && !details.silent) {
-    // A configuration error, e.g. (details.exception as NotificationBackendException).isInvalidApplication.
+    // E.g. (details.exception as NotificationBackendException).isInvalidApplication
+    // for a wrong application id.
   }
-  FlutterError.presentError(details);
+  previousOnError?.call(details);
 };
 ```
 
 ### Cleaning up
 
-`dispose()` stops the resume sync and closes the HTTP client the instance created. Call `init()` again before using the instance after that.
+`dispose()` stops the resume sync, stops the plugin sending failed writes and events again by itself, and closes the HTTP client the instance created. A write still running when it's called isn't sent again if it fails. Call `init()` again before using the instance after that.
 
 You can also pass your own `http.Client` (`NotificationBackend(httpClient: ...)`), along with `requestTimeout` and `retryDelays`.
 

@@ -92,6 +92,15 @@ class NotificationBackend {
   /// writes through belong to the application it named.
   bool _isSetUp = false;
 
+  /// How many [init] calls haven't started their write yet. A catch-up in
+  /// between, queued while such a call sets up, would write the previous
+  /// call's values through the new setup, so it leaves the write to that call.
+  int _initsWaitingToWrite = 0;
+
+  /// Whether [dispose] was called and no [init] since, so nothing may
+  /// schedule another catch-up or event send.
+  bool _isDisposed = false;
+
   PackageInfo? _packageInfo;
   String? _operatingSystemVersion;
   String? _apnsEnvironment;
@@ -206,7 +215,6 @@ class NotificationBackend {
       );
     } catch (error, stackTrace) {
       _reportError(error, stackTrace, 'while connecting the device to the notification service');
-      _scheduleCatchUp(error);
     }
   }
 
@@ -224,37 +232,47 @@ class NotificationBackend {
     currentPlatformNames();
     final backendUrl = normalizedBaseUrl(baseUrl);
     final calledAt = DateTime.now();
+    _isDisposed = false;
 
-    final ready = _enqueue(() => _setUp(
-          applicationId: applicationId,
-          baseUrl: backendUrl,
-          showNotificationsInForeground: showNotificationsInForeground,
-        ));
-    _ready = ready;
-    await ready;
+    _initsWaitingToWrite++;
+    var isWriteQueued = false;
+    try {
+      final ready = _enqueue(() => _setUp(
+            applicationId: applicationId,
+            baseUrl: backendUrl,
+            showNotificationsInForeground: showNotificationsInForeground,
+          ));
+      _ready = ready;
+      await ready;
 
-    // Only now, so a resume during setup can't reach services that don't exist yet.
-    _lifecycleListener ??= AppLifecycleListener(
-      onResume: _syncOnResume,
-      // A return from the background, not a resume after a system dialog or
-      // Notification Center, which only makes the app inactive.
-      onShow: () => DeviceEventRecorder.appBecameVisible(DateTime.now()),
-      onHide: DeviceEventRecorder.appHidden,
-    );
-    if (_isAppVisible()) DeviceEventRecorder.appBecameVisible(calledAt);
+      // Only now, so a resume during setup can't reach services that don't exist yet.
+      _lifecycleListener ??= AppLifecycleListener(
+        onResume: _syncOnResume,
+        // A return from the background, not a resume after a system dialog or
+        // Notification Center, which only makes the app inactive.
+        onShow: () => DeviceEventRecorder.appBecameVisible(DateTime.now()),
+        onHide: DeviceEventRecorder.appHidden,
+      );
+      if (_isAppVisible()) DeviceEventRecorder.appBecameVisible(calledAt);
 
-    await _enqueue(() async {
-      // Applied here rather than at the call, so a write queued before this
-      // one, such as a logout, runs with the values that were current then
-      // and can't undo the user this call names.
-      if (externalId != null) _externalId = externalId;
-      // Read in here rather than before queueing, which would let a write
-      // asked for after this call, such as a logout, overtake it.
-      _deviceLocale = fetchUserLocaleAndTimezone ? await _readDeviceLocale() : null;
-      _recipientData = withDeviceLocale(recipientData, _deviceLocale);
-      _subscriptionData = subscriptionData;
-      await _writeCurrentState();
-    }).whenComplete(_recordDeviceEvents).whenComplete(_sendQueuedEvents);
+      isWriteQueued = true;
+      await _enqueueWrite(() async {
+        _initsWaitingToWrite--;
+        // Applied here rather than at the call, so a write queued before this
+        // one, such as a logout, runs with the values that were current then
+        // and can't undo the user this call names.
+        if (externalId != null) _externalId = externalId;
+        // Read in here rather than before queueing, which would let a write
+        // asked for after this call, such as a logout, overtake it.
+        _deviceLocale = fetchUserLocaleAndTimezone ? await _readDeviceLocale() : null;
+        _recipientData = withDeviceLocale(recipientData, _deviceLocale);
+        _subscriptionData = subscriptionData;
+        await _writeCurrentState();
+      }).whenComplete(_recordDeviceEvents).whenComplete(_sendQueuedEvents);
+    } finally {
+      // A failed setup never gets to its write.
+      if (!isWriteQueued) _initsWaitingToWrite--;
+    }
   }
 
   /// Sends what the latest [init] asked for: finishes a user switch or
@@ -300,7 +318,7 @@ class NotificationBackend {
   Future<void> logout() async {
     try {
       await _whenReady();
-      await _enqueue(() async {
+      await _enqueueWrite(() async {
         _externalId = null;
         // They describe the device, not the user who signed out.
         _recipientData = withDeviceLocale(null, _deviceLocale);
@@ -311,7 +329,6 @@ class NotificationBackend {
       });
     } catch (error, stackTrace) {
       _reportError(error, stackTrace, 'while logging the device out');
-      _scheduleCatchUp(error);
     }
   }
 
@@ -329,9 +346,17 @@ class NotificationBackend {
   ///
   /// Never throws: errors go to [FlutterError.onError] (see
   /// [NotificationBackend]). If the subscription couldn't be sent, it still
-  /// returns whether permission was granted, and the subscription is sent
-  /// again later. It returns false without asking if [init] was never called
-  /// or its setup failed.
+  /// returns whether permission was granted. It returns false without asking
+  /// if [init] was never called or its setup failed.
+  ///
+  /// A granted subscription that couldn't be sent is sent again later by
+  /// itself, since the device then has a token to register with. A denial
+  /// that couldn't be sent isn't: without a token there's nothing to find
+  /// the device by, so the service learns about the unsubscribed device only
+  /// when the app calls [askForPermission] again at a later point, for
+  /// example the next time the user reaches the place where the app offers
+  /// notifications. The system won't show its own prompt again after a
+  /// denial, so that call shows the dialog offering the app's settings.
   Future<bool> askForPermission({
     String? settingsTitle,
     String? settingsMessage,
@@ -348,7 +373,7 @@ class NotificationBackend {
         settingsCancelButton: settingsCancelButton,
       );
       final grantedToken = token;
-      await _enqueue(() async {
+      await _enqueueWrite(() async {
         await _finishRecipientChange();
         await _subscriptions.createUpdateSubscription(
           recipientId: await _ensureRecipient(),
@@ -359,7 +384,6 @@ class NotificationBackend {
       }).whenComplete(_recordDeviceEvents).whenComplete(_sendQueuedEvents);
     } catch (error, stackTrace) {
       _reportError(error, stackTrace, 'while asking for notification permission');
-      _scheduleCatchUp(error);
     }
     return token != null;
   }
@@ -378,9 +402,12 @@ class NotificationBackend {
     }
   }
 
-  /// Stops syncing the push token when the app resumes and closes the HTTP
-  /// client this instance created. Call [init] again before using it again.
+  /// Stops syncing the push token when the app resumes, stops sending failed
+  /// writes and events again, and closes the HTTP client this instance
+  /// created. A write still running finishes or fails without being sent
+  /// again. Call [init] again before using it again.
   void dispose() {
+    _isDisposed = true;
     _lifecycleListener?.dispose();
     _lifecycleListener = null;
     _eventRetryTimer?.cancel();
@@ -524,6 +551,22 @@ class NotificationBackend {
     _queue = result.then((_) {}, onError: (Object _) {});
     return result;
   }
+
+  /// [_enqueue]s a backend write that is caught up when it fails (see
+  /// [_scheduleCatchUp]).
+  ///
+  /// The catch-up is scheduled inside the queue, before the next operation
+  /// starts. Scheduled from the caller instead, it could come after a later
+  /// write that already succeeded and cancelled the waiting one, and send
+  /// again for nothing.
+  Future<T> _enqueueWrite<T>(Future<T> Function() write) => _enqueue(() async {
+        try {
+          return await write();
+        } catch (error) {
+          _scheduleCatchUp(error);
+          rethrow;
+        }
+      });
 
   /// Shares the application, backend and subscription with the native side
   /// (the iOS Notification Service Extension, Android's messaging service) if
@@ -676,12 +719,11 @@ class NotificationBackend {
   /// Like every public method, a resume hands its errors to
   /// [FlutterError.onError], and a failed write is caught up later.
   void _syncOnResume() {
-    unawaited(_whenReady().then((_) => _enqueue(() async {
+    unawaited(_whenReady().then((_) => _enqueueWrite(() async {
           await _finishRecipientChange();
           await _syncToken();
         }).whenComplete(_recordDeviceEvents).whenComplete(_sendQueuedEvents)).catchError((Object error, StackTrace stackTrace) {
       _reportError(error, stackTrace, 'while syncing the push token after the app resumed');
-      _scheduleCatchUp(error);
     }));
   }
 
@@ -700,12 +742,14 @@ class NotificationBackend {
   /// a successful [_writeCurrentState] cancels it. The catch-up itself is a
   /// queued write, so it runs after every write asked for before it and reads
   /// the user and data the latest [init] set only then. It never sends an
-  /// older [init]'s values over a newer one's.
+  /// older [init]'s values over a newer one's: while an [init] is setting up,
+  /// it leaves the write to that call.
   ///
   /// It sends again even a register whose answer was lost, which for an
   /// anonymous recipient can leave an orphaned duplicate on the backend.
+  /// After [dispose], nothing is scheduled.
   void _scheduleCatchUp(Object error) {
-    if (error is! NotificationBackendException) return;
+    if (_isDisposed || error is! NotificationBackendException) return;
     final Duration wait;
     final statusCode = error.statusCode;
     if (error.isRateLimited) {
@@ -729,14 +773,14 @@ class NotificationBackend {
 
   void _catchUp() {
     _catchUpTimer = null;
-    unawaited(_enqueue(() async {
-      // An init() since the failure whose setup failed left services of
-      // another application, which must not be written through.
-      if (!_isSetUp) return;
+    unawaited(_enqueueWrite(() async {
+      // An init() since the failure whose setup failed left services that may
+      // be another application's, which must not be written through. One
+      // still waiting to write sends the current values itself.
+      if (_isDisposed || !_isSetUp || _initsWaitingToWrite > 0) return;
       await _writeCurrentState();
     }).whenComplete(_recordDeviceEvents).whenComplete(_sendQueuedEvents).catchError((Object error, StackTrace stackTrace) {
       _reportError(error, stackTrace, 'while sending a write again that failed earlier');
-      _scheduleCatchUp(error);
     }));
   }
 
@@ -762,7 +806,7 @@ class NotificationBackend {
   /// rate limited them, that call also comes by itself, once the wait it
   /// asked for has passed.
   void _sendQueuedEvents() {
-    if (_events == null) return;
+    if (_events == null || _isDisposed) return;
     if (_sendingEvents != null) {
       _sendEventsAgain = true;
       return;
@@ -784,7 +828,7 @@ class NotificationBackend {
         // may send under.
         await _events!.sendQueued(_subscriptions.getSubscriptionId);
       } catch (error, stackTrace) {
-        if (error is NotificationBackendException && error.isRateLimited) {
+        if (error is NotificationBackendException && error.isRateLimited && !_isDisposed) {
           // One timer: a newer wait replaces an older one.
           _eventRetryTimer?.cancel();
           _eventRetryTimer = Timer(error.retryAfter ?? defaultRetryAfter, _sendQueuedEvents);
