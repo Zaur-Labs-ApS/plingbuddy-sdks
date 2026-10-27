@@ -41,7 +41,7 @@ end
 target 'NotificationService' do
   use_frameworks!
 
-  pod 'notification_backend_extension', :path => '.symlinks/plugins/notification_backend/ios'
+  pod 'plingbuddy_extension', :path => '.symlinks/plugins/plingbuddy/ios'
 end
 
 post_install do |installer|

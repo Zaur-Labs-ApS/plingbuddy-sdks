@@ -27,7 +27,7 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).NotificationService</string>
 	</dict>
-	<key>NotificationBackendAppGroup</key>
+	<key>PlingBuddyAppGroup</key>
 	<string>group.dk.zaur.notificationapp</string>
 </dict>
 </plist>

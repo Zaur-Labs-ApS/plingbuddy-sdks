@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:notification_backend/src/notification_backend_exception.dart';
+import 'package:plingbuddy/src/plingbuddy_exception.dart';
 
 /// Returns the backend's names for the platform the app runs on: the push
 /// `provider` (`apple` for APNs on iOS, `firebase` for FCM on Android) and the
@@ -14,12 +14,12 @@ import 'package:notification_backend/src/notification_backend_exception.dart';
 ({String provider, String operatingSystem}) currentPlatformNames() {
   // On the web, defaultTargetPlatform is the browser's OS, which can be Android or iOS.
   if (kIsWeb) {
-    throw UnsupportedError('notification_backend does not support the web');
+    throw UnsupportedError('plingbuddy does not support the web');
   }
   return switch (defaultTargetPlatform) {
     TargetPlatform.iOS => (provider: "apple", operatingSystem: "ios"),
     TargetPlatform.android => (provider: "firebase", operatingSystem: "android"),
-    _ => throw UnsupportedError('notification_backend only supports iOS and Android, not $defaultTargetPlatform'),
+    _ => throw UnsupportedError('plingbuddy only supports iOS and Android, not $defaultTargetPlatform'),
   };
 }
 
@@ -40,7 +40,7 @@ const Set<int> _successStatusCodes = {200, 201, 204};
 /// Awaits [request] and returns its response if the backend accepted it, that
 /// is answered 200, 201 or 204.
 ///
-/// Throws a [NotificationBackendException] for any other status, with the
+/// Throws a [PlingBuddyException] for any other status, with the
 /// decoded error body, or without a status code if the backend couldn't be
 /// reached or didn't answer in time.
 Future<http.Response> checkedResponse(Future<http.Response> request) async {
@@ -48,14 +48,14 @@ Future<http.Response> checkedResponse(Future<http.Response> request) async {
   try {
     response = await request;
   } on http.ClientException catch (error) {
-    throw NotificationBackendException('Could not reach the backend', cause: error);
+    throw PlingBuddyException('Could not reach the backend', cause: error);
   } on TimeoutException catch (error) {
-    throw NotificationBackendException('The backend did not answer in time', cause: error);
+    throw PlingBuddyException('The backend did not answer in time', cause: error);
   }
 
   if (!_successStatusCodes.contains(response.statusCode)) {
     final isRateLimited = response.statusCode == 429;
-    throw NotificationBackendException(
+    throw PlingBuddyException(
       isRateLimited ? 'The backend rate limited the request' : 'The backend refused the request',
       statusCode: response.statusCode,
       errors: _decodeObject(response) ?? const {},
@@ -90,11 +90,11 @@ Duration retryAfterFrom(http.Response response) {
 /// Returns the `uuid` from a register endpoint's answer, which is 201 for a
 /// new record and 200 for an existing one.
 ///
-/// Throws a [NotificationBackendException] if [response] has another status
+/// Throws a [PlingBuddyException] if [response] has another status
 /// or its body isn't a JSON object with a string `uuid`.
 String uuidFromResponse(http.Response response) {
   if (response.statusCode != 200 && response.statusCode != 201) {
-    throw NotificationBackendException(
+    throw PlingBuddyException(
       'Expected a registration answer',
       statusCode: response.statusCode,
     );
@@ -102,7 +102,7 @@ String uuidFromResponse(http.Response response) {
 
   final uuid = _decodeObject(response)?['uuid'];
   if (uuid is! String || uuid.isEmpty) {
-    throw NotificationBackendException(
+    throw PlingBuddyException(
       'The backend answered without a uuid',
       statusCode: response.statusCode,
     );

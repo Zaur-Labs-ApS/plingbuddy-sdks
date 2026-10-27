@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
-import 'package:notification_backend/notification_backend_platform_interface.dart';
-import 'package:notification_backend/src/events.dart';
-import 'package:notification_backend/src/state_store.dart';
+import 'package:plingbuddy/plingbuddy_platform_interface.dart';
+import 'package:plingbuddy/src/events.dart';
+import 'package:plingbuddy/src/state_store.dart';
 
 /// Queues the device events (`app_opened`, permission changes and
 /// `token_refreshed`) in the native event queue, where [EventService] sends
@@ -9,7 +9,7 @@ import 'package:notification_backend/src/state_store.dart';
 ///
 /// Its operations run one after another on a chain of its own, so a
 /// permission check can't read the stored permission while another is about
-/// to change it. A `NotificationBackend` keeps one recorder across its
+/// to change it. A `PlingBuddy` keeps one recorder across its
 /// `init()` calls for that reason. Nothing on the chain waits for the
 /// facade's write queue, so it can't wait for itself. It never throws: an
 /// event that couldn't be queued is reported to [FlutterError.onError] and
@@ -81,7 +81,7 @@ class DeviceEventRecorder {
   Future<void> checkPermission(DateTime time) => _onChain(() => _checkPermission(time));
 
   Future<void> _checkPermission(DateTime time) async {
-    final permission = await NotificationBackendPlatform.instance.getPermissionStatus();
+    final permission = await PlingBuddyPlatform.instance.getPermissionStatus();
     final stateStore = _stateStore();
     if (permission.name == await stateStore.getValue(key: lastPermissionSPKey)) return;
 
@@ -97,7 +97,7 @@ class DeviceEventRecorder {
   }
 
   Future<void> _queue(String eventType, DateTime time) async {
-    await NotificationBackendPlatform.instance.queueEvent(
+    await PlingBuddyPlatform.instance.queueEvent(
       endpoint: 'devices',
       subscriptionId: await _readSubscriptionId(),
       event: {'event_type': eventType, 'occurred_at': occurredAt(time)},
@@ -111,7 +111,7 @@ class DeviceEventRecorder {
       FlutterError.reportError(FlutterErrorDetails(
         exception: error,
         stack: stackTrace,
-        library: 'notification_backend',
+        library: 'plingbuddy',
         context: ErrorDescription('while recording a device event'),
       ));
     });

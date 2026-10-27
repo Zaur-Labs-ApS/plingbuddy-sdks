@@ -2,11 +2,11 @@ PODS:
   - Flutter (1.0.0)
   - integration_test (0.0.1):
     - Flutter
-  - notification_backend (0.0.1):
-    - Flutter
-  - notification_backend_extension (0.0.1)
   - package_info_plus (0.4.5):
     - Flutter
+  - plingbuddy (0.0.1):
+    - Flutter
+  - plingbuddy_extension (0.0.1)
   - shared_preferences_foundation (0.0.1):
     - Flutter
     - FlutterMacOS
@@ -14,9 +14,9 @@ PODS:
 DEPENDENCIES:
   - Flutter (from `Flutter`)
   - integration_test (from `.symlinks/plugins/integration_test/ios`)
-  - notification_backend (from `.symlinks/plugins/notification_backend/ios`)
-  - notification_backend_extension (from `.symlinks/plugins/notification_backend/ios`)
   - package_info_plus (from `.symlinks/plugins/package_info_plus/ios`)
+  - plingbuddy (from `.symlinks/plugins/plingbuddy/ios`)
+  - plingbuddy_extension (from `.symlinks/plugins/plingbuddy/ios`)
   - shared_preferences_foundation (from `.symlinks/plugins/shared_preferences_foundation/darwin`)
 
 EXTERNAL SOURCES:
@@ -24,23 +24,23 @@ EXTERNAL SOURCES:
     :path: Flutter
   integration_test:
     :path: ".symlinks/plugins/integration_test/ios"
-  notification_backend:
-    :path: ".symlinks/plugins/notification_backend/ios"
-  notification_backend_extension:
-    :path: ".symlinks/plugins/notification_backend/ios"
   package_info_plus:
     :path: ".symlinks/plugins/package_info_plus/ios"
+  plingbuddy:
+    :path: ".symlinks/plugins/plingbuddy/ios"
+  plingbuddy_extension:
+    :path: ".symlinks/plugins/plingbuddy/ios"
   shared_preferences_foundation:
     :path: ".symlinks/plugins/shared_preferences_foundation/darwin"
 
 SPEC CHECKSUMS:
   Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
   integration_test: 4a889634ef21a45d28d50d622cf412dc6d9f586e
-  notification_backend: cb9acf2658eccf816bcf011a43c17c5e211b9d2c
-  notification_backend_extension: d4925beef14410673faad87ee76100a63b630cf6
   package_info_plus: af8e2ca6888548050f16fa2f1938db7b5a5df499
+  plingbuddy: 623e5a0a09ffa5c2408b3eeb71d895ed477184a5
+  plingbuddy_extension: acfeb5ce0099f070ab597c8d2ee7ac5ef2574e65
   shared_preferences_foundation: 7036424c3d8ec98dfe75ff1667cb0cd531ec82bb
 
-PODFILE CHECKSUM: 79aa78d9f47ca39e823d6a57aa670bb9f8882705
+PODFILE CHECKSUM: b5ab6f6745750f304aa6aea8200d86bd48302e74
 
 COCOAPODS: 1.16.2

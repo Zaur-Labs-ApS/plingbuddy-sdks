@@ -1,1 +1,1 @@
-rootProject.name = "notification_backend"
+rootProject.name = "plingbuddy"

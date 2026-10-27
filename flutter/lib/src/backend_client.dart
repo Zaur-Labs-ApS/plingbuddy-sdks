@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:notification_backend/src/common.dart';
-import 'package:notification_backend/src/notification_backend_exception.dart';
+import 'package:plingbuddy/src/common.dart';
+import 'package:plingbuddy/src/plingbuddy_exception.dart';
 
 /// Which of the backend's rate limits a request counts against. A 429 pauses
 /// only the requests of its own budget.
@@ -26,7 +26,7 @@ enum RequestBudget {
 /// A 429 (rate limited) isn't retried here, since the backend asks for a wait
 /// far longer than [retryDelays]. Instead it pauses the request's
 /// [RequestBudget] for the `Retry-After` it gave: until then, requests of that
-/// budget fail at once with a rate-limited [NotificationBackendException],
+/// budget fail at once with a rate-limited [PlingBuddyException],
 /// without being sent.
 class BackendClient {
   /// Creates a client sending over [httpClient], or over a new `http.Client()`
@@ -61,7 +61,7 @@ class BackendClient {
   /// [idempotent] says whether sending the request twice has the same effect
   /// as sending it once, which decides what is retried (see [BackendClient]).
   /// [budget] is the rate limit it counts against.
-  /// Throws a [NotificationBackendException] when the last attempt fails, or
+  /// Throws a [PlingBuddyException] when the last attempt fails, or
   /// at once, with nothing sent, while [budget] is paused after a 429.
   Future<http.Response> send(
     String method,
@@ -75,7 +75,7 @@ class BackendClient {
       _throwIfPaused(budget);
       try {
         return await checkedResponse(_request(method, url, body));
-      } on NotificationBackendException catch (error) {
+      } on PlingBuddyException catch (error) {
         if (error.isRateLimited) _pause(budget, error.retryAfter ?? defaultRetryAfter);
         if (attempt >= retryDelays.length || !_isRetryable(error, idempotent: idempotent)) rethrow;
         await Future<void>.delayed(retryDelays[attempt]);
@@ -101,7 +101,7 @@ class BackendClient {
     // as milliseconds, so a wait of microseconds would fire before the pause
     // ends and fail again for nothing.
     const shortestWait = Duration(seconds: 1);
-    throw NotificationBackendException(
+    throw PlingBuddyException(
       'Waiting for the backend\'s rate limit to pass; nothing was sent',
       statusCode: 429,
       retryAfter: remaining > shortestWait ? remaining : shortestWait,
@@ -127,7 +127,7 @@ class BackendClient {
     return request.timeout(timeout);
   }
 
-  bool _isRetryable(NotificationBackendException error, {required bool idempotent}) {
+  bool _isRetryable(PlingBuddyException error, {required bool idempotent}) {
     return switch (error.statusCode) {
       503 => true,
       null || 502 || 504 => idempotent,

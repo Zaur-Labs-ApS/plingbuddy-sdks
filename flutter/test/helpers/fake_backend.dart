@@ -3,8 +3,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:notification_backend/src/backend_client.dart';
-import 'package:notification_backend/notification_backend_platform_interface.dart';
+import 'package:plingbuddy/src/backend_client.dart';
+import 'package:plingbuddy/plingbuddy_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -22,7 +22,7 @@ class RecordedRequest {
   String get path => url.path;
 }
 
-/// Stands in for the notification backend: records every request and answers
+/// Stands in for the PlingBuddy backend: records every request and answers
 /// like the real one, `register/` with the configured UUIDs and status (201
 /// for new records, 200 for existing ones) and `update_info/` with an empty 204.
 /// Like the backend, it refuses a subscription register with a 400 keyed
@@ -170,10 +170,10 @@ void useInMemoryPreferences([Map<String, String> values = const {}]) {
 }
 
 /// Native side of the plugin, answering with fixed tokens and OS version.
-class FakeNotificationBackendPlatform
+class FakePlingBuddyPlatform
     with MockPlatformInterfaceMixin
-    implements NotificationBackendPlatform {
-  FakeNotificationBackendPlatform({
+    implements PlingBuddyPlatform {
+  FakePlingBuddyPlatform({
     this.permissionToken,
     this.token,
     this.operatingSystemVersion = '17.5',
@@ -260,7 +260,7 @@ class FakeNotificationBackendPlatform
     sharedStates.add({'applicationId': applicationId, 'baseUrl': baseUrl, 'subscriptionId': subscriptionId});
   }
 
-  /// The native event queue, oldest first. It outlives a [NotificationBackend]
+  /// The native event queue, oldest first. It outlives a [PlingBuddy]
   /// instance, like the files on a device, so a relaunch sees what's left.
   final List<QueuedEvent> queuedEvents = [];
   int _queuedEventCount = 0;
@@ -304,7 +304,7 @@ class FakeNotificationBackendPlatform
   Object? setShowInForegroundError;
 
   /// Awaited by [setShowInForeground] before answering, when set, which
-  /// holds up [NotificationBackend.init]'s setup.
+  /// holds up [PlingBuddy.init]'s setup.
   Future<void>? setShowInForegroundGate;
 
   @override

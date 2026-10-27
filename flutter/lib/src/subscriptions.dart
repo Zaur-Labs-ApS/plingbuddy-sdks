@@ -1,13 +1,13 @@
 import 'dart:convert';
 
-import 'package:notification_backend/src/backend_client.dart';
-import 'package:notification_backend/src/common.dart';
-import 'package:notification_backend/src/notification_backend_exception.dart';
-import 'package:notification_backend/src/state_store.dart';
+import 'package:plingbuddy/src/backend_client.dart';
+import 'package:plingbuddy/src/common.dart';
+import 'package:plingbuddy/src/plingbuddy_exception.dart';
+import 'package:plingbuddy/src/state_store.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 /// Optional fields describing this device's subscription, passed to
-/// `NotificationBackend.init`. The SDK sends them with every subscription
+/// `PlingBuddy.init`. The SDK sends them with every subscription
 /// write and sends them again when they change.
 class SubscriptionData {
   /// Free-form JSON values about the device, such as its model. The backend
@@ -150,7 +150,7 @@ class SubscriptionService {
   ///   [recipientId]: calls [reregisterRecipient] for a new recipient id and
   ///   registers once more. Without it, the error is thrown.
   ///
-  /// Throws a [NotificationBackendException] if the backend refuses the
+  /// Throws a [PlingBuddyException] if the backend refuses the
   /// request (including an unknown application id, which is never retried)
   /// or can't be reached; the last sent token is then left as it was.
   Future<void> createUpdateSubscription({
@@ -168,7 +168,7 @@ class SubscriptionService {
           payload: getUpdatePayload(token: token, subscriptionData: subscriptionData),
         );
         return;
-      } on NotificationBackendException catch (error) {
+      } on PlingBuddyException catch (error) {
         final tokenTaken = token != null && error.hasErrorFor('provider_token');
         if (!error.isNotFound && !tokenTaken) rethrow;
         await _stateStore.setValue(key: subscriptionSPKey, value: null);
@@ -179,7 +179,7 @@ class SubscriptionService {
       await createSubscription(
         payload: getRegisterPayload(recipientId: recipientId, token: token, subscriptionData: subscriptionData),
       );
-    } on NotificationBackendException catch (error) {
+    } on PlingBuddyException catch (error) {
       final recipientUnknown = error.hasErrorFor('recipient_id') && !error.isInvalidApplication;
       if (!recipientUnknown || reregisterRecipient == null) rethrow;
 
@@ -193,7 +193,7 @@ class SubscriptionService {
   /// Registers a subscription with [payload] (see [getRegisterPayload]),
   /// stores its id and what was sent (see [isUpToDate]), and returns the id.
   ///
-  /// Throws a [NotificationBackendException] if the backend refuses the
+  /// Throws a [PlingBuddyException] if the backend refuses the
   /// request, can't be reached or answers without a uuid; nothing is stored then.
   Future<String> createSubscription({required Map<String, Object?> payload}) async {
     final response = await _client.send(
@@ -214,7 +214,7 @@ class SubscriptionService {
   /// Updates the subscription [subscriptionId] with [payload] (see
   /// [getUpdatePayload]) and stores what was sent (see [isUpToDate]).
   ///
-  /// Throws a [NotificationBackendException] if the backend refuses the
+  /// Throws a [PlingBuddyException] if the backend refuses the
   /// request or can't be reached; nothing is stored then.
   Future<void> updateSubscription({required String subscriptionId, required Map<String, Object?> payload}) async {
     await _client.send(
@@ -254,7 +254,7 @@ class SubscriptionService {
   /// for [applicationId] at [baseUrl] over [client], keeping its ids in [stateStore].
   ///
   /// [packageInfo] supplies the app version and [operatingSystemVersion] the
-  /// short OS version (see `NotificationBackendPlatform.getOperatingSystemVersion`)
+  /// short OS version (see `PlingBuddyPlatform.getOperatingSystemVersion`)
   /// sent with every subscription payload, as is [environment] if given: the
   /// APNs environment, `sandbox` or `production` (see [apnsEnvironmentFor]),
   /// which the backend requires on iOS and refuses on Android.

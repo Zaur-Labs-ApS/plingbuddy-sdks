@@ -1,4 +1,4 @@
-import 'package:notification_backend/notification_backend_platform_interface.dart';
+import 'package:plingbuddy/plingbuddy_platform_interface.dart';
 
 final _countryCode = RegExp(r'^[A-Za-z]{2}$');
 

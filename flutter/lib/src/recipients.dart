@@ -1,11 +1,11 @@
-import 'package:notification_backend/src/backend_client.dart';
-import 'package:notification_backend/src/common.dart';
-import 'package:notification_backend/notification_backend_platform_interface.dart';
-import 'package:notification_backend/src/notification_backend_exception.dart';
-import 'package:notification_backend/src/state_store.dart';
+import 'package:plingbuddy/src/backend_client.dart';
+import 'package:plingbuddy/src/common.dart';
+import 'package:plingbuddy/plingbuddy_platform_interface.dart';
+import 'package:plingbuddy/src/plingbuddy_exception.dart';
+import 'package:plingbuddy/src/state_store.dart';
 
 /// Optional profile fields of the recipient (the person using the app),
-/// passed to `NotificationBackend.init`. Fields left null aren't sent, so the
+/// passed to `PlingBuddy.init`. Fields left null aren't sent, so the
 /// backend keeps what it has.
 class RecipientData {
   /// The recipient's email address.
@@ -133,7 +133,7 @@ class RecipientService {
   /// If the backend no longer knows the stored recipient, it registers a new
   /// one once (see [reregisterRecipient]), which also forgets the subscription.
   ///
-  /// Throws a [NotificationBackendException] if the backend refuses the
+  /// Throws a [PlingBuddyException] if the backend refuses the
   /// request or can't be reached.
   Future<void> createUpdateRecipient({String? externalId, RecipientData? recipientData}) async {
     String? recipientId = await getRecipientId();
@@ -146,7 +146,7 @@ class RecipientService {
 
     try {
       await updateRecipient(recipientId: recipientId, payload: payload);
-    } on NotificationBackendException catch (error) {
+    } on PlingBuddyException catch (error) {
       if (!error.isNotFound) rethrow;
       await reregisterRecipient(externalId: externalId, recipientData: recipientData);
     }
@@ -161,7 +161,7 @@ class RecipientService {
   /// [externalId], or the backend no longer knows the stored recipient. The
   /// caller should then move the device to that user's recipient instead.
   ///
-  /// Throws a [NotificationBackendException] for any other refusal, or if
+  /// Throws a [PlingBuddyException] for any other refusal, or if
   /// the backend can't be reached; nothing is stored then either.
   Future<bool> claimRecipient({required String externalId, RecipientData? recipientData}) async {
     final recipientId = await getRecipientId();
@@ -172,7 +172,7 @@ class RecipientService {
         recipientId: recipientId,
         payload: getPayload(externalId: externalId, recipientData: recipientData),
       );
-    } on NotificationBackendException catch (error) {
+    } on PlingBuddyException catch (error) {
       if (error.errorCode == 'does_already_exist' || error.isNotFound) return false;
       rethrow;
     }
@@ -189,7 +189,7 @@ class RecipientService {
   /// deletes a recipient's subscriptions with it, so the subscription id is
   /// cleared too and the device has to be registered again.
   ///
-  /// Throws a [NotificationBackendException] if the registration fails.
+  /// Throws a [PlingBuddyException] if the registration fails.
   Future<String> reregisterRecipient({String? externalId, RecipientData? recipientData}) async {
     final payload = getPayload(externalId: externalId ?? await getExternalId(), recipientData: recipientData);
     await _stateStore.clear();
@@ -199,7 +199,7 @@ class RecipientService {
   /// Registers a recipient with [payload], stores its id and the
   /// `external_id` it was registered with, and returns the id.
   ///
-  /// Throws a [NotificationBackendException] if the backend refuses the
+  /// Throws a [PlingBuddyException] if the backend refuses the
   /// request, can't be reached or answers without a uuid; nothing is stored then.
   Future<String> createRecipient({required Map<String, Object?> payload}) async {
     final response = await _client.send(
@@ -218,7 +218,7 @@ class RecipientService {
 
   /// Updates the recipient [recipientId] with [payload].
   ///
-  /// Throws a [NotificationBackendException] if the backend refuses the
+  /// Throws a [PlingBuddyException] if the backend refuses the
   /// request or can't be reached.
   Future<void> updateRecipient({required Map<String, Object?> payload, required String recipientId}) async {
     await _client.send(

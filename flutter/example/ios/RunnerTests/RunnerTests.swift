@@ -4,7 +4,7 @@ import UserNotifications
 import XCTest
 
 
-@testable import notification_backend
+@testable import plingbuddy
 
 // Unit tests for the Swift side of the plugin. The notification center, the APNs
 // registration and the alert presenter are faked, so these run without a device or
@@ -35,9 +35,9 @@ class RunnerTests: XCTestCase {
   }
 
   /// A plugin using the fakes above, timing out token requests after `timeout`.
-  private func makePlugin(timeout: TimeInterval = 2) -> NotificationBackendPlugin {
-    var plugin: NotificationBackendPlugin!
-    plugin = NotificationBackendPlugin(
+  private func makePlugin(timeout: TimeInterval = 2) -> PlingBuddyPlugin {
+    var plugin: PlingBuddyPlugin!
+    plugin = PlingBuddyPlugin(
       notificationCenter: notificationCenter,
       registerForRemoteNotifications: { [unowned self] in
         registrationCalls += 1
@@ -54,7 +54,7 @@ class RunnerTests: XCTestCase {
   // MARK: - Method calls
 
   func testUnknownMethodIsNotImplemented() {
-    let plugin = NotificationBackendPlugin()
+    let plugin = PlingBuddyPlugin()
     let call = FlutterMethodCall(methodName: "getPlatformVersion", arguments: nil)
 
     let resultExpectation = expectation(description: "result block must be called")
@@ -66,7 +66,7 @@ class RunnerTests: XCTestCase {
   }
 
   func testGetOperatingSystemVersionReturnsTheShortSystemVersion() {
-    let plugin = NotificationBackendPlugin()
+    let plugin = PlingBuddyPlugin()
     let call = FlutterMethodCall(methodName: "getOperatingSystemVersion", arguments: nil)
 
     let resultExpectation = expectation(description: "result block must be called")
@@ -83,7 +83,7 @@ class RunnerTests: XCTestCase {
   // MARK: - getLocaleAndTimezone
 
   func testLocaleAndTimezoneTakesTheFirstPreferredLanguageAndTheRegion() {
-    let values = NotificationBackendPlugin.localeAndTimezone(
+    let values = PlingBuddyPlugin.localeAndTimezone(
       preferredLanguages: ["da-DK", "en-GB"],
       locale: Locale(identifier: "en_DK"),
       timeZone: TimeZone(identifier: "Europe/Copenhagen")!
@@ -93,7 +93,7 @@ class RunnerTests: XCTestCase {
   }
 
   func testLocaleAndTimezoneLeavesOutWhatIsMissing() {
-    let values = NotificationBackendPlugin.localeAndTimezone(
+    let values = PlingBuddyPlugin.localeAndTimezone(
       preferredLanguages: [],
       locale: Locale(identifier: "nb"),
       timeZone: TimeZone(identifier: "Europe/Oslo")!
@@ -103,7 +103,7 @@ class RunnerTests: XCTestCase {
   }
 
   func testGetLocaleAndTimezoneAnswersTheDevicesValues() {
-    let plugin = NotificationBackendPlugin()
+    let plugin = PlingBuddyPlugin()
     let call = FlutterMethodCall(methodName: "getLocaleAndTimezone", arguments: nil)
 
     let resultExpectation = expectation(description: "result block must be called")
@@ -120,7 +120,7 @@ class RunnerTests: XCTestCase {
 
   /// Sends `method` with `arguments` to a plugin on a queue in `directory` and returns its answer.
   private func callEventQueue(_ method: String, _ arguments: [String: Any?]?, directory: URL) -> Any? {
-    let plugin = NotificationBackendPlugin(eventQueue: { EventQueue(directory: directory) })
+    let plugin = PlingBuddyPlugin(eventQueue: { EventQueue(directory: directory) })
     var answer: Any?
     let resultExpectation = expectation(description: "result block must be called")
     plugin.handle(FlutterMethodCall(methodName: method, arguments: arguments as Any?)) { result in
@@ -133,7 +133,7 @@ class RunnerTests: XCTestCase {
 
   private func throwawayDirectory() -> URL {
     let directory = FileManager.default.temporaryDirectory
-      .appendingPathComponent("notification_backend_tests.\(UUID().uuidString)", isDirectory: true)
+      .appendingPathComponent("plingbuddy_tests.\(UUID().uuidString)", isDirectory: true)
     addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
     return directory
   }
@@ -178,7 +178,7 @@ class RunnerTests: XCTestCase {
   }
 
   func testEventQueueCallsWithoutADirectoryAreAnError() {
-    let plugin = NotificationBackendPlugin(eventQueue: { nil })
+    let plugin = PlingBuddyPlugin(eventQueue: { nil })
     let resultExpectation = expectation(description: "result block must be called")
 
     plugin.handle(FlutterMethodCall(methodName: "pendingEvents", arguments: nil)) { result in
@@ -217,10 +217,10 @@ class RunnerTests: XCTestCase {
   func testRegisterConnectsTheChannelAndTheApplicationDelegate() {
     let registrar = FakeRegistrar()
 
-    NotificationBackendPlugin.register(with: registrar)
+    PlingBuddyPlugin.register(with: registrar)
 
     XCTAssertEqual(registrar.methodCallDelegates.count, 1)
-    XCTAssertTrue(registrar.methodCallDelegates.first is NotificationBackendPlugin)
+    XCTAssertTrue(registrar.methodCallDelegates.first is PlingBuddyPlugin)
     // Without it, the didRegisterForRemoteNotifications callbacks never arrive.
     XCTAssertTrue(registrar.applicationDelegates.first === registrar.methodCallDelegates.first)
   }
@@ -229,7 +229,7 @@ class RunnerTests: XCTestCase {
 
   /// Sends `shareState` with `arguments` to `plugin` and returns its answer.
   @discardableResult
-  private func shareState(_ arguments: [String: Any?]?, plugin: NotificationBackendPlugin) -> Any? {
+  private func shareState(_ arguments: [String: Any?]?, plugin: PlingBuddyPlugin) -> Any? {
     let call = FlutterMethodCall(methodName: "shareState", arguments: arguments as Any?)
 
     var answer: Any?
@@ -244,7 +244,7 @@ class RunnerTests: XCTestCase {
 
   /// `shareState(_:plugin:)` on a new plugin on `store`, expecting success.
   private func shareState(_ arguments: [String: Any?]?, store: SharedStateStore?) {
-    XCTAssertNil(shareState(arguments, plugin: NotificationBackendPlugin(sharedStateStore: { store })))
+    XCTAssertNil(shareState(arguments, plugin: PlingBuddyPlugin(sharedStateStore: { store })))
   }
 
   private let validArguments: [String: Any?] = [
@@ -252,7 +252,7 @@ class RunnerTests: XCTestCase {
   ]
 
   private func makeSuite() -> (UserDefaults, SharedStateStore) {
-    let suiteName = "notification_backend_tests.\(UUID().uuidString)"
+    let suiteName = "plingbuddy_tests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suiteName)!
     addTeardownBlock { defaults.removePersistentDomain(forName: suiteName) }
     return (defaults, SharedStateStore(defaults: defaults))
@@ -284,7 +284,7 @@ class RunnerTests: XCTestCase {
     let (_, store) = makeSuite()
     let state = SharedState(applicationId: "application-id", baseUrl: "https://example.com/", subscriptionId: "kept")
     store.write(state)
-    let plugin = NotificationBackendPlugin(sharedStateStore: { store })
+    let plugin = PlingBuddyPlugin(sharedStateStore: { store })
 
     for arguments in [nil, ["applicationId": "application-id", "subscriptionId": "new"]] as [[String: Any?]?] {
       // An error, so Dart doesn't count the state as shared and sends it again.
@@ -302,7 +302,7 @@ class RunnerTests: XCTestCase {
   func testTheStoreIsCreatedOnTheFirstShareStateOnly() {
     let (_, store) = makeSuite()
     var created = 0
-    let plugin = NotificationBackendPlugin(sharedStateStore: {
+    let plugin = PlingBuddyPlugin(sharedStateStore: {
       created += 1
       return store
     })
@@ -331,30 +331,30 @@ class RunnerTests: XCTestCase {
   func testReadsTheDevelopmentEnvironment() throws {
     let data = try profile(entitlements: ["aps-environment": "development"])
 
-    XCTAssertEqual(NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile: data), "development")
+    XCTAssertEqual(PlingBuddyPlugin.apnsEnvironment(fromProvisioningProfile: data), "development")
   }
 
   func testReadsTheProductionEnvironment() throws {
     let data = try profile(entitlements: ["aps-environment": "production"])
 
-    XCTAssertEqual(NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile: data), "production")
+    XCTAssertEqual(PlingBuddyPlugin.apnsEnvironment(fromProvisioningProfile: data), "production")
   }
 
   func testAssumesProductionWithoutAProfile() {
     // App Store and TestFlight builds don't embed one.
-    XCTAssertEqual(NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile: nil), "production")
+    XCTAssertEqual(PlingBuddyPlugin.apnsEnvironment(fromProvisioningProfile: nil), "production")
   }
 
   func testAssumesProductionForAnUnreadableProfile() {
     let garbage = Data([0x00, 0x01, 0x02]) + Data("<plist>not really".utf8)
 
-    XCTAssertEqual(NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile: garbage), "production")
+    XCTAssertEqual(PlingBuddyPlugin.apnsEnvironment(fromProvisioningProfile: garbage), "production")
   }
 
   func testAssumesProductionWithoutThePushEntitlement() throws {
     let data = try profile(entitlements: ["get-task-allow": true])
 
-    XCTAssertEqual(NotificationBackendPlugin.apnsEnvironment(fromProvisioningProfile: data), "production")
+    XCTAssertEqual(PlingBuddyPlugin.apnsEnvironment(fromProvisioningProfile: data), "production")
   }
 
   func testSimulatorBuildsUseTheDevelopmentEnvironment() throws {
@@ -362,7 +362,7 @@ class RunnerTests: XCTestCase {
       throw XCTSkip("Only simulator builds ignore the provisioning profile")
     #endif
     let productionProfile = try profile(entitlements: ["aps-environment": "production"])
-    let plugin = NotificationBackendPlugin(provisioningProfile: { productionProfile })
+    let plugin = PlingBuddyPlugin(provisioningProfile: { productionProfile })
     let call = FlutterMethodCall(methodName: "getApnsEnvironment", arguments: nil)
 
     let resultExpectation = expectation(description: "result block must be called")
@@ -521,13 +521,13 @@ class RunnerTests: XCTestCase {
   func testTokenIsHexEncoded() {
     let deviceToken = Data([0x00, 0x0f, 0xa5, 0xff])
 
-    XCTAssertEqual(NotificationBackendPlugin.tokenString(from: deviceToken), "000fa5ff")
+    XCTAssertEqual(PlingBuddyPlugin.tokenString(from: deviceToken), "000fa5ff")
   }
 
   func testTokenKeepsEveryByte() {
     let deviceToken = Data((0..<32).map { UInt8($0) })
 
-    let token = NotificationBackendPlugin.tokenString(from: deviceToken)
+    let token = PlingBuddyPlugin.tokenString(from: deviceToken)
 
     XCTAssertEqual(token.count, 64)
     XCTAssertTrue(token.hasPrefix("000102"))
@@ -723,17 +723,17 @@ private final class FakeRegistrar: NSObject, FlutterPluginRegistrar {
 @MainActor
 class PermissionStatusTests: XCTestCase {
   func testMapsEachAuthorizationStatusToDartsNames() {
-    XCTAssertEqual(NotificationBackendPlugin.permissionStatus(.authorized), "granted")
-    XCTAssertEqual(NotificationBackendPlugin.permissionStatus(.ephemeral), "granted")
-    XCTAssertEqual(NotificationBackendPlugin.permissionStatus(.provisional), "provisional")
-    XCTAssertEqual(NotificationBackendPlugin.permissionStatus(.denied), "denied")
-    XCTAssertEqual(NotificationBackendPlugin.permissionStatus(.notDetermined), "notDetermined")
+    XCTAssertEqual(PlingBuddyPlugin.permissionStatus(.authorized), "granted")
+    XCTAssertEqual(PlingBuddyPlugin.permissionStatus(.ephemeral), "granted")
+    XCTAssertEqual(PlingBuddyPlugin.permissionStatus(.provisional), "provisional")
+    XCTAssertEqual(PlingBuddyPlugin.permissionStatus(.denied), "denied")
+    XCTAssertEqual(PlingBuddyPlugin.permissionStatus(.notDetermined), "notDetermined")
   }
 
   func testTheChannelMethodReadsTheNotificationCenterWithoutPrompting() async {
     let center = FakeNotificationCenter()
     center.status = .provisional
-    let plugin = NotificationBackendPlugin(notificationCenter: center)
+    let plugin = PlingBuddyPlugin(notificationCenter: center)
 
     let answer = await withCheckedContinuation { continuation in
       plugin.handle(FlutterMethodCall(methodName: "getPermissionStatus", arguments: nil)) { continuation.resume(returning: $0) }
@@ -751,7 +751,7 @@ class PermissionStatusTests: XCTestCase {
 @MainActor
 class NotificationCenterDelegateTests: XCTestCase {
   private var savedDelegate: NotificationCenterDelegate?
-  private var savedInstance: NotificationBackendPlugin?
+  private var savedInstance: PlingBuddyPlugin?
   private var savedEvents: AppNotificationEvents!
   private var directory: URL!
   private var queue: EventQueue!
@@ -770,13 +770,13 @@ class NotificationCenterDelegateTests: XCTestCase {
   override func setUp() async throws {
     // The host app's plugin installed the real one; tests start from none.
     savedDelegate = NotificationCenterDelegate.installed
-    savedInstance = NotificationBackendPlugin.notificationDelegateInstance
+    savedInstance = PlingBuddyPlugin.notificationDelegateInstance
     savedEvents = AppNotificationEvents.shared
     NotificationCenterDelegate.installed = nil
-    NotificationBackendPlugin.notificationDelegateInstance = nil
+    PlingBuddyPlugin.notificationDelegateInstance = nil
     ForegroundPresentation.showInForeground = nil
     directory = FileManager.default.temporaryDirectory
-      .appendingPathComponent("notification_backend_tests.\(UUID().uuidString)", isDirectory: true)
+      .appendingPathComponent("plingbuddy_tests.\(UUID().uuidString)", isDirectory: true)
     queue = EventQueue(directory: directory)
     AppNotificationEvents.shared = AppNotificationEvents(
       queue: queue,
@@ -787,7 +787,7 @@ class NotificationCenterDelegateTests: XCTestCase {
 
   override func tearDown() async throws {
     NotificationCenterDelegate.installed = savedDelegate
-    NotificationBackendPlugin.notificationDelegateInstance = savedInstance
+    PlingBuddyPlugin.notificationDelegateInstance = savedInstance
     AppNotificationEvents.shared = savedEvents
     ForegroundPresentation.showInForeground = nil
     try? FileManager.default.removeItem(at: directory)
@@ -842,7 +842,7 @@ class NotificationCenterDelegateTests: XCTestCase {
   func testRegisteringInstallsTheDelegate() {
     let center = FakeDelegateHolder()
 
-    NotificationBackendPlugin.register(NotificationBackendPlugin(), with: FakeRegistrar(), notificationCenter: center)
+    PlingBuddyPlugin.register(PlingBuddyPlugin(), with: FakeRegistrar(), notificationCenter: center)
 
     XCTAssertTrue(center.delegate is NotificationCenterDelegate)
   }
@@ -943,8 +943,8 @@ class NotificationCenterDelegateTests: XCTestCase {
     ForegroundPresentation.showInForeground = true
     var options: [UNNotificationPresentationOptions] = []
 
-    XCTAssertFalse(NotificationBackendPlugin.handleWillPresent(otherNotification) { options.append($0) })
-    XCTAssertTrue(NotificationBackendPlugin.handleWillPresent(serviceNotification) { options.append($0) })
+    XCTAssertFalse(PlingBuddyPlugin.handleWillPresent(otherNotification) { options.append($0) })
+    XCTAssertTrue(PlingBuddyPlugin.handleWillPresent(serviceNotification) { options.append($0) })
 
     XCTAssertEqual(options, [[.banner, .list, .sound, .badge]])
     XCTAssertEqual(queuedEventTypes(), ["displayed"])
@@ -954,8 +954,8 @@ class NotificationCenterDelegateTests: XCTestCase {
     var completions = 0
 
     let tap = UNNotificationDefaultActionIdentifier
-    XCTAssertFalse(NotificationBackendPlugin.handleDidReceive(otherNotification, actionIdentifier: tap) { completions += 1 })
-    XCTAssertTrue(NotificationBackendPlugin.handleDidReceive(serviceNotification, actionIdentifier: tap) { completions += 1 })
+    XCTAssertFalse(PlingBuddyPlugin.handleDidReceive(otherNotification, actionIdentifier: tap) { completions += 1 })
+    XCTAssertTrue(PlingBuddyPlugin.handleDidReceive(serviceNotification, actionIdentifier: tap) { completions += 1 })
 
     XCTAssertEqual(completions, 1)
     XCTAssertEqual(queuedEventTypes(), ["displayed", "opened"])
@@ -964,10 +964,10 @@ class NotificationCenterDelegateTests: XCTestCase {
   // MARK: - Calls FlutterAppDelegate passes on
 
   func testOnlyTheFirstInstanceAnswersWhileFlutterAppDelegateIsTheDelegate() {
-    let first = NotificationBackendPlugin()
-    let second = NotificationBackendPlugin()
-    NotificationBackendPlugin.register(first, with: FakeRegistrar(), notificationCenter: FakeDelegateHolder())
-    NotificationBackendPlugin.register(second, with: FakeRegistrar(), notificationCenter: FakeDelegateHolder())
+    let first = PlingBuddyPlugin()
+    let second = PlingBuddyPlugin()
+    PlingBuddyPlugin.register(first, with: FakeRegistrar(), notificationCenter: FakeDelegateHolder())
+    PlingBuddyPlugin.register(second, with: FakeRegistrar(), notificationCenter: FakeDelegateHolder())
     let flutterAppDelegate = FakeLifeCycleProvider()
 
     XCTAssertTrue(first.answersPassedOnNotificationCalls(delegate: flutterAppDelegate))
@@ -975,8 +975,8 @@ class NotificationCenterDelegateTests: XCTestCase {
   }
 
   func testDoesntAnswerCallsItsOwnDelegateForwarded() {
-    let plugin = NotificationBackendPlugin()
-    NotificationBackendPlugin.register(plugin, with: FakeRegistrar(), notificationCenter: FakeDelegateHolder())
+    let plugin = PlingBuddyPlugin()
+    PlingBuddyPlugin.register(plugin, with: FakeRegistrar(), notificationCenter: FakeDelegateHolder())
 
     XCTAssertFalse(plugin.answersPassedOnNotificationCalls(delegate: NotificationCenterDelegate.installed))
   }
@@ -984,7 +984,7 @@ class NotificationCenterDelegateTests: XCTestCase {
   // MARK: - setShowInForeground
 
   func testSetShowInForegroundStoresTheChoice() {
-    let plugin = NotificationBackendPlugin()
+    let plugin = PlingBuddyPlugin()
 
     XCTAssertNil(call(plugin, "setShowInForeground", ["show": true]))
     XCTAssertEqual(ForegroundPresentation.showInForeground, true)
@@ -994,7 +994,7 @@ class NotificationCenterDelegateTests: XCTestCase {
   }
 
   @discardableResult
-  private func call(_ plugin: NotificationBackendPlugin, _ method: String, _ arguments: Any?) -> Any? {
+  private func call(_ plugin: PlingBuddyPlugin, _ method: String, _ arguments: Any?) -> Any? {
     var answer: Any?
     plugin.handle(FlutterMethodCall(methodName: method, arguments: arguments)) { answer = $0 }
     return answer
@@ -1033,9 +1033,9 @@ class AppNotificationEventsTests: XCTestCase {
     StubURLProtocol.holdsRequests = false
     StubURLProtocol.requests = []
     directory = FileManager.default.temporaryDirectory
-      .appendingPathComponent("notification_backend_tests.\(UUID().uuidString)", isDirectory: true)
+      .appendingPathComponent("plingbuddy_tests.\(UUID().uuidString)", isDirectory: true)
     queue = EventQueue(directory: directory)
-    suiteName = "notification_backend_tests.\(UUID().uuidString)"
+    suiteName = "plingbuddy_tests.\(UUID().uuidString)"
     events = makeEvents(sharedStateStore: nil)
     savedEvents = AppNotificationEvents.shared
     ForegroundPresentation.showInForeground = nil
@@ -1210,7 +1210,7 @@ class AppNotificationEventsTests: XCTestCase {
     AppNotificationEvents.shared = events
     let center = FakeNotificationCenter()
     center.delivered = [notification()]
-    let plugin = NotificationBackendPlugin(notificationCenter: center)
+    let plugin = PlingBuddyPlugin(notificationCenter: center)
 
     let answer = await withCheckedContinuation { continuation in
       plugin.handle(

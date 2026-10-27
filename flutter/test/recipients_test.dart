@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:notification_backend/notification_backend_platform_interface.dart';
-import 'package:notification_backend/src/notification_backend_exception.dart';
-import 'package:notification_backend/src/recipients.dart';
-import 'package:notification_backend/src/state_store.dart';
+import 'package:plingbuddy/plingbuddy_platform_interface.dart';
+import 'package:plingbuddy/src/plingbuddy_exception.dart';
+import 'package:plingbuddy/src/recipients.dart';
+import 'package:plingbuddy/src/state_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/fake_backend.dart';
@@ -216,7 +216,7 @@ void main() {
 
         await expectLater(
           service.createRecipient(payload: {'application_id': applicationId}),
-          throwsA(isA<NotificationBackendException>()),
+          throwsA(isA<PlingBuddyException>()),
         );
         expect(await service.getRecipientId(), isNull);
       });
@@ -228,7 +228,7 @@ void main() {
 
         await expectLater(
           service.createRecipient(payload: {'application_id': applicationId}),
-          throwsA(isA<NotificationBackendException>()
+          throwsA(isA<PlingBuddyException>()
               .having((exception) => exception.hasErrorFor('application_id'), 'hasErrorFor', isTrue)),
         );
         expect(await service.getRecipientId(), isNull);
@@ -240,7 +240,7 @@ void main() {
         await setUpService();
         backend.answer('POST', '/recipients/register/', FakeBackend.networkError, times: 1);
 
-        await expectLater(service.createUpdateRecipient(), throwsA(isA<NotificationBackendException>()));
+        await expectLater(service.createUpdateRecipient(), throwsA(isA<PlingBuddyException>()));
         expect(backend.requestsTo('POST', '/recipients/register/'), hasLength(1));
         expect(await service.getRecipientId(), isNull);
       });
@@ -310,7 +310,7 @@ void main() {
           await setUpService(anonymousRecipient);
           backend.answer('PUT', '/update_info/', respond);
 
-          await expectLater(service.claimRecipient(externalId: 'user-1'), throwsA(isA<NotificationBackendException>()));
+          await expectLater(service.claimRecipient(externalId: 'user-1'), throwsA(isA<PlingBuddyException>()));
 
           expect(await service.getExternalId(), isNull);
         });
@@ -343,7 +343,7 @@ void main() {
         backend.answer('PUT', '/update_info/', () => FakeBackend.json(404, {'detail': 'Not found.'}));
         backend.answer('POST', '/recipients/register/', () => FakeBackend.json(500, {}));
 
-        await expectLater(service.createUpdateRecipient(), throwsA(isA<NotificationBackendException>()));
+        await expectLater(service.createUpdateRecipient(), throwsA(isA<PlingBuddyException>()));
         expect(backend.requestsTo('POST', '/recipients/register/'), hasLength(1));
         expect(await service.getRecipientId(), isNull);
       });
@@ -355,7 +355,7 @@ void main() {
 
         await expectLater(
           service.createUpdateRecipient(),
-          throwsA(isA<NotificationBackendException>()
+          throwsA(isA<PlingBuddyException>()
               .having((exception) => exception.isInvalidApplication, 'isInvalidApplication', isTrue)),
         );
         expect(backend.requestsTo('POST', ''), isEmpty);
@@ -368,7 +368,7 @@ void main() {
 
         await expectLater(
           service.createUpdateRecipient(),
-          throwsA(isA<NotificationBackendException>().having((exception) => exception.statusCode, 'statusCode', isNull)),
+          throwsA(isA<PlingBuddyException>().having((exception) => exception.statusCode, 'statusCode', isNull)),
         );
       });
     });

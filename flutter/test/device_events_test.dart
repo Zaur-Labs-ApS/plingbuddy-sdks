@@ -1,17 +1,17 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:notification_backend/notification_backend_platform_interface.dart';
-import 'package:notification_backend/src/device_events.dart';
-import 'package:notification_backend/src/events.dart';
-import 'package:notification_backend/src/state_store.dart';
+import 'package:plingbuddy/plingbuddy_platform_interface.dart';
+import 'package:plingbuddy/src/device_events.dart';
+import 'package:plingbuddy/src/events.dart';
+import 'package:plingbuddy/src/state_store.dart';
 
 import 'helpers/fake_backend.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late FakeNotificationBackendPlatform platform;
+  late FakePlingBuddyPlatform platform;
   late StateStore stateStore;
   late DeviceEventRecorder recorder;
   String? subscriptionId;
@@ -20,8 +20,8 @@ void main() {
 
   setUp(() async {
     DeviceEventRecorder.resetVisit();
-    platform = FakeNotificationBackendPlatform();
-    NotificationBackendPlatform.instance = platform;
+    platform = FakePlingBuddyPlatform();
+    PlingBuddyPlatform.instance = platform;
     useInMemoryPreferences({});
     stateStore = StateStore();
     await stateStore.load();
@@ -137,7 +137,7 @@ void main() {
       await recorder.checkPermission(openedAt);
 
       expect(reported.single.exception, isA<PlatformException>());
-      expect(reported.single.library, 'notification_backend');
+      expect(reported.single.library, 'plingbuddy');
 
       platform.queueEventError = null;
       await recorder.checkPermission(openedAt);

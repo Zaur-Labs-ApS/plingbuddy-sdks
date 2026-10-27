@@ -99,14 +99,14 @@ jobs:
 
       - name: Test plugin
         working-directory: flutter/example/android
-        run: ./gradlew :notification_backend:testDebugUnitTest
+        run: ./gradlew :plingbuddy:testDebugUnitTest
 
       - name: Upload test report
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: android-test-report
-          path: flutter/example/build/notification_backend/reports/tests/
+          path: flutter/example/build/plingbuddy/reports/tests/
 
   ios:
     name: iOS

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:notification_backend/src/state_store.dart';
+import 'package:plingbuddy/src/state_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/fake_backend.dart';

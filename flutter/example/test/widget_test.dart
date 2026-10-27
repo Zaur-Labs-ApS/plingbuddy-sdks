@@ -4,18 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:notification_backend/notification_backend.dart';
-import 'package:notification_backend/notification_backend_platform_interface.dart';
+import 'package:plingbuddy/plingbuddy.dart';
+import 'package:plingbuddy/plingbuddy_platform_interface.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
-import 'package:notification_backend_example/main.dart';
+import 'package:plingbuddy_example/main.dart';
 
-class FakeNotificationBackendPlatform
+class FakePlingBuddyPlatform
     with MockPlatformInterfaceMixin
-    implements NotificationBackendPlatform {
+    implements PlingBuddyPlatform {
   String? token;
 
   @override
@@ -66,14 +66,14 @@ class FakeNotificationBackendPlatform
 }
 
 void main() {
-  late FakeNotificationBackendPlatform platform;
+  late FakePlingBuddyPlatform platform;
   late List<http.Request> requests;
   late int failuresLeft;
   late http.Client backend;
 
   setUp(() {
-    platform = FakeNotificationBackendPlatform();
-    NotificationBackendPlatform.instance = platform;
+    platform = FakePlingBuddyPlatform();
+    PlingBuddyPlatform.instance = platform;
     SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
     PackageInfo.setMockInitialValues(
       appName: 'Example',
@@ -159,7 +159,7 @@ void main() {
 
     await startApp(tester);
 
-    expect(tester.takeException(), isA<NotificationBackendException>());
+    expect(tester.takeException(), isA<PlingBuddyException>());
     expect(find.textContaining('Using the service at'), findsOneWidget);
     expect(isEnabled(tester, 'Ask for permission'), isTrue);
     expect(recipientRegistrations(), hasLength(1));
@@ -202,7 +202,7 @@ void main() {
       await tester.pumpAndSettle();
     }, () => backend);
 
-    expect(tester.takeException(), isA<NotificationBackendException>());
+    expect(tester.takeException(), isA<PlingBuddyException>());
     expect(find.text('Signed in as user-1'), findsOneWidget);
     // The claim that failed.
     expect(recipientUpdates(), hasLength(1));

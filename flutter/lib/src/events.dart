@@ -1,8 +1,8 @@
 import 'dart:math';
 
-import 'package:notification_backend/notification_backend_platform_interface.dart';
-import 'package:notification_backend/src/backend_client.dart';
-import 'package:notification_backend/src/notification_backend_exception.dart';
+import 'package:plingbuddy/plingbuddy_platform_interface.dart';
+import 'package:plingbuddy/src/backend_client.dart';
+import 'package:plingbuddy/src/plingbuddy_exception.dart';
 
 /// The most events the backend takes in one request.
 const int maxEventsPerBatch = 100;
@@ -60,12 +60,12 @@ class EventService {
   /// 400, since sending it again would get the same answer. On any other
   /// failure the batch stays queued, and that endpoint's later batches wait for
   /// the next call; the other endpoint is still sent. The first such failure
-  /// is then thrown as a [NotificationBackendException]. A 429 (rate limited)
+  /// is then thrown as a [PlingBuddyException]. A 429 (rate limited)
   /// is such a failure: the events are kept, never dropped, and while the
   /// wait lasts the other endpoint fails without being sent.
   Future<void> sendQueued(Future<String?> Function() readSubscriptionId) async {
     if (await readSubscriptionId() == null) return;
-    final platform = NotificationBackendPlatform.instance;
+    final platform = PlingBuddyPlatform.instance;
 
     final pending = await platform.pendingEvents();
     // Read again after the snapshot: an id is stored before it's shared with
@@ -80,7 +80,7 @@ class EventService {
     ];
     if (replaced.isNotEmpty) await platform.removeEvents(replaced);
 
-    NotificationBackendException? firstFailure;
+    PlingBuddyException? firstFailure;
     for (final endpoint in eventEndpoints) {
       final events = [
         for (final event in pending)
@@ -102,7 +102,7 @@ class EventService {
             idempotent: true,
             budget: RequestBudget.events,
           );
-        } on NotificationBackendException catch (error) {
+        } on PlingBuddyException catch (error) {
           if (error.statusCode != 400) {
             firstFailure ??= error;
             break;

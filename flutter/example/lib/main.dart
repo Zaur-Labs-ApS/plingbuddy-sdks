@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:notification_backend/notification_backend.dart';
+import 'package:plingbuddy/plingbuddy.dart';
 
 /// The backend to register with, set with `--dart-define=BACKEND_URL=...`.
 /// An Android emulator reaches the host machine at `http://10.0.2.2:8000`.
@@ -32,7 +32,7 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
-  final NotificationBackend _notificationBackend = NotificationBackend();
+  final PlingBuddy _plingBuddy = PlingBuddy();
   final TextEditingController _externalIdController = TextEditingController();
 
   bool _ready = false;
@@ -48,7 +48,7 @@ class _MyAppState extends State<MyApp> {
 
   @override
   void dispose() {
-    _notificationBackend.dispose();
+    _plingBuddy.dispose();
     _externalIdController.dispose();
     super.dispose();
   }
@@ -56,7 +56,7 @@ class _MyAppState extends State<MyApp> {
   /// Connects without an external id, which keeps whichever user the device
   /// belongs to, or registers an anonymous recipient on first launch.
   Future<void> _connect() => _run(() async {
-        await _notificationBackend.init(applicationId: applicationId, baseUrl: backendUrl, fetchUserLocaleAndTimezone: true);
+        await _plingBuddy.init(applicationId: applicationId, baseUrl: backendUrl, fetchUserLocaleAndTimezone: true);
         _ready = true;
       });
 
@@ -66,7 +66,7 @@ class _MyAppState extends State<MyApp> {
     final externalId = _externalIdController.text.trim();
     if (externalId.isEmpty) return;
     await _run(() async {
-      await _notificationBackend.init(
+      await _plingBuddy.init(
         applicationId: applicationId,
         baseUrl: backendUrl,
         externalId: externalId,
@@ -79,17 +79,17 @@ class _MyAppState extends State<MyApp> {
   /// Moves the device to a new anonymous recipient. If that fails, the plugin
   /// remembers it, also across restarts, and finishes it before its next write.
   Future<void> _logout() => _run(() async {
-        await _notificationBackend.logout();
+        await _plingBuddy.logout();
         _signedInAs = null;
       });
 
-  Future<void> _askForPermission() => _run(() => _notificationBackend.askForPermission());
+  Future<void> _askForPermission() => _run(() => _plingBuddy.askForPermission());
 
   /// Runs [action], then refreshes the token.
   Future<void> _run(Future<void> Function() action) async {
     setState(() => _busy = true);
     await action();
-    final token = await _notificationBackend.getToken();
+    final token = await _plingBuddy.getToken();
 
     if (!mounted) return;
     setState(() {

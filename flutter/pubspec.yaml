@@ -1,7 +1,7 @@
-name: notification_backend
+name: plingbuddy
 description: "Registers a device with the notification service hosted by Zaur Labs and keeps its push token in sync, using APNs on iOS and FCM on Android."
 version: 0.0.1
-repository: https://github.com/Zaur-Labs-ApS/notification-sdks
+repository: https://github.com/Zaur-Labs-ApS/plingbuddy-sdks
 publish_to: none
 
 environment:
@@ -42,10 +42,10 @@ flutter:
   plugin:
     platforms:
       android:
-        package: dk.zaur.notification_backend
-        pluginClass: NotificationBackendPlugin
+        package: dk.zaur.plingbuddy
+        pluginClass: PlingBuddyPlugin
       ios:
-        pluginClass: NotificationBackendPlugin
+        pluginClass: PlingBuddyPlugin
 
   # To add assets to your plugin package, add an assets section, like this:
   # assets:

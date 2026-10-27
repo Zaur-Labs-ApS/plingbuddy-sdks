@@ -11,8 +11,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
-import 'package:notification_backend/notification_backend_platform_interface.dart';
-import 'package:notification_backend_example/main.dart';
+import 'package:plingbuddy/plingbuddy_platform_interface.dart';
+import 'package:plingbuddy_example/main.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -21,7 +21,7 @@ void main() {
 
   testWidgets('getToken is handled by the native plugin', (WidgetTester tester) async {
     // Throws MissingPluginException if the native side isn't registered.
-    final token = await NotificationBackendPlatform.instance.getToken().timeout(const Duration(seconds: 20));
+    final token = await PlingBuddyPlatform.instance.getToken().timeout(const Duration(seconds: 20));
 
     // Null until the user grants permission (and, on Android, until Firebase is configured).
     if (token != null) {
@@ -32,15 +32,15 @@ void main() {
   testWidgets('getToken never prompts', (WidgetTester tester) async {
     // Two calls in a row must both complete; a prompt would leave them waiting.
     final tokens = await Future.wait([
-      NotificationBackendPlatform.instance.getToken(),
-      NotificationBackendPlatform.instance.getToken(),
+      PlingBuddyPlatform.instance.getToken(),
+      PlingBuddyPlatform.instance.getToken(),
     ]).timeout(const Duration(seconds: 20));
 
     expect(tokens.first, tokens.last);
   });
 
   testWidgets('getOperatingSystemVersion returns a short version', (WidgetTester tester) async {
-    final version = await NotificationBackendPlatform.instance.getOperatingSystemVersion();
+    final version = await PlingBuddyPlatform.instance.getOperatingSystemVersion();
 
     expect(version, isNotNull);
     expect(version, isNotEmpty);
@@ -48,7 +48,7 @@ void main() {
   });
 
   testWidgets('getLocaleAndTimezone returns an IANA time zone name and a language', (WidgetTester tester) async {
-    final values = await NotificationBackendPlatform.instance.getLocaleAndTimezone();
+    final values = await PlingBuddyPlatform.instance.getLocaleAndTimezone();
 
     // An IANA name such as Europe/Copenhagen, or UTC/GMT on a bare simulator, not an abbreviation such as CEST.
     expect(values.timezone, matches(r'^([A-Za-z_]+(/[A-Za-z0-9_+-]+)+|UTC|GMT)$'));
@@ -56,7 +56,7 @@ void main() {
   });
 
   testWidgets('getApnsEnvironment names an APNs environment on iOS', (WidgetTester tester) async {
-    final environment = await NotificationBackendPlatform.instance.getApnsEnvironment();
+    final environment = await PlingBuddyPlatform.instance.getApnsEnvironment();
 
     expect(environment, anyOf('development', 'production'));
   }, skip: defaultTargetPlatform != TargetPlatform.iOS);
@@ -78,7 +78,7 @@ void main() {
   });
 
   testWidgets('unknown methods are not implemented', (WidgetTester tester) async {
-    const channel = MethodChannel('notification_backend');
+    const channel = MethodChannel('plingbuddy');
 
     await expectLater(
       channel.invokeMethod<void>('getPlatformVersion'),

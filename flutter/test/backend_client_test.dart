@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:notification_backend/src/backend_client.dart';
-import 'package:notification_backend/src/notification_backend_exception.dart';
+import 'package:plingbuddy/src/backend_client.dart';
+import 'package:plingbuddy/src/plingbuddy_exception.dart';
 
 import 'helpers/fake_backend.dart';
 
@@ -62,7 +62,7 @@ void main() {
 
       await expectLater(
         send(idempotent: true),
-        throwsA(isA<NotificationBackendException>().having((error) => error.statusCode, 'statusCode', 503)),
+        throwsA(isA<PlingBuddyException>().having((error) => error.statusCode, 'statusCode', 503)),
       );
       expect(backend.requests, hasLength(1 + instantRetryDelays.length));
     });
@@ -71,7 +71,7 @@ void main() {
       test('are not retried after $status', () async {
         backend.answer('POST', '/register/', () => FakeBackend.json(status, {}));
 
-        await expectLater(send(idempotent: true), throwsA(isA<NotificationBackendException>()));
+        await expectLater(send(idempotent: true), throwsA(isA<PlingBuddyException>()));
         expect(backend.requests, hasLength(1));
       });
     }
@@ -82,7 +82,7 @@ void main() {
       test('are not retried after $name, which the backend may have handled', () async {
         backend.answer('POST', '/register/', transientFailures[name]!);
 
-        await expectLater(send(idempotent: false), throwsA(isA<NotificationBackendException>()));
+        await expectLater(send(idempotent: false), throwsA(isA<PlingBuddyException>()));
         expect(backend.requests, hasLength(1));
       });
     }
@@ -97,7 +97,7 @@ void main() {
 
   group('rate limiting', () {
     final eventsUrl = Uri.parse('https://notifications.example.com/sdk/v1/events/devices/');
-    final isRateLimited = isA<NotificationBackendException>()
+    final isRateLimited = isA<PlingBuddyException>()
         .having((error) => error.isRateLimited, 'isRateLimited', isTrue);
 
     Future<http.Response> sendEvents() =>
@@ -226,7 +226,7 @@ void main() {
 
     await expectLater(
       send(idempotent: false),
-      throwsA(isA<NotificationBackendException>()
+      throwsA(isA<PlingBuddyException>()
           .having((error) => error.statusCode, 'statusCode', isNull)
           .having((error) => error.cause, 'cause', isA<TimeoutException>())),
     );

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:notification_backend/notification_backend_platform_interface.dart';
-import 'package:notification_backend/src/device_locale.dart';
+import 'package:plingbuddy/plingbuddy_platform_interface.dart';
+import 'package:plingbuddy/src/device_locale.dart';
 
 void main() {
   group('usableLocaleAndTimezone', () {

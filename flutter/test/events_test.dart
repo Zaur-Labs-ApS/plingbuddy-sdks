@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:notification_backend/notification_backend_platform_interface.dart';
-import 'package:notification_backend/src/events.dart';
-import 'package:notification_backend/src/notification_backend_exception.dart';
+import 'package:plingbuddy/plingbuddy_platform_interface.dart';
+import 'package:plingbuddy/src/events.dart';
+import 'package:plingbuddy/src/plingbuddy_exception.dart';
 
 import 'helpers/fake_backend.dart';
 
@@ -32,13 +32,13 @@ void main() {
 
   group('EventService', () {
     late FakeBackend backend;
-    late FakeNotificationBackendPlatform platform;
+    late FakePlingBuddyPlatform platform;
     late EventService service;
 
     setUp(() {
       backend = FakeBackend();
-      platform = FakeNotificationBackendPlatform();
-      NotificationBackendPlatform.instance = platform;
+      platform = FakePlingBuddyPlatform();
+      PlingBuddyPlatform.instance = platform;
       service = EventService(applicationId: applicationId, baseUrl: baseUrl, client: backend.backendClient());
     });
 
@@ -142,7 +142,7 @@ void main() {
 
       await expectLater(
         service.sendQueued(() async => subscriptionId),
-        throwsA(isA<NotificationBackendException>().having((error) => error.statusCode, 'statusCode', isNull)),
+        throwsA(isA<PlingBuddyException>().having((error) => error.statusCode, 'statusCode', isNull)),
       );
 
       expect(platform.queuedEvents, hasLength(1));
@@ -152,7 +152,7 @@ void main() {
       backend.answer('POST', '/events/devices/', () => FakeBackend.html(500));
       await queue('devices', deviceEvent('app_opened'));
 
-      await expectLater(service.sendQueued(() async => subscriptionId), throwsA(isA<NotificationBackendException>()));
+      await expectLater(service.sendQueued(() async => subscriptionId), throwsA(isA<PlingBuddyException>()));
 
       expect(platform.queuedEvents, hasLength(1));
     });
@@ -164,7 +164,7 @@ void main() {
       }
       await queue('devices', deviceEvent('app_opened'));
 
-      await expectLater(service.sendQueued(() async => subscriptionId), throwsA(isA<NotificationBackendException>()));
+      await expectLater(service.sendQueued(() async => subscriptionId), throwsA(isA<PlingBuddyException>()));
 
       expect(batchSizes('notifications'), [100]);
       expect(batchSizes('devices'), [1]);
@@ -181,7 +181,7 @@ void main() {
 
       await expectLater(
         service.sendQueued(() async => subscriptionId),
-        throwsA(isA<NotificationBackendException>()
+        throwsA(isA<PlingBuddyException>()
             .having((error) => error.retryAfter, 'retryAfter', const Duration(seconds: 30))),
       );
 
@@ -210,7 +210,7 @@ void main() {
       try {
         await backend.backendClient().send('POST', baseUrl.resolve('sdk/v1/events/$endpoint/'), body, idempotent: true);
         return 204;
-      } on NotificationBackendException catch (error) {
+      } on PlingBuddyException catch (error) {
         return error.statusCode!;
       }
     }

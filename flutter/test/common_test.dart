@@ -2,13 +2,13 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:notification_backend/src/common.dart';
-import 'package:notification_backend/src/notification_backend_exception.dart';
+import 'package:plingbuddy/src/common.dart';
+import 'package:plingbuddy/src/plingbuddy_exception.dart';
 
 import 'helpers/fake_backend.dart';
 
 Matcher throwsBackendException({int? statusCode, Map<String, Object?> errors = const {}}) {
-  return throwsA(isA<NotificationBackendException>()
+  return throwsA(isA<PlingBuddyException>()
       .having((exception) => exception.statusCode, 'statusCode', statusCode)
       .having((exception) => exception.errors, 'errors', errors));
 }
@@ -59,7 +59,7 @@ void main() {
     test('throws a rate-limited exception with the wait the backend asked for on 429', () {
       expect(
         checkedResponse(Future.value(FakeBackend.rateLimited(42))),
-        throwsA(isA<NotificationBackendException>()
+        throwsA(isA<PlingBuddyException>()
             .having((exception) => exception.isRateLimited, 'isRateLimited', isTrue)
             .having((exception) => exception.retryAfter, 'retryAfter', const Duration(seconds: 42))
             .having((exception) => exception.errors, 'errors', {'detail': 'Request was throttled.'})),
@@ -69,7 +69,7 @@ void main() {
     test('has no retryAfter for other refusals', () {
       expect(
         checkedResponse(Future.value(http.Response('', 503, headers: {'retry-after': '10'}))),
-        throwsA(isA<NotificationBackendException>()
+        throwsA(isA<PlingBuddyException>()
             .having((exception) => exception.isRateLimited, 'isRateLimited', isFalse)
             .having((exception) => exception.retryAfter, 'retryAfter', isNull)),
       );
@@ -80,7 +80,7 @@ void main() {
 
       expect(
         checkedResponse(request),
-        throwsA(isA<NotificationBackendException>()
+        throwsA(isA<PlingBuddyException>()
             .having((exception) => exception.statusCode, 'statusCode', isNull)
             .having((exception) => exception.cause, 'cause', isA<http.ClientException>())),
       );
@@ -133,9 +133,9 @@ void main() {
     });
   });
 
-  group('NotificationBackendException', () {
+  group('PlingBuddyException', () {
     test('tells which field the backend refused', () {
-      const exception = NotificationBackendException(
+      const exception = PlingBuddyException(
         'refused',
         statusCode: 400,
         errors: {'provider_token': 'Provider token is invalid.'},
@@ -147,25 +147,25 @@ void main() {
     });
 
     test('exposes the error code', () {
-      const exception = NotificationBackendException(
+      const exception = PlingBuddyException(
         'refused',
         statusCode: 400,
         errors: {'error': 'In use', 'error_code': 'does_already_exist'},
       );
 
       expect(exception.errorCode, 'does_already_exist');
-      expect(const NotificationBackendException('refused').errorCode, isNull);
+      expect(const PlingBuddyException('refused').errorCode, isNull);
     });
 
     test('recognizes not found', () {
-      expect(const NotificationBackendException('missing', statusCode: 404).isNotFound, isTrue);
+      expect(const PlingBuddyException('missing', statusCode: 404).isNotFound, isTrue);
     });
 
     test('recognizes rate limiting and says how long to wait', () {
-      const exception = NotificationBackendException('slow down', statusCode: 429, retryAfter: Duration(seconds: 30));
+      const exception = PlingBuddyException('slow down', statusCode: 429, retryAfter: Duration(seconds: 30));
 
       expect(exception.isRateLimited, isTrue);
-      expect(const NotificationBackendException('refused', statusCode: 400).isRateLimited, isFalse);
+      expect(const PlingBuddyException('refused', statusCode: 400).isRateLimited, isFalse);
       expect(exception.toString(), contains('retry after 30 s'));
     });
   });

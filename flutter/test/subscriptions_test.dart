@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:notification_backend/src/notification_backend_exception.dart';
-import 'package:notification_backend/src/subscriptions.dart';
-import 'package:notification_backend/src/state_store.dart';
+import 'package:plingbuddy/src/plingbuddy_exception.dart';
+import 'package:plingbuddy/src/subscriptions.dart';
+import 'package:plingbuddy/src/state_store.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -239,7 +239,7 @@ void main() {
 
         await expectLater(
           service.createUpdateSubscription(recipientId: 'recipient', token: 'new-token'),
-          throwsA(isA<NotificationBackendException>()),
+          throwsA(isA<PlingBuddyException>()),
         );
         expect(backend.requestsTo('POST', ''), isEmpty);
         expect(await service.getLastSeenToken(), 'old-token');
@@ -253,7 +253,7 @@ void main() {
 
         await expectLater(
           service.createUpdateSubscription(recipientId: 'recipient', token: null),
-          throwsA(isA<NotificationBackendException>()),
+          throwsA(isA<PlingBuddyException>()),
         );
         expect(backend.requestsTo('POST', '/subscriptions/register/'), hasLength(1));
       });
@@ -320,7 +320,7 @@ void main() {
 
         await expectLater(
           serviceWith('staging').createUpdateSubscription(recipientId: 'recipient', token: 'device-token'),
-          throwsA(isA<NotificationBackendException>().having((error) => error.hasErrorFor('environment'), 'environment error', isTrue)),
+          throwsA(isA<PlingBuddyException>().having((error) => error.hasErrorFor('environment'), 'environment error', isTrue)),
         );
         expect(await stateStore.getValue(key: subscriptionSPKey), isNull);
       });
@@ -454,7 +454,7 @@ void main() {
               return 'new-recipient';
             },
           ),
-          throwsA(isA<NotificationBackendException>()),
+          throwsA(isA<PlingBuddyException>()),
         );
         expect(backend.requestsTo('POST', '/subscriptions/register/'), hasLength(2));
         expect(reregisterCalls, 1);
@@ -472,7 +472,7 @@ void main() {
             recipientId: 'recipient',
             reregisterRecipient: () async => fail('must not re-register the recipient'),
           ),
-          throwsA(isA<NotificationBackendException>()
+          throwsA(isA<PlingBuddyException>()
               .having((exception) => exception.isInvalidApplication, 'isInvalidApplication', isTrue)),
         );
         expect(backend.requestsTo('POST', '/subscriptions/register/'), hasLength(1));
@@ -484,7 +484,7 @@ void main() {
 
         await expectLater(
           service.createUpdateSubscription(recipientId: 'deleted-recipient'),
-          throwsA(isA<NotificationBackendException>()
+          throwsA(isA<PlingBuddyException>()
               .having((exception) => exception.hasErrorFor('recipient_id'), 'hasErrorFor', isTrue)),
         );
       });
@@ -495,7 +495,7 @@ void main() {
 
         await expectLater(
           service.createUpdateSubscription(recipientId: 'recipient', token: 'device-token'),
-          throwsA(isA<NotificationBackendException>()),
+          throwsA(isA<PlingBuddyException>()),
         );
         expect(await service.getSubscriptionId(), isNull);
         expect(await service.getLastSeenToken(), isNull);
@@ -508,7 +508,7 @@ void main() {
         backend.answer('POST', '/subscriptions/register/', () => FakeBackend.json(201, {}));
 
         final payload = service.getRegisterPayload(recipientId: 'recipient', token: 'device-token');
-        await expectLater(service.createSubscription(payload: payload), throwsA(isA<NotificationBackendException>()));
+        await expectLater(service.createSubscription(payload: payload), throwsA(isA<PlingBuddyException>()));
         expect(await service.getSubscriptionId(), isNull);
         expect(await service.getLastSeenToken(), isNull);
       });

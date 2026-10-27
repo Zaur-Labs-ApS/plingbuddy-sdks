@@ -1,4 +1,4 @@
-group = "dk.zaur.notification_backend"
+group = "dk.zaur.plingbuddy"
 version = "1.0-SNAPSHOT"
 
 buildscript {
@@ -31,7 +31,7 @@ plugins {
 val mockitoAgent: Configuration = configurations.create("mockitoAgent")
 
 android {
-    namespace = "dk.zaur.notification_backend"
+    namespace = "dk.zaur.plingbuddy"
 
     compileSdk = 36
 
