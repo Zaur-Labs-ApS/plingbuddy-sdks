@@ -26,7 +26,7 @@ dependencies:
   notification_backend:
     git:
       url: https://github.com/Zaur-Labs-ApS/notification-sdks.git
-      path: flutter/notification_backend
+      path: flutter
 ```
 
 ## iOS setup

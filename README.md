@@ -4,7 +4,7 @@ Client SDKs for the notification backend, the notification service Zaur Labs hos
 
 | SDK | Path | Platforms |
 |---|---|---|
-| Flutter plugin `notification_backend` | [`flutter/notification_backend`](flutter/notification_backend) | iOS (APNs), Android (FCM) |
+| Flutter plugin `notification_backend` | [`flutter`](flutter) | iOS (APNs), Android (FCM) |
 
 See each SDK's README for setup, usage and the data it sends.
 

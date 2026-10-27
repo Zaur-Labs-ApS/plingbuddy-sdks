@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Client SDKs for the notification backend, one directory per platform or framework. `README.md` is the overview and `LICENSE` is MIT (Zaur Labs ApS).
 
-Currently only `flutter/notification_backend/` exists, a Flutter plugin:
+Currently only `flutter/` exists, a Flutter plugin:
 - Dart in `lib/` (public API in `notification_backend.dart`, internals in `lib/src/`).
 - Android in `android/`.
 - iOS in `ios/`: a Swift package in `ios/notification_backend/` (`Package.swift`, the plugin in `Sources/notification_backend/`, the Notification Service Extension helper in `Sources/notification_backend_extension/`), and `ios/notification_backend.podspec` and `ios/notification_backend_extension.podspec` building the same files.
@@ -101,7 +101,7 @@ When it runs:
 
 Settings and conventions:
 - Permissions are `contents: read`, and each job has a `timeout-minutes`.
-- Flutter is pinned via `FLUTTER_VERSION` (3.41.7, matching the plugin's `flutter: '>=3.41.0'` constraint), and all paths are relative to `flutter/notification_backend`.
+- Flutter is pinned via `FLUTTER_VERSION` (3.41.7, matching the plugin's `flutter: '>=3.41.0'` constraint), and all paths are relative to `flutter`.
 - Actions are pinned by commit SHA with the version in a trailing comment; keep that style when bumping.
 - Every `actions/checkout` step sets `persist-credentials: false`, since no job runs authenticated git commands.
 
