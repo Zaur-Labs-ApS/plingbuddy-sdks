@@ -341,6 +341,18 @@ void main() {
       });
     }
 
+    test('registers with the production service when no base URL is given', () async {
+      platform.token = 'device-token';
+      useInMemoryPreferences();
+
+      await backend.run(() => plingBuddy.init(applicationId: applicationId));
+
+      expect(backend.requests.map((request) => request.url.toString()), [
+        'https://app.plingbuddy.com/sdk/v1/subscriptions/recipients/register/',
+        'https://app.plingbuddy.com/sdk/v1/subscriptions/register/',
+      ]);
+    });
+
     test('forwards the language as given', () async {
       await init(recipientData: RecipientData(language: 'pt-BR'));
 

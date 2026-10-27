@@ -51,6 +51,13 @@ class PlingBuddy {
         _requestTimeout = requestTimeout,
         _retryDelays = retryDelays;
 
+  /// PlingBuddy's production service, the default `baseUrl` of [init].
+  static const productionUrl = 'https://app.plingbuddy.com/';
+
+  /// PlingBuddy's staging service, for trying an app against test data. Pass
+  /// it as `baseUrl` to [init].
+  static const stagingUrl = 'https://staging.plingbuddy.com/';
+
   final http.Client? _httpClient;
   final Duration _requestTimeout;
   final List<Duration> _retryDelays;
@@ -138,7 +145,9 @@ class PlingBuddy {
   /// A registered subscription is updated on every call, even when nothing
   /// changed, so the backend sees that the device is still in use.
   ///
-  /// [baseUrl] is the backend's root, which may include a path prefix such as
+  /// [baseUrl] is the service's root and defaults to [productionUrl]. Pass
+  /// [stagingUrl] to use PlingBuddy's staging service, or a local development
+  /// instance's URL. It may include a path prefix such as
   /// `https://example.com/push`; the SDK's endpoints are resolved under it.
   /// [subscriptionData] is sent with every subscription write until the next
   /// [init], and sent again on its own when it changes.
@@ -196,7 +205,7 @@ class PlingBuddy {
   /// a [baseUrl] that isn't a URL, it reports that and does nothing else.
   Future<void> init({
     required String applicationId,
-    required String baseUrl,
+    String baseUrl = productionUrl,
     String? externalId,
     RecipientData? recipientData,
     SubscriptionData? subscriptionData,
@@ -220,7 +229,7 @@ class PlingBuddy {
 
   Future<void> _init({
     required String applicationId,
-    required String baseUrl,
+    String baseUrl = productionUrl,
     required String? externalId,
     required RecipientData? recipientData,
     required SubscriptionData? subscriptionData,

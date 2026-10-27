@@ -11,7 +11,8 @@ let package = Package(
         .iOS("15.0")
     ],
     products: [
-        // Flutter refers to plugin libraries by their hyphenated name.
+        // Flutter refers to a plugin's library by the plugin's name, with any
+        // underscores as hyphens.
         .library(name: "plingbuddy", targets: ["plingbuddy"]),
         // For the app's Notification Service Extension, which can't link Flutter.
         .library(name: "plingbuddy-extension", targets: ["plingbuddy_extension"]),

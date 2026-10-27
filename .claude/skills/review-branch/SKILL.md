@@ -1,11 +1,11 @@
 ---
 name: review-branch
-description: Review the current branch of the notification SDKs against main for correctness and concurrency bugs, backend contract mismatches, repo conventions, and stale docs, privacy manifests or missing tests. Use when a piece of work is finished, before reporting it as done, or when asked to review the branch.
+description: Review the current branch of the PlingBuddy SDKs against main for correctness and concurrency bugs, backend contract mismatches, repo conventions, and stale docs, privacy manifests or missing tests. Use when a piece of work is finished, before reporting it as done, or when asked to review the branch.
 ---
 
 # Review the branch
 
-Review everything the current branch changes compared with `main`, in this repo (`notification-sdks`), and report verified findings. One reviewer subagent reads the change; you verify each finding yourself before reporting it.
+Review everything the current branch changes compared with `main`, in this repo (`plingbuddy-sdks`), and report verified findings. One reviewer subagent reads the change; you verify each finding yourself before reporting it.
 
 ## 1. Collect the change
 
@@ -30,7 +30,7 @@ The brief, covering four areas:
 - Anything that sends, deletes or retries: can it loop, duplicate where duplicates aren't harmless, or delete the wrong thing?
 
 **Backend contract**
-- The backend is the sibling repo `../notification-backend` (read only; never edit it). Compare payloads, paths and status handling with its `SDK_CHANGELOG.md` (Unreleased entries included), `src/subscriptions/api/v1/sdk/`, `src/events/api/v1/sdk/` and the models, and with the contract in the root `CLAUDE.md`.
+- The backend is the sibling repo `../plingbuddy` (read only; never edit it). Compare payloads, paths and status handling with its `SDK_CHANGELOG.md` (Unreleased entries included), `src/subscriptions/api/v1/sdk/`, `src/events/api/v1/sdk/` and the models, and with the contract in the root `CLAUDE.md`.
 - Field names, required vs optional fields, `null` vs `""`, the 400s keyed by field name (key off the field, never the message text), 200 vs 201, 204 with no body, batch limits.
 - Push payload handling (`notification_id`, data-only FCM, APNs `mutable-content`).
 
@@ -43,9 +43,9 @@ The brief, covering four areas:
 
 **Docs, privacy and tests**
 - Both `CLAUDE.md` files still describe how the code works after the change (architecture, channel methods, testing patterns, contract table), and nothing they say is now wrong.
-- User docs (`flutter/README.md`) don't suggest app owners run the backend, and don't invent its production URL.
+- User docs (`flutter/README.md`) don't suggest app owners run the backend, and use only PlingBuddy's documented URLs (`PlingBuddy.productionUrl`, the default, and `PlingBuddy.stagingUrl`).
 - `PrivacyInfo.xcprivacy` (plugin and extension) declares any data the SDK now sends by itself, and any new required-reason API.
-- New behaviour has tests on each platform it touches, including the failure paths; tests use the existing fakes (`FakeBackend`, `FakeNotificationBackendPlatform`, the Kotlin and Swift fakes) rather than the network.
+- New behaviour has tests on each platform it touches, including the failure paths; tests use the existing fakes (`FakeBackend`, `FakePlingBuddyPlatform`, the Kotlin and Swift fakes) rather than the network.
 
 ## 3. Verify every finding yourself
 

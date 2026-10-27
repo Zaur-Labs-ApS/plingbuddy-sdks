@@ -1,13 +1,13 @@
-# notification_backend
+# PlingBuddy Flutter SDK
 
-Flutter plugin that registers a device with the notification backend, the notification service Zaur Labs hosts for applications, and keeps the device's push token in sync.
+The Flutter plugin `plingbuddy` registers a device with PlingBuddy, the notification service hosted by Zaur Labs, and keeps the device's push token in sync.
 
 - On iOS it uses APNs directly, with no Firebase.
 - On Android it uses Firebase Cloud Messaging (FCM).
 
 The plugin:
 - asks the user for notification permission. If the user turned notifications off for good, it offers to open the app's settings instead.
-- registers a *recipient* (the person using the app) and a *subscription* (this device and its push token) with the backend.
+- registers a *recipient* (the person using the app) and a *subscription* (this device and its push token) with PlingBuddy.
 - sends the token again whenever it changes, when notifications are turned on or off in system Settings, and when the app or OS version changes.
 - updates the subscription on every `init()`, even when nothing changed, so the service can see which devices are still in use.
 - can move the device from one user to another, for example when users sign in and out.
@@ -23,9 +23,9 @@ The package isn't on pub.dev. Depend on it from git:
 
 ```yaml
 dependencies:
-  notification_backend:
+  plingbuddy:
     git:
-      url: https://github.com/Zaur-Labs-ApS/notification-sdks.git
+      url: https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git
       path: flutter
 ```
 
@@ -56,14 +56,14 @@ Which setup you need depends on what else in your app uses that delegate:
 Setting the delegate yourself replaces the plugin's. Let the plugin answer for the service's notifications first:
 
 ```swift
-import notification_backend
+import plingbuddy
 
 func userNotificationCenter(
   _ center: UNUserNotificationCenter,
   willPresent notification: UNNotification,
   withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
 ) {
-  if NotificationBackendPlugin.handleWillPresent(notification, withCompletionHandler: completionHandler) { return }
+  if PlingBuddyPlugin.handleWillPresent(notification, withCompletionHandler: completionHandler) { return }
   completionHandler([.banner, .list, .sound])  // other senders' notifications
 }
 
@@ -72,7 +72,7 @@ func userNotificationCenter(
   didReceive response: UNNotificationResponse,
   withCompletionHandler completionHandler: @escaping () -> Void
 ) {
-  if NotificationBackendPlugin.handleDidReceive(response, withCompletionHandler: completionHandler) { return }
+  if PlingBuddyPlugin.handleDidReceive(response, withCompletionHandler: completionHandler) { return }
   completionHandler()  // other senders' notifications
 }
 ```
@@ -89,7 +89,7 @@ The fix is to make your `AppDelegate` the delegate before the plugins register. 
 import Flutter
 import UIKit
 import UserNotifications
-import notification_backend
+import plingbuddy
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
@@ -108,7 +108,7 @@ import notification_backend
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    if NotificationBackendPlugin.handleWillPresent(notification, withCompletionHandler: completionHandler) { return }
+    if PlingBuddyPlugin.handleWillPresent(notification, withCompletionHandler: completionHandler) { return }
     super.userNotificationCenter(center, willPresent: notification, withCompletionHandler: completionHandler)
   }
 
@@ -117,7 +117,7 @@ import notification_backend
     didReceive response: UNNotificationResponse,
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
-    if NotificationBackendPlugin.handleDidReceive(response, withCompletionHandler: completionHandler) { return }
+    if PlingBuddyPlugin.handleDidReceive(response, withCompletionHandler: completionHandler) { return }
     super.userNotificationCenter(center, didReceive: response, withCompletionHandler: completionHandler)
   }
 }
@@ -129,7 +129,7 @@ If your app registers its plugins elsewhere, for example in `didInitializeImplic
 
 Optional. Notifications show without it, but then the service never learns that they arrived.
 
-A Notification Service Extension is a small separate program in your app that iOS runs for each push before showing it. The service's pushes ask for it (`"mutable-content": 1`) and carry a `notification_id`. The SDK's helper, `NotificationBackendExtension`, shows them unchanged and tells the service the notification was received, which only an extension can do while the app isn't running. It waits for that for at most 3 seconds before handing the notification to iOS; what isn't sent by then is sent when the app next opens.
+A Notification Service Extension is a small separate program in your app that iOS runs for each push before showing it. The service's pushes ask for it (`"mutable-content": 1`) and carry a `notification_id`. The SDK's helper, `PlingBuddyExtension`, shows them unchanged and tells the service the notification was received, which only an extension can do while the app isn't running. It waits for that for at most 3 seconds before handing the notification to iOS; what isn't sent by then is sent when the app next opens.
 
 A Flutter plugin can't add an extension to your app, so you add it in Xcode. The helper doesn't depend on Flutter, which extensions can't link. The extension reads this device's subscription from an *App Group*, a storage area your app and its extension share, where the plugin keeps it up to date.
 
@@ -147,7 +147,7 @@ A Flutter plugin can't add an extension to your app, so you add it in Xcode. The
 
      Do the same for `Release` and `Profile`.
 4. **Add an App Group.** In *Signing & Capabilities*, add the *App Groups* capability to **both** the Runner and the extension target, with the same group, for example `group.com.example.myapp`.
-5. **Tell the SDK the group.** Add the key `NotificationBackendAppGroup`, with the group id as its value, to **both** `Runner/Info.plist` and the extension's `Info.plist`.
+5. **Tell the SDK the group.** Add the key `PlingBuddyAppGroup`, with the group id as its value, to **both** `Runner/Info.plist` and the extension's `Info.plist`.
 6. **Link the helper.**
    - With CocoaPods, add the extension target to `ios/Podfile`, outside the `Runner` target so it doesn't get Flutter, then run `flutter build ios --config-only` or `pod install`:
 
@@ -155,32 +155,32 @@ A Flutter plugin can't add an extension to your app, so you add it in Xcode. The
      target 'NotificationService' do
        use_frameworks!
 
-       pod 'notification_backend_extension', :path => '.symlinks/plugins/notification_backend/ios'
+       pod 'plingbuddy_extension', :path => '.symlinks/plugins/plingbuddy/ios'
      end
      ```
 
-   - With Swift Package Manager, run `flutter build ios --config-only` first, so Xcode knows the plugin's package. Then, in the extension target's *General → Frameworks and Libraries*, click *+* and add `notification-backend-extension`.
+   - With Swift Package Manager, run `flutter build ios --config-only` first, so Xcode knows the plugin's package. Then, in the extension target's *General → Frameworks and Libraries*, click *+* and add `plingbuddy-extension`.
 7. **Forward pushes to the helper.** Replace the extension's `NotificationService.swift` with:
 
    ```swift
    import UserNotifications
-   import notification_backend_extension
+   import plingbuddy_extension
 
    class NotificationService: UNNotificationServiceExtension {
-     private let notificationBackend = NotificationBackendExtension()
+     private let plingBuddy = PlingBuddyExtension()
 
      override func didReceive(
        _ request: UNNotificationRequest,
        withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
      ) {
-       if !notificationBackend.didReceive(request, withContentHandler: contentHandler) {
+       if !plingBuddy.didReceive(request, withContentHandler: contentHandler) {
          // Not from the notification service; handle other senders' pushes here.
          contentHandler(request.content)
        }
      }
 
      override func serviceExtensionTimeWillExpire() {
-       notificationBackend.serviceExtensionTimeWillExpire()
+       plingBuddy.serviceExtensionTimeWillExpire()
      }
    }
    ```
@@ -189,7 +189,7 @@ A Flutter plugin can't add an extension to your app, so you add it in Xcode. The
 
 To check it, run the app on a device, put it in the background and send a test notification from the dashboard. It should show as before, and the dashboard should count it as received. In Console.app, select the device and filter on the process name of the extension to see it run.
 
-If `NotificationBackendAppGroup` is missing, the plugin doesn't share anything, and the extension still shows the notification but reports nothing. If the key is set but the App Group isn't in a target's capabilities or provisioning profile, that target logs `notification_backend: can't open the App Group …` once per process.
+If `PlingBuddyAppGroup` is missing, the plugin doesn't share anything, and the extension still shows the notification but reports nothing. If the key is set but the App Group isn't in a target's capabilities or provisioning profile, that target logs `plingbuddy: can't open the App Group …` once per process.
 
 ## Android setup
 
@@ -228,24 +228,24 @@ The notification service sends Android *data messages*, which Android doesn't sh
 - **Turned off:** nothing is shown while notifications, or the plugin's channel, are turned off for the app.
 - **In the foreground:** shown, unless `init()` was given `showNotificationsInForeground: false`.
 - **Pictures:** a notification with a picture shows it when expanded. The picture is downloaded over https only, at most 5 MB and within 5 seconds; otherwise the notification is shown without it.
-- **Tapping** opens the app's launch activity, with the notification's id in the `dk.zaur.notification_backend.notification_id` intent extra. A running app gets the intent in `onNewIntent`, and native activities on top of the launch activity are closed. The plugin reports the tap when that activity is a Flutter activity.
+- **Tapping** opens the app's launch activity, with the notification's id in the `dk.zaur.plingbuddy.notification_id` intent extra. A running app gets the intent in `onNewIntent`, and native activities on top of the launch activity are closed. The plugin reports the tap when that activity is a Flutter activity.
 - **Only the service's messages** are shown: those whose `data` has a `notification_id`. Messages from other senders, including ones with a `notification` block, are left to the app.
 
 ### Channel, icon and colour
 
-The plugin posts to one notification channel, `notification_backend_default`, named "Notifications" (translated to Danish, Swedish, Norwegian, Finnish and German) with high importance: a heads-up banner with sound. It's created once the user allows notifications through `askForPermission()`, or else with the first notification. After that, only the user can change its importance, in the system settings.
+The plugin posts to one notification channel, `plingbuddy_default`, named "Notifications" (translated to Danish, Swedish, Norwegian, Finnish and German) with high importance: a heads-up banner with sound. It's created once the user allows notifications through `askForPermission()`, or else with the first notification. After that, only the user can change its importance, in the system settings.
 
 To change the name, the small icon or the accent colour, define a resource with the same name in your app's `android/app/src/main/res/`:
 
 ```xml
 <!-- values/strings.xml, plus values-da/strings.xml etc. for translations -->
-<string name="notification_backend_channel_name">News</string>
+<string name="plingbuddy_channel_name">News</string>
 
 <!-- values/colors.xml; the default, transparent, means no accent colour -->
-<color name="notification_backend_color">#FF1E88E5</color>
+<color name="plingbuddy_color">#FF1E88E5</color>
 ```
 
-The small icon is `drawable/notification_backend_ic_notification`, a white bell by default. Replace it with a vector drawable of the same name in `res/drawable/` (in Android Studio: *New → Vector Asset*). Android draws only the icon's shape, from its transparency, so it must be white on transparent; a full-colour launcher icon shows as a white square.
+The small icon is `drawable/plingbuddy_ic_notification`, a white bell by default. Replace it with a vector drawable of the same name in `res/drawable/` (in Android Studio: *New → Vector Asset*). Android draws only the icon's shape, from its transparency, so it must be white on transparent; a full-colour launcher icon shows as a white square.
 
 ### Using firebase_messaging too
 
@@ -257,12 +257,12 @@ Android delivers FCM messages to only one messaging service per app. The `fireba
 package <your package>
 
 import com.google.firebase.messaging.RemoteMessage
-import dk.zaur.notification_backend.NotificationBackendMessaging
+import dk.zaur.plingbuddy.PlingBuddyMessaging
 import io.flutter.plugins.firebase.messaging.FlutterFirebaseMessagingService
 
 class AppMessagingService : FlutterFirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
-        NotificationBackendMessaging.handleMessage(this, message)
+        PlingBuddyMessaging.handleMessage(this, message)
     }
 }
 ```
@@ -280,7 +280,7 @@ Then declare it in `android/app/src/main/AndroidManifest.xml` and remove both pl
             </intent-filter>
         </service>
         <service
-            android:name="dk.zaur.notification_backend.NotificationBackendMessagingService"
+            android:name="dk.zaur.plingbuddy.PlingBuddyMessagingService"
             tools:node="remove" />
         <service
             android:name="io.flutter.plugins.firebase.messaging.FlutterFirebaseMessagingService"
@@ -291,26 +291,25 @@ Then declare it in `android/app/src/main/AndroidManifest.xml` and remove both pl
 
 This was checked against `firebase_messaging` 15.2.10. The service's messages also reach your `onMessage` and `onBackgroundMessage` handlers. If those show notifications themselves, skip messages whose `data` has a `notification_id`, or users get them twice.
 
-Any other SDK with its own messaging service works the same way: call `NotificationBackendMessaging.handleMessage(context, message)` from the one service you keep. It blocks while a picture loads, so call it from `onMessageReceived` or another background thread. It returns `false` for a message that isn't the service's, or has no title or body, which the plugin left alone.
+Any other SDK with its own messaging service works the same way: call `PlingBuddyMessaging.handleMessage(context, message)` from the one service you keep. It blocks while a picture loads, so call it from `onMessageReceived` or another background thread. It returns `false` for a message that isn't the service's, or has no title or body, which the plugin left alone.
 
 ## Usage
 
-Zaur Labs provides your application's `applicationId` and the service's URL, which you pass as `baseUrl`. The examples below use a placeholder for the URL.
+Zaur Labs provides your application's `applicationId`. The plugin talks to PlingBuddy's production service unless you pass another `baseUrl` (see [Staging](#staging)).
 
 ```dart
-import 'package:notification_backend/notification_backend.dart';
+import 'package:plingbuddy/plingbuddy.dart';
 
-final notificationBackend = NotificationBackend();
+final plingBuddy = PlingBuddy();
 
 // At startup. Without an externalId the device keeps whichever user it
 // belongs to; on first launch an anonymous recipient is registered.
-await notificationBackend.init(
+await plingBuddy.init(
   applicationId: '<your application id>',
-  baseUrl: '<service URL provided by Zaur Labs>',
 );
 
 // When the app wants to offer notifications. Returns whether the device is subscribed.
-final subscribed = await notificationBackend.askForPermission(
+final subscribed = await plingBuddy.askForPermission(
   // Optional texts for the dialog shown when notifications were turned off before.
   settingsTitle: 'Notifications are off',
   settingsMessage: 'Open Settings to turn them on.',
@@ -319,12 +318,24 @@ final subscribed = await notificationBackend.askForPermission(
 );
 ```
 
+### Staging
+
+To try your app against PlingBuddy's staging service, with an `applicationId` from staging, pass its URL:
+
+```dart
+await plingBuddy.init(
+  applicationId: '<your staging application id>',
+  baseUrl: PlingBuddy.stagingUrl, // https://staging.plingbuddy.com/
+);
+```
+
+Ids the device stored for one service aren't used on another: switching between staging and production registers the device again.
+
 ### Notifications while the app is open
 
 ```dart
-await notificationBackend.init(
+await plingBuddy.init(
   applicationId: '<your application id>',
-  baseUrl: '<service URL provided by Zaur Labs>',
   showNotificationsInForeground: true,
 );
 ```
@@ -336,9 +347,8 @@ Without it, each platform keeps its default: Android shows the service's notific
 Pass the app's own user id as `externalId` once it's known:
 
 ```dart
-await notificationBackend.init(
+await plingBuddy.init(
   applicationId: '<your application id>',
-  baseUrl: '<service URL provided by Zaur Labs>',
   externalId: 'user-42',
   recipientData: RecipientData(
     email: 'jane@example.com',
@@ -358,7 +368,7 @@ await notificationBackend.init(
 - If `logout()` fails, the plugin remembers it, also across launches. It tries again by itself, and the next `init()`, `askForPermission()` or sync on resume finishes the logout before sending anything. An `init()` with an `externalId` replaces it, since moving to that user also leaves the previous one.
 
 ```dart
-await notificationBackend.logout();
+await plingBuddy.logout();
 ```
 
 ### Country, language and time zone
@@ -366,9 +376,8 @@ await notificationBackend.logout();
 Pass `fetchUserLocaleAndTimezone: true` to have the plugin read the recipient's country, language and time zone from the device, instead of filling them into `RecipientData` yourself:
 
 ```dart
-await notificationBackend.init(
+await plingBuddy.init(
   applicationId: '<your application id>',
-  baseUrl: '<service URL provided by Zaur Labs>',
   fetchUserLocaleAndTimezone: true,
 );
 ```
@@ -385,9 +394,8 @@ await notificationBackend.init(
 ### Device properties
 
 ```dart
-await notificationBackend.init(
+await plingBuddy.init(
   applicationId: '<your application id>',
-  baseUrl: '<service URL provided by Zaur Labs>',
   subscriptionData: SubscriptionData(deviceProperties: {'model': 'Pixel 9'}),
 );
 ```
@@ -398,11 +406,11 @@ The backend merges `metadata` and `deviceProperties` into what it already has, s
 
 ### Errors
 
-The plugin never throws, so it can't crash your app. `init()`, `askForPermission()`, `logout()` and `getToken()` always return, and every error goes to `FlutterError.onError` with `library == 'notification_backend'`, where apps usually log or report errors:
+The plugin never throws, so it can't crash your app. `init()`, `askForPermission()`, `logout()` and `getToken()` always return, and every error goes to `FlutterError.onError` with `library == 'plingbuddy'`, where apps usually log or report errors:
 
 - Being offline and being rate limited by the service happen in normal use, so they're reported as `silent`. By default they're only printed in debug builds.
 - A server error from the service (HTTP 5xx) is reported normally. It's the service's, not the app's, and the plugin sends the write again by itself.
-- Everything else is reported normally too, and is a mistake to fix in the app: a wrong application id (`NotificationBackendException.isInvalidApplication`), another refusal from the service, or calling `askForPermission()` or `logout()` before `init()` (a `StateError`).
+- Everything else is reported normally too, and is a mistake to fix in the app: a wrong application id (`PlingBuddyException.isInvalidApplication`), another refusal from the service, or calling `askForPermission()` or `logout()` before `init()` (a `StateError`).
 - `askForPermission()` still returns whether permission was granted when sending the subscription failed. It returns false if `init()` was never called.
 - If the user granted permission, the plugin sends the subscription again by itself. A denial that couldn't be sent isn't sent again: without a push token there's nothing to find the device by. The service learns about the device only when the app calls `askForPermission()` again at a later point, for example the next time the user reaches the place where the app offers notifications. The system won't prompt again after a denial, so that call shows the dialog offering the app's settings.
 - `getToken()` returns null if the native side fails.
@@ -410,7 +418,7 @@ The plugin never throws, so it can't crash your app. `init()`, `askForPermission
 The plugin sends a failed write again by itself while the app runs. It sends what the latest `init()` asked for, not an older call's values:
 
 - Within one call, it retries a transient failure once or twice, and recovers from records the service no longer knows.
-- The service rate limits requests and answers how long to wait. It's a `NotificationBackendException` with `isRateLimited` and `retryAfter`. The plugin sends nothing more of that kind until the wait has passed, then sends again.
+- The service rate limits requests and answers how long to wait. It's a `PlingBuddyException` with `isRateLimited` and `retryAfter`. The plugin sends nothing more of that kind until the wait has passed, then sends again.
 - When the service can't be reached or has a server error, it tries again after 30 seconds, then waits twice as long each time, up to 15 minutes.
 - A refusal that would happen again, such as a wrong application id, isn't sent again.
 - When the app comes back to the foreground, the plugin finishes a sign-in or logout that failed and sends the subscription if it changed. The recipient's data waits for the plugin's next try or the next `init()`.
@@ -420,8 +428,8 @@ To act on the errors yourself, wrap the handler that is already set, so a crash 
 ```dart
 final previousOnError = FlutterError.onError;
 FlutterError.onError = (details) {
-  if (details.library == 'notification_backend' && !details.silent) {
-    // E.g. (details.exception as NotificationBackendException).isInvalidApplication
+  if (details.library == 'plingbuddy' && !details.silent) {
+    // E.g. (details.exception as PlingBuddyException).isInvalidApplication
     // for a wrong application id.
   }
   previousOnError?.call(details);
@@ -432,7 +440,7 @@ FlutterError.onError = (details) {
 
 `dispose()` stops the resume sync, stops the plugin sending failed writes and events again by itself, and closes the HTTP client the instance created. A write still running when it's called isn't sent again if it fails. Call `init()` again before using the instance after that.
 
-You can also pass your own `http.Client` (`NotificationBackend(httpClient: ...)`), along with `requestTimeout` and `retryDelays`.
+You can also pass your own `http.Client` (`PlingBuddy(httpClient: ...)`), along with `requestTimeout` and `retryDelays`.
 
 ## Events
 
@@ -460,7 +468,7 @@ Limits to know when reading the numbers:
 
 ## Privacy
 
-The plugin sends data to the notification service Zaur Labs hosts, at `baseUrl`. The service processes it on the app owner's behalf, as a service provider, to deliver the app's notifications. The data falls into two groups.
+The plugin sends data to PlingBuddy, the notification service hosted by Zaur Labs, at `baseUrl` (by default `https://app.plingbuddy.com/`). The service processes it on the app owner's behalf, as a service provider, to deliver the app's notifications. The data falls into two groups.
 
 **Collected automatically** once `init()` is called. The SDK declares this itself on iOS:
 
@@ -512,11 +520,11 @@ When a notification has a picture, the device downloads it from the picture's UR
 
 Add the app-provided data you send, such as email or user id. Firebase Cloud Messaging has its own data practices; see Firebase's documentation for what to declare for it.
 
-Use the `https` URL Zaur Labs provides, so the data is encrypted in transit.
+Both PlingBuddy URLs use `https`, so the data is encrypted in transit.
 
 ### Your privacy policy
 
-Your app's privacy policy should say that this data is sent to the notification service Zaur Labs hosts, which processes it on your behalf to deliver the app's notifications. With `fetchUserLocaleAndTimezone: true`, also name the country, language and time zone. Today the service stores them with the recipient and shows them to you in its dashboard; it doesn't yet use them to choose which notifications a user gets or when. Describe that use in your policy once you rely on it.
+Your app's privacy policy should say that this data is sent to PlingBuddy, the notification service hosted by Zaur Labs, which processes it on your behalf to deliver the app's notifications. With `fetchUserLocaleAndTimezone: true`, also name the country, language and time zone. Today the service stores them with the recipient and shows them to you in its dashboard; it doesn't yet use them to choose which notifications a user gets or when. Describe that use in your policy once you rely on it.
 
 ## License
 

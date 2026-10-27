@@ -1,6 +1,6 @@
-# notification_backend_example
+# plingbuddy_example
 
-A small app for trying the `notification_backend` plugin against the notification service.
+A small app for trying the PlingBuddy Flutter SDK (`plingbuddy`) against PlingBuddy, the notification service hosted by Zaur Labs.
 
 - It connects on start, without an external id.
 - It asks for notification permission and shows the push token.
@@ -11,11 +11,11 @@ A small app for trying the `notification_backend` plugin against the notificatio
 
 ```sh
 flutter run \
-  --dart-define=BACKEND_URL=<service URL> \
+  --dart-define=BACKEND_URL=https://staging.plingbuddy.com/ \
   --dart-define=APPLICATION_ID=<application id provided by Zaur Labs>
 ```
 
-- `BACKEND_URL` is the hosted service's URL, provided by Zaur Labs. It defaults to `http://localhost:8000`, a local development instance of the service for working on the SDK; an Android emulator reaches that at `http://10.0.2.2:8000`.
+- `BACKEND_URL` is the service's URL: `https://staging.plingbuddy.com/` for staging or `https://app.plingbuddy.com/` for production. It defaults to `http://localhost:8000`, a local development instance of the service for working on the SDK; an Android emulator reaches that at `http://10.0.2.2:8000`.
 - `APPLICATION_ID` defaults to an application in that local development instance.
 
 ## Getting real tokens

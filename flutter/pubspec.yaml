@@ -1,5 +1,5 @@
 name: plingbuddy
-description: "Registers a device with the notification service hosted by Zaur Labs and keeps its push token in sync, using APNs on iOS and FCM on Android."
+description: "Registers a device with PlingBuddy, the notification service hosted by Zaur Labs, and keeps its push token in sync, using APNs on iOS and FCM on Android."
 version: 0.0.1
 repository: https://github.com/Zaur-Labs-ApS/plingbuddy-sdks
 publish_to: none

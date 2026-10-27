@@ -1,10 +1,10 @@
-# notification-sdks
+# plingbuddy-sdks
 
-Client SDKs for the notification backend, the notification service Zaur Labs hosts for applications. They register a device and its push token with the service, keep them in sync, and report what happens to the service's notifications on the device.
+Client SDKs for PlingBuddy, the notification service hosted by Zaur Labs. They register a device and its push token with the service, keep them in sync, and report what happens to the service's notifications on the device.
 
 | SDK | Path | Platforms |
 |---|---|---|
-| Flutter plugin `notification_backend` | [`flutter`](flutter) | iOS (APNs), Android (FCM) |
+| PlingBuddy Flutter SDK (plugin `plingbuddy`) | [`flutter`](flutter) | iOS (APNs), Android (FCM) |
 
 See each SDK's README for setup, usage and the data it sends.
 
