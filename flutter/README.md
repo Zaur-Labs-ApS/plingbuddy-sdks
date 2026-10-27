@@ -329,7 +329,7 @@ await plingBuddy.init(
 );
 ```
 
-Ids the device stored for one service aren't used on another: switching between staging and production registers the device again.
+Pass it on every `init()` call, including the ones in the examples below, such as signing a user in: a call without `baseUrl` uses production. Ids the device stored for one service aren't used on another, so switching between staging and production, also by a call that leaves `baseUrl` out, registers the device again.
 
 ### Notifications while the app is open
 

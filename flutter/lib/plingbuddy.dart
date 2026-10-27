@@ -146,8 +146,9 @@ class PlingBuddy {
   /// changed, so the backend sees that the device is still in use.
   ///
   /// [baseUrl] is the service's root and defaults to [productionUrl]. Pass
-  /// [stagingUrl] to use PlingBuddy's staging service. It may include a path
-  /// prefix such as
+  /// [stagingUrl] to use PlingBuddy's staging service, on every call: a call
+  /// without it switches to production, which discards the ids stored for
+  /// staging. It may include a path prefix such as
   /// `https://example.com/push`; the SDK's endpoints are resolved under it.
   /// [subscriptionData] is sent with every subscription write until the next
   /// [init], and sent again on its own when it changes.
