@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Transparent means no accent colour. Apps override it with a colour of the same name. -->
-    <color name="notification_backend_color">#00000000</color>
-</resources>

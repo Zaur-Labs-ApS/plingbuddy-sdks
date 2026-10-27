@@ -4,25 +4,27 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository layout
 
-Client SDKs for the notification backend, one directory per platform or framework. `README.md` is the overview and `LICENSE` is MIT (Zaur Labs ApS).
+Client SDKs for PlingBuddy, the notification service hosted by Zaur Labs, one directory per platform or framework. `README.md` is the overview and `LICENSE` is MIT (Zaur Labs ApS).
 
-Currently only `flutter/notification_backend/` exists, a Flutter plugin:
-- Dart in `lib/` (public API in `notification_backend.dart`, internals in `lib/src/`).
+Currently only `flutter/` exists: the PlingBuddy Flutter SDK, the Flutter plugin `plingbuddy`:
+- Dart in `lib/` (public API in `plingbuddy.dart`, internals in `lib/src/`).
 - Android in `android/`.
-- iOS in `ios/`: a Swift package in `ios/notification_backend/` (`Package.swift`, the plugin in `Sources/notification_backend/`, the Notification Service Extension helper in `Sources/notification_backend_extension/`), and `ios/notification_backend.podspec` and `ios/notification_backend_extension.podspec` building the same files.
+- iOS in `ios/`: a Swift package in `ios/plingbuddy/` (`Package.swift`, the plugin in `Sources/plingbuddy/`, the Notification Service Extension helper in `Sources/plingbuddy_extension/`), and `ios/plingbuddy.podspec` and `ios/plingbuddy_extension.podspec` building the same files.
 - The example app in `example/`.
 
 The plugin has its own `README.md` (user docs, including the privacy disclosures) and `CLAUDE.md` (commands and architecture).
 
 ## The backend
 
-The backend is a notification service that Zaur Labs hosts for applications. App owners don't run it: they get an application id and the service URL from Zaur Labs, and user-facing docs must say so.
+PlingBuddy is a notification service that Zaur Labs hosts for applications; "the backend" below is its Django code. App owners don't run it: they get an application id from Zaur Labs, and user-facing docs must say so.
 
-Its code lives in the sibling repo `../notification-backend`, which has its own `CLAUDE.md`. It's a Django 6 / DRF app on Python 3.14. For SDK work it runs locally in Docker (`docker compose up`), with Postgres 18 and Redis, serving on `:8000`.
+It runs in two environments: production at `https://app.plingbuddy.com/`, the SDKs' default, and staging at `https://staging.plingbuddy.com/`.
+
+Its code lives in the sibling repo `../plingbuddy`, which has its own `CLAUDE.md`. It's a Django 6 / DRF app on Python 3.14. For SDK work it runs locally in Docker (`docker compose up`), with Postgres 18 and Redis, serving on `:8000`.
 
 When an SDK change touches a payload or path, check the backend's `src/subscriptions/api/v1/sdk/` (serializers, views) and `src/subscriptions/models.py`, or for events `src/events/api/v1/sdk/` and `src/events/models.py`. Its OpenAPI schema is served at `/sdk/v1/schema/`, with Swagger UI at `/sdk/v1/docs/`.
 
-Change the backend from its own session. A personal, gitignored `.claude/settings.local.json` can add `../notification-backend` as an additional directory and deny `Edit` on it, plus `Read`/`Edit` of its `.env` files. That's local setup, not part of the repo, so don't count on it being there.
+Change the backend from its own session. A personal, gitignored `.claude/settings.local.json` can add `../plingbuddy` as an additional directory and deny `Edit` on it, plus `Read`/`Edit` of its `.env` files. That's local setup, not part of the repo, so don't count on it being there.
 
 Data is nested as organization → application → recipient (a person) → subscription (a device). Each application has one connection per provider, `apple` (APNs) or `firebase` (FCM).
 
@@ -101,7 +103,7 @@ When it runs:
 
 Settings and conventions:
 - Permissions are `contents: read`, and each job has a `timeout-minutes`.
-- Flutter is pinned via `FLUTTER_VERSION` (3.41.7, matching the plugin's `flutter: '>=3.41.0'` constraint), and all paths are relative to `flutter/notification_backend`.
+- Flutter is pinned via `FLUTTER_VERSION` (3.41.7, matching the plugin's `flutter: '>=3.41.0'` constraint), and all paths are relative to `flutter`.
 - Actions are pinned by commit SHA with the version in a trailing comment; keep that style when bumping.
 - Every `actions/checkout` step sets `persist-credentials: false`, since no job runs authenticated git commands.
 
