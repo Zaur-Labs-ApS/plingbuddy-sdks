@@ -88,9 +88,15 @@ public final class EventReporter {
   private let sharedStateStore: SharedStateStore?
   private let sender: EventSender
 
-  /// Creates a reporter on `queue` and `sharedStateStore`, either of which is
-  /// nil when the process can't open the App Group.
-  init(queue: EventQueue?, sharedStateStore: SharedStateStore?, sender: EventSender = EventSender()) {
+  /// Creates a reporter that queues events in `queue`, stamps them with the
+  /// subscription in `sharedStateStore`, and sends them with `sender`.
+  ///
+  /// Either store is nil when the process can't open the App Group: without a
+  /// queue events are sent once but not queued, and without shared state they
+  /// are only queued, unstamped, for Dart to send. Public because the plugin, a
+  /// separate module under Swift Package Manager, creates its reporter with
+  /// its own queue.
+  public init(queue: EventQueue?, sharedStateStore: SharedStateStore?, sender: EventSender = EventSender()) {
     self.queue = queue
     self.sharedStateStore = sharedStateStore
     self.sender = sender
