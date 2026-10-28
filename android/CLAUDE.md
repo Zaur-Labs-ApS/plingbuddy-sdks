@@ -25,6 +25,7 @@ All from this directory.
 - The Android Gradle Plugin and Kotlin versions in `build.gradle.kts` match the Flutter example's (`../flutter/example/android/settings.gradle.kts`), which includes this build; change them together.
 - The example's `applicationId` is the Flutter example's, `dk.zaur.notification_backend_example`, so the same local `google-services.json` (kept out of git) gives it real tokens. The two examples replace each other on a device.
 - The example applies the google-services plugin only when `example/google-services.json` exists, so CI and clones still build; the SDK then gets no FCM token.
+- **A local backend sees the emulator's requests with the host `10.0.2.2`.** Unless its `ALLOWED_HOSTS` has it, Django answers `400` (`DisallowedHost`), which the SDK reports as `request_refused` and stops until the next `initialize`. Either add it there, or run `adb reverse tcp:8000 tcp:8000` and use `-PbackendUrl=http://localhost:8000/`.
 - `HttpURLConnection` follows the app's network security config, so a plain-http local backend (`http://10.0.2.2:8000/` from the emulator) needs cleartext allowed. The example's debug build allows it for every host (`example/src/debug/res/xml/network_security_config.xml`); without it, sends fail with a `CLEARTEXT` error in `adb logcat -s plingbuddy`.
 
 ## Layout
@@ -133,7 +134,6 @@ Deliberate choices that reviews shouldn't raise again.
   - A push token names the device: any installation sending a known token takes it from the row holding it, a live installation included, and that device gets no campaigns until its next check-in takes it back.
   - A push token claims an unclaimed import's device row and history once (first come, first served), never its user. An import is only claimed by an installation's first call.
   - An app with imported devices that doesn't pass its user to `initialize` moves its claimed device through a new anonymous recipient once.
-  - The credentials are in the state file in `noBackupFilesDir`, which Auto Backup and device transfer leave out (design 4.1).
 - Each Kotlin file that logs declares its own private `TAG = "plingbuddy"` instead of sharing one constant.
 - The event queue has no lock, so two senders can send the same event, and two adds at the cap can each drop an old event. The backend accepts duplicates.
 - The event queue orders and expires events by the device clock at creation.

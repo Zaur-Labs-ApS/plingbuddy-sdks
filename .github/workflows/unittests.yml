@@ -208,8 +208,8 @@ jobs:
             exit 1
           fi
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
-          xcrun simctl boot "$udid" || true
-          xcrun simctl bootstatus "$udid"
+          # Boots it if it's shut down and waits until it's ready; a failed boot fails the step.
+          xcrun simctl bootstatus "$udid" -b
 
       # The root Swift package: the SDK's tests, the conformance scenarios
       # included, then both products on their own, the extension's with the

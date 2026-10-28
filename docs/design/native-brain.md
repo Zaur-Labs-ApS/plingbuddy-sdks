@@ -454,7 +454,7 @@ The phases run one after the other.
 - **CI** keeps the root `CLAUDE.md` design: no `paths` filters, because Flutter, Android and iOS are required checks and a workflow skipped by a filter never reports them.
   - The `Changes` job's pathspec widens to `android/`, `ios/`, `flutter/` and `Package.swift` with Markdown excluded, plus `spec/` with its Markdown, and the workflow file.
   - The job names stay **Flutter**, **Android** and **iOS**, so the "Require checks" ruleset doesn't change. The Android job runs `android/`'s tests and the plugin's. The iOS job runs the SDK's tests, the two root-package builds, and the CocoaPods build and `RunnerTests` through the Flutter example.
-  - Each job gets its own working directory.
+  - The Flutter steps keep the workflow's `flutter` working directory; the native SDK steps set their own (`android/`, or the repository root for the Swift package).
   - It keeps the other root `CLAUDE.md` conventions: the triggers (pull requests to `main`, pushes to `main`, `workflow_dispatch`), the concurrency groups (cancel PR runs, never `main` runs), the `FLUTTER_VERSION` pin, SHA-pinned actions with version comments, `persist-credentials: false`, `contents: read`, and `timeout-minutes`.
   - It's checked with `actionlint`, and the Flutter and Android jobs with `act`, with the main checkout's `.actrc` settings passed as flags.
 - **Docs**:

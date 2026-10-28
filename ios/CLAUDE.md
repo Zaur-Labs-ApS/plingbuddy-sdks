@@ -12,7 +12,8 @@ The PlingBuddy iOS SDK: the Swift brain that registers a device with PlingBuddy 
 The Swift package's manifest is `../Package.swift` (Swift Package Manager reads one only at the repository root), with its targets in `Sources/` and `Tests/` here. From the repository root:
 
 ```sh
-xcodebuild test -scheme PlingBuddySDK-Package -destination 'platform=iOS Simulator,name=<an installed iPhone>' -derivedDataPath .build/DerivedData
+xcrun simctl bootstatus <simulator id> -b
+xcodebuild test -scheme PlingBuddySDK-Package -destination 'id=<simulator id>' -parallel-testing-enabled NO -derivedDataPath .build/DerivedData
 xcodebuild test ... -only-testing:PlingBuddySDKTests/ConformanceTests
 PLINGBUDDY_SCENARIO=<name> xcodebuild test ... -only-testing:PlingBuddySDKTests/ConformanceTests   # one scenario
 xcodebuild build -scheme PlingBuddySDK -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/DerivedData
@@ -28,6 +29,7 @@ xcodebuild build -workspace PlingBuddyExample.xcworkspace -scheme PlingBuddyExam
 
 - **Sandbox:** `xcodebuild`, `xcrun simctl` and `pod` write outside the project, and the simulator service is blocked by the Claude Code sandbox, so they run outside it.
 - **Temporary directories:** commands run with and without the sandbox see different `$TMPDIR`s.
+- **Boot first, no parallel testing:** otherwise `xcodebuild` tests on a fresh clone of the simulator, which has hung without booting and otherwise adds about a minute. CI does the same. Pick an iPhone on a recent runtime; `xcrun simctl list devices available` lists the oldest runtime first.
 - **One run at a time:** don't edit sources while an `xcodebuild test` is running; it compiles whatever is there.
 - **Example project:** the targets and files of `example/PlingBuddyExample.xcodeproj` are added with the `xcodeproj` Ruby gem that CocoaPods ships (a throwaway script in the scratchpad), never by hand-editing `project.pbxproj`. Its `new_target` links `Foundation.framework` by a hardcoded SDK path; remove that.
 - **Example ids:** the example uses the Flutter example's bundle ids (`dk.zaur.notificationapp`, `.NotificationService`) and App Group (`group.dk.zaur.notificationapp`), because the Apple App ID and provisioning profile are tied to them. It sets no `DEVELOPMENT_TEAM`; pick your own team in Xcode to run on a device, and don't commit it. The two examples replace each other on a device.
