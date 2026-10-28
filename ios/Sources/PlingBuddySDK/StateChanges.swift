@@ -5,6 +5,7 @@ import PlingBuddyExtension
 // SDK, not the extension module, which only reads the state.
 
 extension Record {
+  /// Forgets every entry, because they belonged to a user who's gone.
   func clear() {
     fields.removeAll()
     metadata.removeAll()
@@ -21,6 +22,7 @@ extension Record {
 }
 
 extension State {
+  /// The next dirty mark: a counter, so marking a key again is never mistaken for an unchanged one.
   func newMark() -> Int64 {
     nextMark += 1
     return nextMark
@@ -39,6 +41,7 @@ extension State {
     markWholeRecordDirty()
   }
 
+  /// Marks every entry dirty, for a recipient on the backend that may not have the record.
   func markWholeRecordDirty() {
     let mark = newMark()
     for (_, entry) in record.entries { entry.mark = mark }
@@ -83,6 +86,7 @@ extension State {
     return true
   }
 
+  /// Marks `keys` as removed tags, sent as null with the next `PUT`.
   func removeTags(_ keys: [String]) {
     let mark = newMark()
     for key in keys { record.tags[key] = RecordEntry(value: NSNull(), mark: mark) }

@@ -16,6 +16,7 @@ public struct Configuration {
   /// needed when the application has identity verification on. Kept in memory only.
   public var identityTokenProvider: IdentityTokenProvider?
 
+  /// Creates a configuration for the application `applicationId`; the other values have defaults.
   public init(
     applicationId: String,
     baseUrl: String = PlingBuddy.productionUrl,
@@ -50,6 +51,7 @@ public struct RecipientData {
   /// JSON values by key. The service merges them into what it has, so a key left out isn't removed.
   public var metadata: [String: Any]?
 
+  /// Creates recipient data with the fields to set; leave out the ones to keep.
   public init(email: String? = nil, country: String? = nil, language: String? = nil, timezone: String? = nil, metadata: [String: Any]? = nil) {
     self.email = email
     self.country = country
@@ -78,6 +80,7 @@ public struct SettingsPrompt {
   public var openButton: String?
   public var cancelButton: String?
 
+  /// Creates the alert's texts; a text left nil keeps the default.
   public init(title: String? = nil, message: String? = nil, openButton: String? = nil, cancelButton: String? = nil) {
     self.title = title
     self.message = message

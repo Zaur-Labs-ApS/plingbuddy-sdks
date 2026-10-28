@@ -31,18 +31,32 @@ final class IOSPlatform: DevicePlatform {
   let provider = "apple"
   let operatingSystem = "ios"
 
+  // APNs never answers while offline, so a registration older than the brain's 15 s timeout is made again.
+  private static let staleRegistration: TimeInterval = 15
+
   private let notificationCenter: NotificationAuthorizing
   private let registerForRemoteNotifications: () -> Void
-  private var pendingTokenRequests: [CheckedContinuation<String?, Never>] = []
+  private let reportPermissionError: (String) -> Void
+  private let now: () -> Date
+  private let isInBackground: () -> Bool
+  private var pendingTokenRequests: [UUID: CheckedContinuation<String?, Never>] = [:]
+  private var registrationStartedAt: Date?
   private var pendingSettingsPrompts: [CheckedContinuation<Void, Never>] = []
   private var observers: [NSObjectProtocol] = []
 
+  /// - Parameter reportPermissionError: Reports a failed prompt or APNs registration, by the error's type only.
   init(
     notificationCenter: NotificationAuthorizing = UNUserNotificationCenter.current(),
-    registerForRemoteNotifications: @escaping () -> Void = { UIApplication.shared.registerForRemoteNotifications() }
+    registerForRemoteNotifications: @escaping () -> Void = { UIApplication.shared.registerForRemoteNotifications() },
+    reportPermissionError: @escaping (String) -> Void = { _ in },
+    now: @escaping () -> Date = Date.init,
+    isInBackground: @escaping () -> Bool = { UIApplication.shared.applicationState == .background }
   ) {
     self.notificationCenter = notificationCenter
     self.registerForRemoteNotifications = registerForRemoteNotifications
+    self.reportPermissionError = reportPermissionError
+    self.now = now
+    self.isInBackground = isInBackground
   }
 
   func permissionStatus() async -> PermissionStatus {
@@ -50,19 +64,37 @@ final class IOSPlatform: DevicePlatform {
   }
 
   /// Asks APNs for the token. Requests made while one is waiting share its
-  /// registration and its answer; the brain gives up on it after 15 s.
+  /// registration and its answer; one that's been waiting longer than the
+  /// brain's 15 s timeout is made again. A request whose caller gives up
+  /// (the brain's timeout cancels it) stops waiting right away.
   func pushToken() async -> String? {
-    await withCheckedContinuation { continuation in
-      pendingTokenRequests.append(continuation)
-      if pendingTokenRequests.count == 1 { registerForRemoteNotifications() }
+    let id = UUID()
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        pendingTokenRequests[id] = continuation
+        let stale = registrationStartedAt.map { now().timeIntervalSince($0) >= Self.staleRegistration } ?? true
+        if pendingTokenRequests.count == 1 || stale {
+          registrationStartedAt = now()
+          registerForRemoteNotifications()
+        }
+      }
+    } onCancel: {
+      Task { @MainActor in self.pendingTokenRequests.removeValue(forKey: id)?.resume(returning: nil) }
     }
   }
 
   /// Answers the waiting token requests: the APNs callbacks the app forwards.
   func completeTokenRequests(with token: String?) {
+    registrationStartedAt = nil
     let requests = pendingTokenRequests
     pendingTokenRequests.removeAll()
-    requests.forEach { $0.resume(returning: token) }
+    requests.values.forEach { $0.resume(returning: token) }
+  }
+
+  /// The APNs registration failed: reported, and the waiting requests get no token.
+  func failTokenRequests(_ error: Error) {
+    reportPermissionError("Registering for remote notifications failed: \(type(of: error))")
+    completeTokenRequests(with: nil)
   }
 
   /// Prompts for permission if the user hasn't been asked yet, or was only
@@ -74,7 +106,7 @@ final class IOSPlatform: DevicePlatform {
       do {
         _ = try await notificationCenter.requestAuthorization(options: [.alert, .sound, .badge])
       } catch {
-        NSLog("plingbuddy: requesting notification authorization failed")
+        reportPermissionError("Asking for notification permission failed: \(type(of: error))")
       }
     case .denied:
       await showSettingsPrompt(settingsPrompt)
@@ -114,21 +146,23 @@ final class IOSPlatform: DevicePlatform {
   /// `initialize` is a foreground unless the app was launched in the
   /// background (a push waking it); later ones come with
   /// `willEnterForegroundNotification`, never `didBecomeActive`, which also
-  /// follows the permission prompt and Notification Center. Before each, the
-  /// service's notifications found in Notification Center are queued
-  /// `displayed`, so the round that follows sends them.
-  func startLifecycle(onForeground: @escaping () -> Void, onBackground: @escaping () -> Void) {
+  /// follows the permission prompt and Notification Center. The foreground is
+  /// reported right away, so the launch's check-in goes with the first sync;
+  /// then the service's notifications found in Notification Center are queued
+  /// `displayed`, and a round is asked for to send them.
+  func startLifecycle(onForeground: @escaping () -> Void, onBackground: @escaping () -> Void, onEventsQueued: @escaping () -> Void) {
     let foreground = { [weak self] in
       guard let self else { return }
+      onForeground()
       Task { @MainActor in
-        _ = await AppNotificationEvents.shared.queueDisplayed(delivered: await self.notificationCenter.deliveredNotificationSnapshots())
-        onForeground()
+        let queued = await AppNotificationEvents.shared.queueDisplayed(delivered: await self.notificationCenter.deliveredNotificationSnapshots())
+        if queued > 0 { onEventsQueued() }
       }
     }
     let center = NotificationCenter.default
     observers.append(center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in foreground() })
     observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in onBackground() })
-    if UIApplication.shared.applicationState != .background { foreground() }
+    if !isInBackground() { foreground() }
   }
 
   /// Shows an alert explaining that notifications are off, and opens Settings
@@ -145,7 +179,9 @@ final class IOSPlatform: DevicePlatform {
         completeSettingsPrompts()
         return
       }
-      let alert = UIAlertController(title: prompt?.title ?? Self.defaultTitle, message: prompt?.message ?? Self.defaultMessage, preferredStyle: .alert)
+      let alert = SettingsAlertController(title: prompt?.title ?? Self.defaultTitle, message: prompt?.message ?? Self.defaultMessage, preferredStyle: .alert)
+      // The app may take the alert away itself, without a button, when it replaces its windows or views.
+      alert.onDisappear = { [weak self] in self?.completeSettingsPrompts() }
       alert.addAction(UIAlertAction(title: prompt?.cancelButton ?? Self.defaultCancelButton, style: .cancel) { _ in self.completeSettingsPrompts() })
       alert.addAction(UIAlertAction(title: prompt?.openButton ?? Self.defaultOpenButton, style: .default) { _ in
         self.openNotificationSettings()
@@ -160,7 +196,7 @@ final class IOSPlatform: DevicePlatform {
     }
   }
 
-  private func completeSettingsPrompts() {
+  func completeSettingsPrompts() {
     let prompts = pendingSettingsPrompts
     pendingSettingsPrompts.removeAll()
     prompts.forEach { $0.resume() }
@@ -229,5 +265,17 @@ final class IOSPlatform: DevicePlatform {
       return "production"
     }
     return environment
+  }
+}
+
+/// The Settings alert, telling when it's gone however it went, since UIKit runs
+/// no button handler when the app dismisses it or replaces its window.
+final class SettingsAlertController: UIAlertController {
+  var onDisappear: (() -> Void)?
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    onDisappear?()
+    onDisappear = nil
   }
 }

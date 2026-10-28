@@ -53,7 +53,6 @@
 		B46D2A3AF7E81A1A7B04ACFE /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		CB1BCA6AD75EA783B4E83DB2 /* PlingBuddyExample.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = PlingBuddyExample.entitlements; sourceTree = "<group>"; };
 		D813AF06D75B6CC51B43E49B /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		EB15AA93AD4A6FC08D89B083 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -91,7 +90,6 @@
 		2142EC84071DBFB45F394C87 /* iOS */ = {
 			isa = PBXGroup;
 			children = (
-				EB15AA93AD4A6FC08D89B083 /* Foundation.framework */,
 			);
 			name = iOS;
 			sourceTree = "<group>";

@@ -95,7 +95,7 @@ final class FakePlatform: DevicePlatform {
   func apnsEnvironment() -> String? { environment }
   func deviceLocale() -> DeviceLocale { locale }
 
-  func startLifecycle(onForeground: @escaping () -> Void, onBackground: @escaping () -> Void) {
+  func startLifecycle(onForeground: @escaping () -> Void, onBackground: @escaping () -> Void, onEventsQueued: @escaping () -> Void) {
     self.onForeground = onForeground
     self.onBackground = onBackground
     if inForeground { onForeground() }

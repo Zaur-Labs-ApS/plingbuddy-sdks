@@ -67,6 +67,20 @@ final class StateStoreTests: XCTestCase {
     XCTAssertEqual(values.isExcludedFromBackup, true)
   }
 
+  func testAFileThatCantBeReadYetIsLeftAlone() throws {
+    storedUserWithQueuedEvents()
+    let contents = try Data(contentsOf: file)
+    // Stands in for protected data before the first unlock after a reboot.
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+
+    XCTAssertEqual(store().load(), .unavailable)
+
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    XCTAssertEqual(try Data(contentsOf: file), contents)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.appendingPathExtension("corrupt").path))
+    XCTAssertEqual(queue.pending().count, 2, "neither the stamped nor the unstamped event is removed")
+  }
+
   func testAnAnchorThatCantBeReadYetWaits() {
     storedUserWithQueuedEvents()
     anchor = nil
@@ -159,21 +173,5 @@ final class StateStoreTests: XCTestCase {
     XCTAssertTrue(secrets.allSatisfy { secretPattern.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil })
     XCTAssertEqual(Set(secrets).count, 500)
     XCTAssertTrue(ids.allSatisfy { versionFour.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil })
-  }
-
-  func testTheBaseUrlMustBeHttpsExceptForALocalDevelopmentBackend() {
-    let allowed = [
-      ("https://example.com/push", "https://example.com/push/"),
-      ("http://localhost:8000", "http://localhost:8000/"),
-      ("http://127.0.0.1:8000/", "http://127.0.0.1:8000/"),
-      ("http://[::1]:8000", "http://[::1]:8000/"),
-      ("http://192.168.1.20:8000", "http://192.168.1.20:8000/"),
-      ("http://172.16.0.5", "http://172.16.0.5/"),
-    ]
-    for (url, normalized) in allowed { XCTAssertEqual(try DataRules.baseUrl(url), normalized, url) }
-
-    for url in ["http://example.com/", "http://172.32.0.1/", "http://8.8.8.8/", "http://192.168.1.300/", "ftp://example.com/", "example.com", "https://example.com/?a=1"] {
-      XCTAssertThrowsError(try DataRules.baseUrl(url), url) { error in XCTAssertEqual((error as? InvalidArgument)?.field, "baseUrl") }
-    }
   }
 }

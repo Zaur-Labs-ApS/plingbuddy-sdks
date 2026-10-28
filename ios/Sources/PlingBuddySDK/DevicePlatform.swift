@@ -28,6 +28,8 @@ protocol DevicePlatform: AnyObject {
   func deviceLocale() -> DeviceLocale
   /// Starts telling the brain when the app comes to the foreground or goes to
   /// the background. Called once, at the first `initialize`; an app already
-  /// in the foreground is reported right away.
-  func startLifecycle(onForeground: @escaping () -> Void, onBackground: @escaping () -> Void)
+  /// in the foreground is reported right away, before this returns, so the
+  /// launch's check-in goes with the first sync. `onEventsQueued` asks for a
+  /// round after the platform queued events of its own.
+  func startLifecycle(onForeground: @escaping () -> Void, onBackground: @escaping () -> Void, onEventsQueued: @escaping () -> Void)
 }

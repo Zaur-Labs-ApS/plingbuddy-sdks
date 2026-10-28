@@ -27,8 +27,14 @@ public final class EventSender {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.timeoutIntervalForRequest = 10
     configuration.timeoutIntervalForResource = 10
-    return URLSession(configuration: configuration)
+    return makeSession(configuration: configuration)
   }()
+
+  /// A session that never follows a redirect, so the installation secret only
+  /// goes to the configured host; the redirect itself counts as kept.
+  static func makeSession(configuration: URLSessionConfiguration) -> URLSession {
+    URLSession(configuration: configuration, delegate: RedirectRefuser(), delegateQueue: nil)
+  }
 
   /// Creates a sender on the process's shared session.
   public convenience init() {
@@ -74,6 +80,16 @@ public final class EventSender {
       default: completion(.kept)
       }
     }.resume()
+  }
+}
+
+/// Answers every redirect with "don't follow".
+private final class RedirectRefuser: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
   }
 }
 

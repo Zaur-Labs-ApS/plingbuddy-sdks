@@ -7,8 +7,10 @@ import Foundation
 public final class RecordEntry {
   /// The value as `JSONSerialization` holds it; `NSNull` for a removed tag.
   public var value: Any
+  /// 0 when the backend has the value, otherwise the counter value it was last marked with.
   public var mark: Int64
 
+  /// Creates an entry holding `value` with the dirty mark `mark`.
   public init(value: Any, mark: Int64) {
     self.value = value
     self.mark = mark
@@ -21,6 +23,7 @@ public final class RecordEntry {
 /// What the app set for the current user: the recipient fields, metadata keys
 /// and tags, each with a dirty mark (`docs/design/native-brain.md` 4.2).
 public final class Record {
+  /// The kinds of entries and the field names, as the state file and the dirty keys spell them.
   public static let fieldsKind = "fields"
   public static let metadataKind = "metadata"
   public static let tagsKind = "tags"
@@ -33,9 +36,12 @@ public final class Record {
 
   /// `email`, `country`, `language` and `timezone`; an empty string clears one on the backend.
   public var fields: [String: RecordEntry] = [:]
+  /// Metadata keys; the backend merges them, so a key is never removed.
   public var metadata: [String: RecordEntry] = [:]
+  /// Tags; a removed tag holds `NSNull` until the backend has the removal.
   public var tags: [String: RecordEntry] = [:]
 
+  /// Creates an empty record.
   public init() {}
 
   /// Every entry, keyed like `fields.email`, `metadata.plan` or `tags.beta`.
@@ -45,6 +51,7 @@ public final class Record {
       + tags.map { ("\(Self.tagsKind).\($0.key)", $0.value) }
   }
 
+  /// Whether any entry still has to be sent.
   public var isDirty: Bool { entries.contains { $0.entry.mark != 0 } }
 
   /// How many tags have a value, which the backend allows at most 100 of.
@@ -64,6 +71,7 @@ public struct AcceptedValues: Equatable {
   /// The device locale values that `PUT` carried, by field.
   public var locale: [String: String]
 
+  /// Creates the values a `PUT` that the backend accepted carried.
   public init(
     externalId: String?, providerToken: String?, appVersion: String, operatingSystemVersion: String,
     environment: String?, deviceProperties: String, locale: [String: String]
@@ -83,17 +91,24 @@ public struct AcceptedValues: Equatable {
 /// backend accepted. The brain's `StateStore`, in `PlingBuddySDK`, changes it
 /// under its lock; the extension only reads it, through `StateFile`.
 public final class State {
+  /// The scope: the application and the service's root URL, with a trailing slash.
   public var applicationId: String
   public var baseUrl: String
+  /// The installation's credentials, made on the device; the secret never leaves it except in requests to the service.
   public var installationId: String
   public var installationSecret: String
+  /// The device the state was made on, `identifierForVendor`; it never leaves the device.
   public var anchor: String
+  /// The last revision a `PUT` used.
   public var revision: Int64 = 0
+  /// The configuration's foreground choice and locale switch.
   public var showNotificationsInForeground: Bool?
   public var fetchLocaleAndTimezone = false
   /// The app's user, or nil when anonymous.
   public var externalId: String?
+  /// What the app set for the current user.
   public let record = Record()
+  /// The device properties the app set, sent in full on every `PUT`.
   public var deviceProperties: [String: Any] = [:]
   /// The last accepted values, or nil while the installation was never accepted.
   public var accepted: AcceptedValues?
@@ -104,6 +119,7 @@ public final class State {
   /// The last dirty mark handed out.
   public var nextMark: Int64 = 0
 
+  /// Creates a state for a new installation of the scope (`applicationId`, `baseUrl`), never accepted.
   public init(applicationId: String, baseUrl: String, installationId: String, installationSecret: String, anchor: String) {
     self.applicationId = applicationId
     self.baseUrl = baseUrl
@@ -112,14 +128,17 @@ public final class State {
     self.anchor = anchor
   }
 
+  /// Whether the backend ever accepted the installation, which events need.
   public var isAccepted: Bool { accepted != nil }
 
 }
 
 /// Turns a `State` into the state file's JSON and back.
 public enum StateCodec {
+  /// The state file's schema version; a file with another is set aside as corrupt.
   public static let version = 1
 
+  /// The state file's JSON for `state`.
   public static func encode(_ state: State) -> [String: Any] {
     var json: [String: Any] = [
       "version": version,

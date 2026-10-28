@@ -19,7 +19,7 @@ xcodebuild build -scheme PlingBuddySDK -destination 'generic/platform=iOS Simula
 xcodebuild build -scheme PlingBuddyExtension -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/DerivedData APPLICATION_EXTENSION_API_ONLY=YES
 ```
 
-The example app builds with CocoaPods, from `Example/`:
+The example app builds with CocoaPods, from `example/`:
 
 ```sh
 pod install
@@ -29,24 +29,25 @@ xcodebuild build -workspace PlingBuddyExample.xcworkspace -scheme PlingBuddyExam
 - **Sandbox:** `xcodebuild`, `xcrun simctl` and `pod` write outside the project, and the simulator service is blocked by the Claude Code sandbox, so they run outside it.
 - **Temporary directories:** commands run with and without the sandbox see different `$TMPDIR`s.
 - **One run at a time:** don't edit sources while an `xcodebuild test` is running; it compiles whatever is there.
-- **Example project:** the targets and files of `Example/PlingBuddyExample.xcodeproj` are added with the `xcodeproj` Ruby gem that CocoaPods ships (a throwaway script in the scratchpad), never by hand-editing `project.pbxproj`. Its `new_target` links `Foundation.framework` by a hardcoded SDK path; remove that.
+- **Example project:** the targets and files of `example/PlingBuddyExample.xcodeproj` are added with the `xcodeproj` Ruby gem that CocoaPods ships (a throwaway script in the scratchpad), never by hand-editing `project.pbxproj`. Its `new_target` links `Foundation.framework` by a hardcoded SDK path; remove that.
 - **Example ids:** the example uses the Flutter example's bundle ids (`dk.zaur.notificationapp`, `.NotificationService`) and App Group (`group.dk.zaur.notificationapp`), because the Apple App ID and provisioning profile are tied to them. It sets no `DEVELOPMENT_TEAM`; pick your own team in Xcode to run on a device, and don't commit it. The two examples replace each other on a device.
 - **Example backend:** set the example's backend and application with the build settings `PLINGBUDDY_BACKEND_URL` and `PLINGBUDDY_APPLICATION_ID`, which its `Info.plist` reads. `NSAllowsLocalNetworking` lets it reach a local backend over http.
 
 ## Layout
 
 - `Sources/PlingBuddyExtension/`, the module the extension links, kept small because of the extension's memory limit of about 24 MB:
-  - `State`, `StateStore` and `StateLocation`;
+  - `State` (the model and `StateCodec`), and `StateLocation` with `StateFile.read`, the read-only side the extension needs for `EventCredentials`;
   - `EventQueue`, and `EventSender`/`EventReporter`, the one-shot sender;
-  - `NotificationEvent`, `Credentials`, `Json`;
+  - `NotificationEvent`;
   - `PlingBuddyNotificationService`, the extension helper.
-  - Its types the SDK uses are `public`: CocoaPods builds the two pods as separate modules and doesn't pass the `-package-name` that `package` access needs.
+  - Its types the SDK uses are `public`: CocoaPods builds the two pods as separate modules and doesn't pass the `-package-name` that `package` access needs. Everything that writes the state stays in the SDK, so the public surface is the model and the reader.
 - `Sources/PlingBuddySDK/`, which depends on it (`s.dependency 'PlingBuddyExtension'`, and the target dependency in `Package.swift`):
   - the public `PlingBuddy` API, `Brain`, `SyncEngine`, `BackendClient`, `QueuedEventSender`, `DeviceEvents`, `DataRules`, `Bridge`;
+  - the state's writer: `StateStore`, `StateChanges` (the mutators, as extensions of the extension module's `State` and `Record`), `Credentials`, `Json`;
   - the platform glue: `IOSPlatform`, `NotificationCenterDelegate`, `AppNotificationEvents`.
 - `PlingBuddySDK.podspec`, `PlingBuddyExtension.podspec`: the same sources for CocoaPods.
-- `Tests/PlingBuddySDKTests/`: XCTest, the conformance runner in `Conformance/`.
-- `Example/`: a UIKit app with a Notification Service Extension, on CocoaPods with `:path => '..'`.
+- `Tests/PlingBuddySDKTests/`: XCTest, one file per source file it tests, and the conformance runner in `Conformance/`.
+- `example/`: a UIKit app with a Notification Service Extension, on CocoaPods with `:path => '..'`.
 
 ## Architecture
 
@@ -62,12 +63,14 @@ The modules mirror the Android SDK's; `../android/CLAUDE.md` describes each.
   - **Location:** `StateLocation.current()` puts it in `plingbuddy_state/plingbuddy_state-<host bundle id>.json` and the queue in `plingbuddy_events/<host bundle id>/`, both in the App Group container (`PlingBuddyAppGroup` in each target's `Info.plist`), or else in Application Support.
   - **Extension:** it reads the host's bundle id from its containing app's bundle. It has no location without a usable App Group.
   - **Move:** a file only in Application Support moves into the group once there is one.
-  - **Anchor:** `identifierForVendor`. `PlingBuddy` reads it on the main thread and caches it in `BrainHolder`, because the store reads it under its own lock from any thread. It can be nil until the first unlock; the state then stays unloaded until `protectedDataDidBecomeAvailable`.
+  - **Anchor:** `identifierForVendor`. `PlingBuddy` reads it on the main thread and caches it in `BrainHolder`, because the store reads it under its own lock from any thread.
+  - **Before the first unlock** the anchor can be nil and the file unreadable. The store leaves the file alone, and `Brain` keeps the `initialize` it couldn't run and runs it on `protectedDataDidBecomeAvailable`.
 - **Lifecycle:**
   - `IOSPlatform.startLifecycle` counts `initialize` as a foreground unless `applicationState == .background`, then `willEnterForegroundNotification`, never `didBecomeActive`.
   - Before each foreground, it queues `displayed` for the service's notifications found in Notification Center (`AppNotificationEvents.queueDisplayed`), so the round that follows sends them.
 - **APNs:**
   - **Token:** concurrent requests share one `registerForRemoteNotifications`. The app forwards the callbacks to `PlingBuddy.didRegisterForRemoteNotifications(deviceToken:)` and `didFailToRegisterForRemoteNotifications(error:)`, which hex-encode the token, lowercase. There's no swizzling.
+  - **No answer:** iOS sometimes never calls back. A registration older than 15 s is made again, and a caller that gives up (the bridge's timeout) is removed from the waiting requests.
   - **Environment:** read from `embedded.mobileprovision` (`apnsEnvironment(fromProvisioningProfile:)`). `development` is sent as `sandbox`, anything else, or no profile, as `production`; simulator builds as `sandbox`.
 - **Notification delegate:**
   - **Sharing:** `NotificationCenterDelegate.installIfNeeded` wraps the delegate that was there once per process and forwards everything that isn't the service's, and every tap.
@@ -78,7 +81,11 @@ The modules mirror the Android SDK's; `../android/CLAUDE.md` describes each.
   - `PlingBuddyNotificationService.didReceive` returns false for a push without a `notification_id`.
   - It reports `received` through `EventReporter.forCurrentProcess()` and delivers when that's done or after 3 s.
   - The pending delivery is taken under an `NSLock`, so the content handler runs exactly once.
-- **Never throws:** `BackendClient` keeps only an error's type, since a platform message can hold a header value. The Settings alert answers right away when there's no window to show it in.
+- **Never throws:** `BackendClient` keeps only an error's type, since a platform message can hold a header value. A failed prompt or registration answers "not granted" and reports `permission_error`.
+- **Settings alert:** it answers right away when there's no window to show it in, and otherwise when it disappears, however that happens (a button, or another presentation dismissing it).
+- **Redirects:** both senders refuse them (`URLSessionTransport` and `EventSender.makeSession`), so a request with the secret never goes to another host.
+- **Duplicated on purpose:** the Settings alert's default texts (`IOSPlatform.defaultTitle` and the rest) are the same as Android's in `PlingBuddyPermissionActivity`; change both.
+- **No required-reason API:** event ages come from the queue's file names, never file dates, and nothing uses `UserDefaults`. Keep it that way, or the privacy manifests need a reason.
 
 **Privacy:** `Sources/*/PrivacyInfo.xcprivacy` declare what the SDK collects by itself; `README.md` explains it. Whoever makes the SDK send another field automatically must add it to both.
 
@@ -91,7 +98,7 @@ The modules mirror the Android SDK's; `../android/CLAUDE.md` describes each.
 - **Fakes:**
   - The platform tests pass `IOSPlatform` a `FakeNotificationCenter`. The test runner has no app bundle, so `UNUserNotificationCenter.current()` crashes it.
   - `BackendClientTests` uses `SteppedClock` for pause deadlines.
-  - The copied extension tests use `StubURLProtocol` for the one-shot sender and throwaway directories for the queue.
+  - The extension tests use `StubURLProtocol` for the one-shot sender and throwaway directories for the queue.
 - **Async tests:** XCTest assertions can't contain `await`; assign the result first.
 
 ## Accepted trade-offs

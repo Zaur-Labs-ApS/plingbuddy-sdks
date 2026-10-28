@@ -1,0 +1,46 @@
+import XCTest
+
+@testable import PlingBuddyExtension
+@testable import PlingBuddySDK
+
+@MainActor
+final class BrainTests: XCTestCase {
+  func testAnInitializeThatMetAnUnreadableStateIsReplayedOnceItCanBeRead() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("plingbuddy_tests.\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let activity = Activity()
+    let clock = FakeClock(start: Date(), activity: activity)
+    let backend = FakeBackend(activity: activity)
+    let platform = FakePlatform(given: nil, clock: clock, activity: activity)
+    // identifierForVendor is nil until the first unlock after a reboot.
+    var anchor: String?
+    let queue = EventQueue(directory: directory.appendingPathComponent("events", isDirectory: true), clock: { clock.now })
+    let store = StateStore(
+      file: directory.appendingPathComponent("state.json"), queue: queue, readAnchor: { anchor }, reportStorageError: { _ in })
+    let brain = Brain(
+      store: store, queue: queue, platform: platform, client: BackendClient(transport: backend, clock: clock),
+      reporter: ErrorReporter(post: { $0() }), clock: clock)
+
+    brain.initialize(Configuration(applicationId: "app-1"), externalId: "user-1", recipientData: nil, deviceProperties: nil)
+    await settle(activity, clock)
+    XCTAssertTrue(backend.requests.isEmpty, "nothing is sent while the state can't be read")
+
+    anchor = "device-a"
+    brain.protectedDataBecameAvailable()
+    await settle(activity, clock)
+
+    let puts = backend.requests.filter { $0.kind == "put" }
+    XCTAssertEqual(puts.count, 1)
+    XCTAssertEqual(puts.first?.body["external_id"] as? String, "user-1", "the launch's user isn't lost")
+  }
+
+  private func settle(_ activity: Activity, _ clock: FakeClock) async {
+    var quiet = 0
+    while quiet < 60 {
+      let before = activity.count
+      _ = clock.wakeDue()
+      await Task.yield()
+      quiet = activity.count == before ? quiet + 1 : 0
+    }
+  }
+}

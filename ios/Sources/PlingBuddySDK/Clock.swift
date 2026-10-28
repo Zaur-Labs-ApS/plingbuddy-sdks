@@ -34,7 +34,9 @@ func withTimeout<Value>(milliseconds: Int64, clock: Clock, _ operation: @escapin
         continuation.resume(returning: value)
       }
       timerTask = Task { @MainActor in
-        do { try await clock.sleep(milliseconds: milliseconds) } catch { return }
+        // A cancelled sleep is the caller's own cancellation (the operation's
+        // success sets `finished` first): answer nil now rather than wait for it.
+        try? await clock.sleep(milliseconds: milliseconds)
         guard !finished else { return }
         finished = true
         operationTask?.cancel()

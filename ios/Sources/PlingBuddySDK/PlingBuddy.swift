@@ -104,8 +104,7 @@ public enum PlingBuddy {
 
   /// Forward from `application(_:didFailToRegisterForRemoteNotificationsWithError:)`.
   public static func didFailToRegisterForRemoteNotifications(error: Error) {
-    NSLog("plingbuddy: failed to register for remote notifications")
-    onMainActor { holder.platform?.completeTokenRequests(with: nil) }
+    onMainActor { holder.platform?.failTokenRequests(error) }
   }
 
   /// For an app that sets its own `UNUserNotificationCenter` delegate after
@@ -156,8 +155,8 @@ public enum PlingBuddy {
       return nil
     }
     let queue = EventQueue.at(location)
-    let platform = IOSPlatform()
     let reporter = reporter
+    let platform = IOSPlatform(reportPermissionError: { reporter.report(.permissionError, $0) })
     let store = StateStore(
       file: location.stateFile, fileToMove: location.fileToMove, queue: queue,
       readAnchor: { holder.anchor }, reportStorageError: { reporter.report(.storageError, $0) })

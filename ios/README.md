@@ -8,7 +8,7 @@ The SDK is written in Swift and has no framework dependency. Framework SDKs (the
 
 ## Install
 
-The SDK isn't published yet. Inside this repository, add both pods with a path, as the example in `Example/` does:
+The SDK isn't published yet. Inside this repository, add both pods with a path, as the example in `example/` does:
 
 ```ruby
 target 'MyApp' do

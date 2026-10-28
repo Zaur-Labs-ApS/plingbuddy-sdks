@@ -15,6 +15,8 @@ final class Brain {
   private let lock = NSLock()
   private var initialized = false
   private var lifecycleStarted = false
+  /// The arguments of an `initialize` that met a state it couldn't read yet, replayed once it can.
+  private var deferredInitialize: (Configuration, String?, RecipientData?, [String: Any]?)?
 
   @MainActor
   init(store: StateStore, queue: EventQueue, platform: DevicePlatform, client: BackendClient, reporter: ErrorReporter, clock: Clock) {
@@ -52,8 +54,14 @@ final class Brain {
     if store.load() == .unavailable {
       // Never written over: protected data becoming available, or the next initialize, loads it again.
       NSLog("plingbuddy: the SDK's state can't be read yet; nothing is sent until it can")
+      lock.lock()
+      deferredInitialize = (configuration, externalId, recipientData, deviceProperties)
+      lock.unlock()
       return
     }
+    lock.lock()
+    deferredInitialize = nil
+    lock.unlock()
     let before = store.read { [$0.applicationId, $0.baseUrl, $0.externalId] }
     let after = store.updateInScope(applicationId: applicationId, baseUrl: baseUrl) { state -> [String?] in
       state.showNotificationsInForeground = configuration.showNotificationsInForeground
@@ -71,7 +79,9 @@ final class Brain {
     lifecycleStarted = true
     lock.unlock()
     if startLifecycle {
-      platform.startLifecycle(onForeground: { [weak self] in self?.onForeground() }, onBackground: {})
+      platform.startLifecycle(
+        onForeground: { [weak self] in self?.onForeground() }, onBackground: {},
+        onEventsQueued: { [weak self] in self?.engine.requestSync() })
     }
   }
 
@@ -148,14 +158,20 @@ final class Brain {
     return await engine.fetchToken()
   }
 
-  /// Loads the state again once protected data is available, if it couldn't be read before.
+  /// Loads the state once protected data is available, if it couldn't be read
+  /// before, and replays the `initialize` that met it unreadable.
   @MainActor
   func protectedDataBecameAvailable() {
     lock.lock()
     let wasInitialized = initialized
+    let deferred = deferredInitialize
     lock.unlock()
-    guard wasInitialized, store.load() == .loaded else { return }
-    engine.requestSync()
+    guard wasInitialized else { return }
+    if let (configuration, externalId, recipientData, deviceProperties) = deferred {
+      initialize(configuration, externalId: externalId, recipientData: recipientData, deviceProperties: deviceProperties)
+    } else if store.load() == .loaded {
+      engine.requestSync()
+    }
   }
 
   private func onForeground() {

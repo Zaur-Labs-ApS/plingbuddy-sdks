@@ -87,3 +87,85 @@ final class IOSPlatformTests: XCTestCase {
     XCTAssertEqual(answer, .notDetermined)
   }
 }
+
+@MainActor
+final class IOSPlatformRecoveryTests: XCTestCase {
+  func testARegistrationApnsNeverAnsweredIsMadeAgainOnceItsStale() async {
+    var registrations = 0
+    var now = Date(timeIntervalSince1970: 1_790_000_000)
+    let platform = IOSPlatform(notificationCenter: FakeNotificationCenter(), registerForRemoteNotifications: { registrations += 1 }, now: { now })
+
+    let first = Task { @MainActor in await platform.pushToken() }
+    for _ in 0..<10 { await Task.yield() }
+    now = now.addingTimeInterval(16)
+    let second = Task { @MainActor in await platform.pushToken() }
+    for _ in 0..<10 { await Task.yield() }
+
+    XCTAssertEqual(registrations, 2)
+    platform.completeTokenRequests(with: "000fa5ff")
+    let tokens = [await first.value, await second.value]
+    XCTAssertEqual(tokens, ["000fa5ff", "000fa5ff"])
+  }
+
+  func testATokenRequestWhoseCallerGaveUpStopsWaiting() async {
+    let platform = IOSPlatform(notificationCenter: FakeNotificationCenter(), registerForRemoteNotifications: {})
+
+    let request = Task { @MainActor in await platform.pushToken() }
+    for _ in 0..<10 { await Task.yield() }
+    request.cancel()
+
+    let token = await request.value
+    XCTAssertNil(token)
+  }
+
+  func testAFailedPromptOrRegistrationIsReportedAsAPermissionError() async {
+    var reported: [String] = []
+    let center = FakeNotificationCenter()
+    center.requestError = NSError(domain: "test", code: 1)
+    let platform = IOSPlatform(notificationCenter: center, registerForRemoteNotifications: {}, reportPermissionError: { reported.append($0) })
+
+    _ = await platform.askForPermission(nil)
+    platform.failTokenRequests(URLError(.notConnectedToInternet))
+
+    XCTAssertEqual(reported.count, 2)
+  }
+
+  func testTheLaunchForegroundIsReportedBeforeStartingReturns() {
+    var foregrounds = 0
+    let platform = IOSPlatform(notificationCenter: FakeNotificationCenter(), registerForRemoteNotifications: {}, isInBackground: { false })
+
+    platform.startLifecycle(onForeground: { foregrounds += 1 }, onBackground: {}, onEventsQueued: {})
+
+    XCTAssertEqual(foregrounds, 1, "so the launch's check-in goes with the first sync, not a second PUT")
+  }
+
+  func testTheSettingsAlertAnswersHoweverItDisappears() {
+    var answered = 0
+    let alert = SettingsAlertController(title: "Off", message: nil, preferredStyle: .alert)
+    alert.onDisappear = { answered += 1 }
+
+    alert.viewDidDisappear(false)
+    alert.viewDidDisappear(false)
+
+    XCTAssertEqual(answered, 1)
+  }
+
+  func testATimeoutWhoseCallerIsCancelledAnswersNilWithoutWaitingForTheOperation() async {
+    let caller = Task { @MainActor in
+      await withTimeout(milliseconds: 60_000, clock: SystemClock()) { () -> String in
+        // An operation that ignores cancellation, like an app's callback can.
+        await withCheckedContinuation { continuation in
+          DispatchQueue.main.asyncAfter(deadline: .now() + 30) { continuation.resume() }
+        }
+        return "late"
+      }
+    }
+    for _ in 0..<10 { await Task.yield() }
+    let started = Date()
+    caller.cancel()
+
+    let value = await caller.value
+    XCTAssertNil(value)
+    XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+  }
+}
