@@ -121,6 +121,9 @@ internal object DataRules {
         }
     }
 
+    /** Checks tag keys for `removeTags`, by the same rules as [tags]. */
+    fun tagKeys(keys: Collection<String>): List<String> = tags(keys.associateWith { "" }).keys.toList()
+
     private fun isLocalDevelopmentHost(host: String): Boolean {
         val bare = host.removePrefix("[").removeSuffix("]").lowercase()
         if (bare == "localhost" || bare == "::1") return true

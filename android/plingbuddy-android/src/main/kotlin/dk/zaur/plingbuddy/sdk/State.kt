@@ -126,6 +126,8 @@ internal class State(
         installationSecret = Credentials.newInstallationSecret()
         revision = 0
         accepted = null
+        // The new installation's first reading is reported, like a device's first.
+        lastPermission = null
         markWholeRecordDirty()
     }
 
