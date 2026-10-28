@@ -236,7 +236,7 @@ The notification service sends Android *data messages*, which Android doesn't sh
 - **Turned off:** nothing is shown while notifications, or the SDK's channel, are turned off for the app.
 - **In the foreground:** shown, unless the configuration says `showNotificationsInForeground: false`.
 - **Pictures:** a notification with a picture shows it when expanded. The picture is downloaded over https only, at most 5 MB and within 5 seconds; otherwise the notification is shown without it.
-- **Tapping** opens the app's launch activity, with the notification's id in the `dk.zaur.plingbuddy.notification_id` intent extra. A running app gets the intent in `onNewIntent`, and native activities on top of the launch activity are closed. The plugin reports the tap when that activity is a Flutter activity.
+- **Tapping** opens the app's launch activity, with the notification's id in the `dk.zaur.plingbuddy.notification_id` intent extra. A running app gets the intent in `onNewIntent`, and native activities on top of the launch activity are closed. The SDK reports the tap when an activity starts with it, and the plugin passes it on from the Flutter activity's `onNewIntent`.
 - **Only the service's messages** are shown: those whose `data` has a `notification_id`. Messages from other senders, including ones with a `notification` block, are left to the app.
 
 ### Channel, icon and colour
@@ -412,7 +412,7 @@ await plingBuddy.initialize(const Configuration(
 Nothing throws, so the SDK can't crash your app. Every call returns, and every error goes to `FlutterError.onError` with `library == 'plingbuddy'`, as a `PlingBuddyError` with a `code`, a `message`, the `field` it concerns if any, and `transient`:
 
 - Errors that pass by themselves (`transient`: `unreachable`, `rate_limited`, `server_error`) are reported as `silent`, so by default they're only printed in debug builds. The SDK sends again by itself: after the wait the service asked for, or after 30 seconds, doubling up to 15 minutes.
-- Everything else is reported normally, and is usually a mistake to fix in the app: `invalid_argument` (data the app passed in breaks a rule; `field` names it), `not_initialized` (a call before `initialize`), `invalid_application` (a wrong application id), `field_refused` and `external_id_refused` (the service refused a value), `request_refused`, `setup_error`, `identity_setup_error` and `identity_mismatch` (identity verification), `storage_error` and `permission_error`.
+- Everything else is reported normally, and is usually a mistake to fix in the app: `invalid_argument` (data the app passed in breaks a rule; `field` names it), `not_initialized` (a call before `initialize`), `invalid_application` (a wrong application id), `field_refused` and `external_id_refused` (the service refused a value), `request_refused`, `setup_error`, `identity_setup_error` and `identity_mismatch` (identity verification), `storage_error` and `permission_error`. On web and desktop, the plugin itself reports `unsupported_platform`.
 - Errors never contain the device's credentials, push token or identity token.
 
 To act on the errors yourself, wrap the handler that is already set, so a crash reporter that installed its own still gets every report. Set this after the crash reporter's setup:
@@ -453,7 +453,6 @@ Limits to know when reading the numbers:
 - **iOS without an extension** reports no `received`.
 - **iOS `displayed`** is missing for a notification shown while the app wasn't running and swiped away before the app next opened: iOS tells no app code about either, and Notification Center no longer has it.
 - **iOS `dismissed`** isn't reported. iOS only reports a swipe for notifications with a category that asks for it.
-- **Android `opened`** is only reported when the tap opens a Flutter activity.
 - **`token_refreshed`** is reported when the SDK next reads the token (at launch, in the foreground, or after asking for permission), not when the platform issues it.
 
 ## Privacy

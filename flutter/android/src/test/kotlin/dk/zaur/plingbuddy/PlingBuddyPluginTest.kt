@@ -3,11 +3,13 @@ package dk.zaur.plingbuddy
 import android.app.Activity
 import android.content.Intent
 import android.os.Looper
+import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
@@ -41,14 +43,21 @@ class PlingBuddyPluginTest {
         override fun endOfStream() {}
     }
 
+    private val engines = mutableListOf<Pair<PlingBuddyPlugin, FlutterPlugin.FlutterPluginBinding>>()
+
+    /** A plugin attached to an engine of its own, as each Flutter engine has. */
     private fun attachedPlugin(): PlingBuddyPlugin {
         val plugin = PlingBuddyPlugin()
-        val binding = mock(io.flutter.embedding.engine.plugins.FlutterPlugin.FlutterPluginBinding::class.java)
+        val binding = mock(FlutterPlugin.FlutterPluginBinding::class.java)
         `when`(binding.applicationContext).thenReturn(RuntimeEnvironment.getApplication())
         `when`(binding.binaryMessenger).thenReturn(mock(io.flutter.plugin.common.BinaryMessenger::class.java))
         plugin.onAttachedToEngine(binding)
+        engines += plugin to binding
         return plugin
     }
+
+    @After
+    fun detachEngines() = engines.forEach { (plugin, binding) -> plugin.onDetachedFromEngine(binding) }
 
     private fun PlingBuddyPlugin.run(command: String, argumentsJson: String = "{}"): Pair<String?, Any?> {
         val result = RecordingResult()
@@ -77,6 +86,24 @@ class PlingBuddyPluginTest {
         val (name, payloadJson) = sink.events.last() as List<*>
         assertEquals("error", name)
         assertEquals("not_initialized", JSONObject(payloadJson as String).getString("code"))
+    }
+
+    @Test
+    fun theFirstEngineToListenKeepsTheEventsUntilItStops() {
+        val uiEngine = attachedPlugin()
+        val backgroundEngine = attachedPlugin()
+        val uiSink = RecordingSink()
+        val backgroundSink = RecordingSink()
+        uiEngine.onListen(null, uiSink)
+        backgroundEngine.onListen(null, backgroundSink)
+
+        backgroundEngine.run("logout")
+        val delivered = uiSink.events.size to backgroundSink.events.size
+        engines.first().let { (plugin, binding) -> plugin.onDetachedFromEngine(binding) }
+        backgroundEngine.run("logout")
+
+        assertEquals(1 to 0, delivered)
+        assertEquals(1, backgroundSink.events.size, "the next engine takes over")
     }
 
     @Test

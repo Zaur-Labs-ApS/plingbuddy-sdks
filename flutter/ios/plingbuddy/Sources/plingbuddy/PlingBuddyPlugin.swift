@@ -8,7 +8,7 @@ import UserNotifications
 /// - the method channel `plingbuddy` runs each method as the bridge command of
 ///   the same name, with JSON text as arguments and result;
 /// - the event channel `plingbuddy/events` delivers the bridge's events as
-///   `[name, payloadJson]`;
+///   `[name, payloadJson]`, to one engine at a time (see `listening`);
 /// - the APNs callbacks, and the notification delegate calls that
 ///   `FlutterAppDelegate` passes on, go to the SDK's platform hooks.
 ///
@@ -17,9 +17,15 @@ import UserNotifications
 @MainActor
 public final class PlingBuddyPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, FlutterSceneLifeCycleDelegate {
   /// The instance that answers the notification delegate calls
-  /// `FlutterAppDelegate` passes to every registered plugin: the first
-  /// registered, so with several engines only one answers.
+  /// `FlutterAppDelegate` passes to every registered plugin, so with several
+  /// engines only one answers: the first registered, or once its engine is
+  /// gone, the first live one asked.
   static weak var notificationDelegateInstance: PlingBuddyPlugin?
+
+  /// The plugins whose engine listens for events, oldest first.
+  static var listening: [PlingBuddyPlugin] = []
+
+  private var sink: FlutterEventSink?
 
   public nonisolated static func register(with registrar: FlutterPluginRegistrar) {
     MainActor.assumeIsolated {
@@ -54,16 +60,39 @@ public final class PlingBuddyPlugin: NSObject, FlutterPlugin, FlutterStreamHandl
 
   public nonisolated func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
     MainActor.assumeIsolated {
-      Bridge.shared.setEventListener { name, payloadJson in events([name, payloadJson]) }
+      // A hot restart listens again with a new sink.
+      sink = events
+      if !Self.listening.contains(where: { $0 === self }) { Self.listening.append(self) }
+      Self.giveListenerToOldest()
     }
     return nil
   }
 
   public nonisolated func onCancel(withArguments arguments: Any?) -> FlutterError? {
-    MainActor.assumeIsolated {
-      Bridge.shared.setEventListener(nil)
-    }
+    MainActor.assumeIsolated { stopListening() }
     return nil
+  }
+
+  /// The engine is going away: its sink would deliver events nowhere.
+  public nonisolated func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+    MainActor.assumeIsolated { stopListening() }
+  }
+
+  func stopListening() {
+    sink = nil
+    guard let index = Self.listening.firstIndex(where: { $0 === self }) else { return }
+    Self.listening.remove(at: index)
+    Self.giveListenerToOldest()
+  }
+
+  /// The bridge has one listener per process, but every engine (a background
+  /// one's too) has its own plugin. The oldest listening engine, usually the
+  /// app's UI, keeps it, so a later engine can't take the identity token
+  /// requests away from the isolate whose provider answers them. When it
+  /// stops, the next one takes over; with none left, the bridge buffers.
+  static func giveListenerToOldest() {
+    guard let owner = listening.first else { return Bridge.shared.setEventListener(nil) }
+    Bridge.shared.setEventListener { [weak owner] name, payloadJson in owner?.sink?([name, payloadJson]) }
   }
 
   // MARK: - UIApplicationDelegate
@@ -80,9 +109,13 @@ public final class PlingBuddyPlugin: NSObject, FlutterPlugin, FlutterStreamHandl
 
   /// Whether this instance answers a call `FlutterAppDelegate` passed on:
   /// only while it's the center's delegate, so not for calls the SDK's own
-  /// delegate forwarded to it, and only on the first registered instance.
+  /// delegate forwarded to it, and only on `notificationDelegateInstance`.
   func answersPassedOnCalls(delegate: UNUserNotificationCenterDelegate?) -> Bool {
-    delegate is FlutterAppLifeCycleProvider && Self.notificationDelegateInstance === self
+    guard delegate is FlutterAppLifeCycleProvider else { return false }
+    if Self.notificationDelegateInstance == nil {
+      Self.notificationDelegateInstance = self
+    }
+    return Self.notificationDelegateInstance === self
   }
 
   /// Answers for the service's notifications; other plugins answer for theirs.

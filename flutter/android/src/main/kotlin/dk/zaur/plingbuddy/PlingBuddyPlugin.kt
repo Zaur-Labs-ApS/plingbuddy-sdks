@@ -18,7 +18,7 @@ import io.flutter.plugin.common.PluginRegistry
  * - the method channel `plingbuddy` runs each method as the bridge command of
  *   the same name, with JSON text as arguments and result;
  * - the event channel `plingbuddy/events` delivers the bridge's events as
- *   `[name, payloadJson]`;
+ *   `[name, payloadJson]`, to one engine at a time (see [listening]);
  * - taps on the SDK's notifications that open the Flutter activity are passed
  *   to [PlingBuddy.handleIntent].
  *
@@ -35,7 +35,7 @@ class PlingBuddyPlugin :
     private lateinit var commands: MethodChannel
     private lateinit var events: EventChannel
     private var activityBinding: ActivityPluginBinding? = null
-    private var isListening = false
+    private var sink: EventChannel.EventSink? = null
 
     private val bridge: Bridge get() = Bridge.shared(context)
 
@@ -48,8 +48,7 @@ class PlingBuddyPlugin :
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         commands.setMethodCallHandler(null)
         events.setStreamHandler(null)
-        // The bridge buffers what comes next for the engine that listens again.
-        if (isListening) onCancel(null)
+        onCancel(null)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -59,13 +58,29 @@ class PlingBuddyPlugin :
     }
 
     override fun onListen(arguments: Any?, sink: EventChannel.EventSink) {
-        isListening = true
-        bridge.setEventListener { name, payloadJson -> sink.success(listOf(name, payloadJson)) }
+        // A hot restart listens again with a new sink.
+        this.sink = sink
+        if (this !in listening) listening.add(this)
+        giveListenerToOldest()
     }
 
     override fun onCancel(arguments: Any?) {
-        isListening = false
-        bridge.setEventListener(null)
+        sink = null
+        if (listening.remove(this)) giveListenerToOldest()
+    }
+
+    /**
+     * The bridge has one listener per process, but every engine (a background
+     * isolate's too) has its own plugin. The oldest listening engine, usually
+     * the app's UI, keeps it, so a later engine can't take the identity token
+     * requests away from the isolate whose provider answers them. When it
+     * stops, the next one takes over; with none left, the bridge buffers.
+     */
+    private fun giveListenerToOldest() {
+        val owner = listening.firstOrNull()
+        bridge.setEventListener(owner?.let { plugin ->
+            Bridge.EventListener { name, payloadJson -> plugin.sink?.success(listOf(name, payloadJson)) }
+        })
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
@@ -88,5 +103,10 @@ class PlingBuddyPlugin :
     override fun onDetachedFromActivity() {
         activityBinding?.removeOnNewIntentListener(this)
         activityBinding = null
+    }
+
+    private companion object {
+        /** The plugins whose engine listens for events, oldest first. Flutter calls in on the main thread only. */
+        val listening = mutableListOf<PlingBuddyPlugin>()
     }
 }

@@ -66,7 +66,7 @@ A command that can't be run answers an error instead of a result.
 ## Adding a framework
 
 1. Forward the commands and events: one channel or module method for `handle`, one event stream for the listener.
-2. Forward the platform hooks the framework owns (`spec/api.md`, *Platform hooks*): on iOS the app delegate's APNs callbacks, and the notification delegate if the framework claims it; on Android `PlingBuddy.handleIntent`.
+2. Forward the platform hooks the framework owns (`spec/api.md`, *Platform hooks*): on iOS the app delegate's APNs callbacks, `installNotificationDelegate(leavingAlone:)` at launch, and the notification delegate if the framework claims it; on Android `PlingBuddy.handleIntent`.
 3. Write the API in the framework's idiom, with the names of `spec/api.md`.
 4. Test the translation with one parametrized test over the command table: each API call produces its command and arguments, and each result and event comes back as the framework's type.
 5. Write a README and an example, and add CI.

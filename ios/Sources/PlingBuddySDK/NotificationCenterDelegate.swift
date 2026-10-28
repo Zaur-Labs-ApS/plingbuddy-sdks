@@ -23,7 +23,8 @@ enum ForegroundPresentation {
   }
 }
 
-/// The `UNUserNotificationCenter` delegate the SDK installs at `initialize`.
+/// The `UNUserNotificationCenter` delegate the SDK installs at `initialize`, or
+/// at launch when a framework wrapper calls `PlingBuddy.installNotificationDelegate`.
 /// iOS has one delegate slot, so it keeps the delegate that was there before
 /// and forwards to it every call that isn't about the service's notifications,
 /// and every tap. It reports the service's notifications through

@@ -203,7 +203,7 @@ The Dart brain relied on one event loop; native code has threads.
   - **`app_opened`** on each `ProcessLifecycleOwner` start; the check-in only at the first (4.3).
 - **iOS**:
   - No swizzling. The app or wrapper forwards the APNs registration callbacks.
-  - The notification delegate keeps today's three-way sharing; its Flutter-specific part (`FlutterAppLifeCycleProvider`) moves into the plugin.
+  - The notification delegate keeps today's three-way sharing; its Flutter-specific part (`FlutterAppLifeCycleProvider`) moves into the plugin, which installs the SDK's delegate at launch through `installNotificationDelegate(leavingAlone:)`.
   - **`app_opened`** at `initialize` unless launched in the background, then on `willEnterForegroundNotification`, never `didBecomeActive`.
 - **One instance per process.** All Flutter engines share it, and there's no teardown. Each brain has an internal `reset` for its own tests.
 
@@ -223,7 +223,7 @@ The Dart brain relied on one event loop; native code has threads.
 
 - Before the first `initialize`, every other operation in the table reports `not_initialized` and answers its default, keeping nothing. The platform hooks, the extension helper and the native notification handling (showing, taps, dismissals, their events) aren't affected: they work from the persisted state, with or without `initialize` in this process.
 - `spec/api.md` also names the production and staging URL constants.
-- **Platform hooks** for wrappers and native apps: iOS `didRegisterForRemoteNotifications(deviceToken:)`, `didFailToRegisterForRemoteNotifications(error:)`, `handleWillPresent`, `handleDidReceive`, and `PlingBuddyNotificationService`; Android `PlingBuddyMessaging.handleMessage` and `PlingBuddy.handleIntent(context, intent)`.
+- **Platform hooks** for wrappers and native apps: iOS `didRegisterForRemoteNotifications(deviceToken:)`, `didFailToRegisterForRemoteNotifications(error:)`, `handleWillPresent`, `handleDidReceive`, `installNotificationDelegate(leavingAlone:)` and `PlingBuddyNotificationService`; Android `PlingBuddyMessaging.handleMessage` and `PlingBuddy.handleIntent(context, intent)`.
 - **Errors**: nothing throws. Errors go to the platform log (tag `plingbuddy`, `os_log`) and an optional error listener, which the bridge turns into `error` events. Reported errors never carry a credential: no URL, installation id, secret, push token or identity token. Platform errors, whose messages usually include the URL, are wrapped before they're reported.
 
 **Flutter's API** takes the canonical names, a breaking change that costs nothing because no app ships the SDK yet:
@@ -251,7 +251,7 @@ events: (name, JSON payload)
 
 **Adding a framework:**
 1. Forward the commands and events.
-2. Forward the platform hooks the framework owns: iOS app-delegate callbacks and the notification delegate if it claims it; Android `PlingBuddy.handleIntent`.
+2. Forward the platform hooks the framework owns: iOS app-delegate callbacks, `installNotificationDelegate(leavingAlone:)` at launch, and the notification delegate if it claims it; Android `PlingBuddy.handleIntent`.
 3. Write the API in the framework's idiom, mapping onto `spec/api.md`.
 4. Test the translation with one parametrized test over the command table.
 5. Write a README and an example, and add CI.

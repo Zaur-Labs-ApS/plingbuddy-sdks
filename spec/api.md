@@ -309,6 +309,7 @@ For native apps and framework wrappers that own these callbacks:
 |---|---|---|
 | iOS | `didRegisterForRemoteNotifications(deviceToken:)`, `didFailToRegisterForRemoteNotifications(error:)` | The app delegate's APNs callbacks. There's no swizzling. |
 | iOS | `handleWillPresent(...)`, `handleDidReceive(...)` | An app or wrapper that owns the `UNUserNotificationCenter` delegate. Each answers true when it handled the service's notification and called the completion handler, and false otherwise. |
+| iOS | `installNotificationDelegate(leavingAlone:)` | A wrapper at launch, before `initialize`, so a tap that launched the app reaches the SDK. Installs the SDK's notification delegate now; a delegate for which `leavingAlone` answers true (one that passes the calls on by itself, like Flutter's app delegate) is left in place, now and at `initialize`, and the wrapper answers through `handleWillPresent`/`handleDidReceive`. |
 | iOS | `PlingBuddyNotificationService` | The app's Notification Service Extension, in the `PlingBuddyExtension` module. |
 | Android | `PlingBuddyMessaging.handleMessage(context, message)` | An app with its own `FirebaseMessagingService`. Answers false for another sender's message. |
 | Android | `PlingBuddy.handleIntent(context, intent)` | Wrappers whose activity gets the launch intent: when it attaches and from `onNewIntent`. Reports the tap's `opened`, skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`, and removes the extra so it isn't reported twice. |
