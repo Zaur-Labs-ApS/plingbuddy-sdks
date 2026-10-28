@@ -122,6 +122,18 @@ final class SyncEngine {
     requestSync()
   }
 
+  /// A `logout`, which needs no identity token: forgets the tokens and
+  /// restarts a sync an identity refusal stopped, so the sign-out is sent. An
+  /// answer to a request still in flight for the user who left no longer stops it.
+  func loggedOut() {
+    locked {
+      if stop == .untilLogin { stop = nil }
+      identityTokens.removeAll()
+      generation += 1
+    }
+    requestSync()
+  }
+
   /// The user changed, so the identity tokens, which belong to the previous one, are forgotten.
   func userChanged() { locked { identityTokens.removeAll() } }
 

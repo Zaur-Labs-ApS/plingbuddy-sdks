@@ -192,3 +192,50 @@ final class StateStore {
     reportStorageError("The SDK's state file was unreadable and was set aside; the device starts a new installation")
   }
 }
+
+/// The writer half of the state file's codec. It stays out of the extension
+/// module, which only reads the file.
+extension StateCodec {
+  /// The state file's JSON for `state`.
+  static func encode(_ state: State) -> [String: Any] {
+    var json: [String: Any] = [
+      "version": version,
+      "applicationId": state.applicationId,
+      "baseUrl": state.baseUrl,
+      "installationId": state.installationId,
+      "installationSecret": state.installationSecret,
+      "anchor": state.anchor,
+      "revision": state.revision,
+      "showNotificationsInForeground": state.showNotificationsInForeground ?? NSNull(),
+      "fetchLocaleAndTimezone": state.fetchLocaleAndTimezone,
+      "externalId": state.externalId ?? NSNull(),
+      "record": [
+        Record.fieldsKind: encode(state.record.fields),
+        Record.metadataKind: encode(state.record.metadata),
+        Record.tagsKind: encode(state.record.tags),
+      ],
+      "deviceProperties": state.deviceProperties,
+      "lastAcceptedToken": state.lastAcceptedToken ?? NSNull(),
+      "lastPermission": state.lastPermission ?? NSNull(),
+      "nextMark": state.nextMark,
+    ]
+    if let accepted = state.accepted {
+      json["accepted"] = [
+        "externalId": accepted.externalId ?? NSNull(),
+        "providerToken": accepted.providerToken ?? NSNull(),
+        "appVersion": accepted.appVersion,
+        "operatingSystemVersion": accepted.operatingSystemVersion,
+        "environment": accepted.environment ?? NSNull(),
+        "deviceProperties": accepted.deviceProperties,
+        "locale": accepted.locale,
+      ]
+    } else {
+      json["accepted"] = NSNull()
+    }
+    return json
+  }
+
+  private static func encode(_ entries: [String: RecordEntry]) -> [String: Any] {
+    entries.mapValues { ["value": $0.value, "mark": $0.mark] as [String: Any] }
+  }
+}

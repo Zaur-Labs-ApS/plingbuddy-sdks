@@ -33,7 +33,6 @@ public enum PlingBuddy {
   public static func initialize(
     _ configuration: Configuration, externalId: String? = nil, recipientData: RecipientData? = nil, deviceProperties: [String: Any]? = nil
   ) {
-    ForegroundPresentation.showInForeground = configuration.showNotificationsInForeground
     NotificationCenterDelegate.installIfNeeded(on: UNUserNotificationCenter.current())
     guard let brain = holder.brain ?? makeBrain() else { return }
     holder.anchor = UIDevice.current.identifierForVendor?.uuidString

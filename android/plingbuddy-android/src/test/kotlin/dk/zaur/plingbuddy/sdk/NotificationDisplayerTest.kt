@@ -233,12 +233,13 @@ internal class NotificationDisplayerTest {
     }
 
     @Test
-    fun show_opensTheLaunchActivityWithTheNotificationId() {
+    fun show_opensTheLaunchActivityWithTheNotificationIdAndTheKeyThatMakesItATap() {
         displayer.show(message(notificationId = "id-1"))
 
         val intent = tapIntent("id-1")
         assertEquals(ComponentName(application, LAUNCH_ACTIVITY), intent.component)
         assertEquals("id-1", intent.getStringExtra(EXTRA_NOTIFICATION_ID))
+        assertEquals(TapKey.get(application), intent.getStringExtra(EXTRA_TAP_KEY))
         assertTrue(intent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP != 0)
     }
 

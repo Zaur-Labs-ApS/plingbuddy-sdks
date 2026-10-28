@@ -105,8 +105,7 @@ final class Brain {
 
   func logout() {
     guard isInitialized(), store.update({ $0.logOut() }) == true else { return }
-    engine.userChanged()
-    engine.requestSync()
+    engine.loggedOut()
   }
 
   func setRecipientData(_ recipientData: RecipientData) {

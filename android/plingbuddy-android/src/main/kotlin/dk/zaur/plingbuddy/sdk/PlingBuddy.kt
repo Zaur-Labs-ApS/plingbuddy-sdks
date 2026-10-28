@@ -1,16 +1,21 @@
 package dk.zaur.plingbuddy.sdk
 
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.core.content.ContextCompat
+import androidx.core.os.UserManagerCompat
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The PlingBuddy SDK: registers this device with PlingBuddy, the notification
@@ -169,10 +174,35 @@ object PlingBuddy {
     private fun createBrain(context: Context): Brain {
         val queue = EventQueue(context)
         val platform = AndroidPlatform(context)
-        val store = StateStore(stateFile(context), queue, platform::anchor, reporter)
+        val store = StateStore(stateFile(context), queue, platform::anchor, reporter) { UserManagerCompat.isUserUnlocked(context) }
         val clock = System::currentTimeMillis
         val client = BackendClient(UrlConnectionTransport(BackendClient.DEFAULT_TIMEOUT_MILLIS.toInt()), clock)
-        return Brain(store, queue, platform, client, reporter, scope, clock)
+        val brain = Brain(store, queue, platform, client, reporter, scope, clock)
+        if (!UserManagerCompat.isUserUnlocked(context)) whenUnlocked(context) { brain.storageBecameAvailable() }
+        return brain
+    }
+
+    /**
+     * Runs [action] once the user unlocks the device. An app that runs in
+     * direct boot starts before the first unlock, while the state file in
+     * credential-encrypted storage can't be read.
+     */
+    private fun whenUnlocked(context: Context, action: () -> Unit) {
+        val done = AtomicBoolean(false)
+        lateinit var receiver: BroadcastReceiver
+        val runOnce = {
+            if (done.compareAndSet(false, true)) {
+                context.unregisterReceiver(receiver)
+                action()
+            }
+        }
+        receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context, intent: Intent) = runOnce()
+        }
+        // ACTION_USER_UNLOCKED is a system broadcast, which reaches a receiver that isn't exported.
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_USER_UNLOCKED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        // An unlock between the caller's check and the registration was never broadcast to it.
+        if (UserManagerCompat.isUserUnlocked(context)) runOnce()
     }
 
     /** Forgets the brain, for this module's own tests. */

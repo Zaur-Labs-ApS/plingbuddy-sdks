@@ -34,6 +34,25 @@ final class BrainTests: XCTestCase {
     XCTAssertEqual(puts.first?.body["external_id"] as? String, "user-1", "the launch's user isn't lost")
   }
 
+  func testAnInvalidInitializeLeavesTheStoredConfigurationAsItWas() {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("plingbuddy_tests.\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let activity = Activity()
+    let clock = FakeClock(start: Date(), activity: activity)
+    let queue = EventQueue(directory: directory.appendingPathComponent("events", isDirectory: true), clock: { clock.now })
+    let store = StateStore(
+      file: directory.appendingPathComponent("state.json"), queue: queue, readAnchor: { "device-a" }, reportStorageError: { _ in })
+    let brain = Brain(
+      store: store, queue: queue, platform: FakePlatform(given: nil, clock: clock, activity: activity),
+      client: BackendClient(transport: FakeBackend(activity: activity), clock: clock), reporter: ErrorReporter(post: { $0() }), clock: clock)
+
+    brain.initialize(Configuration(applicationId: "app-1", showNotificationsInForeground: true), externalId: nil, recipientData: nil, deviceProperties: nil)
+    brain.initialize(Configuration(applicationId: " ", showNotificationsInForeground: nil), externalId: nil, recipientData: nil, deviceProperties: nil)
+
+    // The delegate reads the foreground choice from the stored state.
+    XCTAssertEqual(store.read { $0.showNotificationsInForeground }, true, "the ignored call changes nothing")
+  }
+
   private func settle(_ activity: Activity, _ clock: FakeClock) async {
     var quiet = 0
     while quiet < 60 {

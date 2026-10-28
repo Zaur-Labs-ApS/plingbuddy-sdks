@@ -106,7 +106,7 @@ The app's data is checked when it's passed in. Invalid data is reported as `inva
 |---|---|
 | `externalId` | 1–255 code points, no NUL, no leading or trailing whitespace. The backend trims whitespace, so `" "` would arrive as anonymous. |
 | Identity token | Printable ASCII without spaces (`!` to `~`), since it goes in a header. A provider's token that breaks it is reported and not used. |
-| `email` | `""`, or at most 254 code points matching `^[^\s@]+@[^\s@]+\.[^\s@]+$`. |
+| `email` | `""`, or at most 254 code points whose whole value matches `[^\s@]+@[^\s@]+\.[^\s@]+`, where `\s` is any Unicode whitespace (a trailing newline or a no-break space fails). |
 | `country` | `""`, or two ASCII letters in either case; it's stored upper-cased. |
 | `language`, `timezone` | Any string without NUL; sent as given. The backend ignores a value it doesn't know. |
 | `metadata`, device properties | A JSON object. No NUL in any key or string at any depth, and no NaN or infinity. |
@@ -240,8 +240,8 @@ Only applications with identity verification on refuse a call for identity; with
 | `401 identity_token_invalid` | The provider is asked once and the snapshot sent again. A second `identity_token_invalid` is a setup error. |
 | `403 identity_mismatch` | Reported as `identity_mismatch`, the app's error: the token is for another user. Not retried. |
 
-- A setup error is reported as `identity_setup_error`, and the loop stops until the next `login` or `initialize`.
-- A refusal of a request sent before a later `login` or `initialize` neither reports nor stops anything: that call's own sync sends again, with its token. Every stop works this way.
+- A setup error is reported as `identity_setup_error`, and the loop stops until the next `login`, `logout` or `initialize`. A logout needs no token, so it always restarts it.
+- A refusal of a request sent before a later `login`, `logout` or `initialize` neither reports nor stops anything: that call's own sync sends again, with its token. Every stop works this way.
 - A switch from `Y` to `X` needs only `X`'s token, and a logout needs none.
 
 ## Event sending
@@ -278,7 +278,7 @@ Errors go to the platform log (tag `plingbuddy` on Android, `os_log` subsystem `
 Each error has:
 - `code`;
 - `message`: English, for developers;
-- `field` (optional): the field it concerns, by its API name: `externalId`, `email`, `country`, `language`, `timezone`, `metadata`, `tags`, `deviceProperties`, `baseUrl` or `applicationId`. A field the API doesn't have, such as `provider` in a `request_refused`, goes by the backend's name;
+- `field` (optional): the field it concerns, by its API name: `externalId`, `email`, `country`, `language`, `timezone`, `metadata`, `tags`, `deviceProperties`, `identityToken`, `baseUrl` or `applicationId`. A field the API doesn't have, such as `provider` in a `request_refused`, goes by the backend's name;
 - `transient`: true when it will pass by itself and the SDK retries it.
 
 A reported error never carries a credential: no URL, installation id, secret, push token or identity token. Platform errors, whose messages usually include the URL, are wrapped before they're reported. Request and response bodies and headers are never written to the platform log, at any level.
@@ -312,4 +312,4 @@ For native apps and framework wrappers that own these callbacks:
 | iOS | `installNotificationDelegate(leavingAlone:)` | A wrapper at launch, before `initialize`, so a tap that launched the app reaches the SDK. Installs the SDK's notification delegate now; a delegate for which `leavingAlone` answers true (one that passes the calls on by itself, like Flutter's app delegate) is left in place, now and at `initialize`, and the wrapper answers through `handleWillPresent`/`handleDidReceive`. |
 | iOS | `PlingBuddyNotificationService` | The app's Notification Service Extension, in the `PlingBuddyExtension` module. |
 | Android | `PlingBuddyMessaging.handleMessage(context, message)` | An app with its own `FirebaseMessagingService`. Answers false for another sender's message. |
-| Android | `PlingBuddy.handleIntent(context, intent)` | Wrappers whose activity gets the launch intent: when it attaches and from `onNewIntent`. Reports the tap's `opened`, skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`, and removes the extra so it isn't reported twice. |
+| Android | `PlingBuddy.handleIntent(context, intent)` | Wrappers whose activity gets the launch intent: when it attaches and from `onNewIntent`. Reports the tap's `opened`, skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` and an intent the SDK didn't make (the launch activity is exported, so any app can start it with a made-up id; the SDK's tap intents carry a per-install key other apps can't read), and removes the extras so the tap isn't reported twice. |

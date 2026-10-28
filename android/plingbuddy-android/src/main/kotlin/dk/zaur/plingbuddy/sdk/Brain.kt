@@ -4,6 +4,7 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The SDK's brain behind [PlingBuddy]: the operations of `spec/api.md` on the
@@ -28,6 +29,16 @@ internal class Brain(
 
     @Volatile
     private var initialized = false
+
+    /** The arguments of an `initialize` that met an unreadable state, replayed once it can be read. */
+    private class DeferredInitialize(
+        val configuration: Configuration,
+        val externalId: String?,
+        val recipientData: RecipientData?,
+        val deviceProperties: Map<String, Any?>?,
+    )
+
+    private val deferredInitialize = AtomicReference<DeferredInitialize?>(null)
 
     /**
      * Applies, in this order, [configuration] (a new scope resets the state),
@@ -55,10 +66,12 @@ internal class Brain(
         engine.identityTokenProvider = configuration.identityTokenProvider
         initialized = true
         if (store.load() == StateStore.LoadResult.UNAVAILABLE) {
-            // Never written over: the next initialize loads it again.
+            // Never written over: the user's unlock, or the next initialize, loads it again.
             Log.i(TAG, "The SDK's state can't be read yet; nothing is sent until it can")
+            deferredInitialize.set(DeferredInitialize(configuration, externalId, recipientData, deviceProperties))
             return
         }
+        deferredInitialize.set(null)
         val before = store.read { listOf(it.applicationId, it.baseUrl, it.externalId) }
         val after = store.updateInScope(applicationId, baseUrl) { state ->
             state.showNotificationsInForeground = configuration.showNotificationsInForeground
@@ -71,6 +84,20 @@ internal class Brain(
         if (before != after) engine.userChanged()
         engine.initialized()
         if (lifecycleStarted.compareAndSet(false, true)) platform.startLifecycle(::onForeground, ::onBackground)
+    }
+
+    /**
+     * The user unlocked the device, so the state can be read: replays the
+     * `initialize` that met it unreadable, or else syncs what it now finds.
+     */
+    fun storageBecameAvailable() {
+        if (!initialized) return
+        val deferred = deferredInitialize.get()
+        if (deferred != null) {
+            initialize(deferred.configuration, deferred.externalId, deferred.recipientData, deferred.deviceProperties)
+        } else if (store.load() == StateStore.LoadResult.LOADED) {
+            engine.requestSync()
+        }
     }
 
     fun login(externalId: String, identityToken: String?) {
@@ -89,8 +116,7 @@ internal class Brain(
     fun logout() {
         if (!isInitialized()) return
         if (store.update { it.logOut() } != true) return
-        engine.userChanged()
-        engine.requestSync()
+        engine.loggedOut()
     }
 
     fun setRecipientData(recipientData: RecipientData) {

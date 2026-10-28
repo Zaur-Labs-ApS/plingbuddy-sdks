@@ -93,7 +93,7 @@ The current Flutter SDK keeps its ids in `shared_preferences` and App Group `Use
 
 **Loading:**
 - A missing file starts a new state.
-- A file that can't be read yet (no permission, or iOS protected data before the first unlock after a reboot) leaves the store unloaded. The brain sends nothing, never writes over it, and loads again on `protectedDataDidBecomeAvailableNotification` (iOS) or at the next `initialize`.
+- A file that can't be read yet (no permission, iOS protected data before the first unlock after a reboot, or Android credential-encrypted storage in direct boot, where the file looks missing) leaves the store unloaded. The brain sends nothing, never writes over it, keeps the `initialize` it couldn't run, and runs it on `protectedDataDidBecomeAvailableNotification` (iOS) or `ACTION_USER_UNLOCKED` (Android), or at the next `initialize`.
 - A file that was read but can't be decoded, or has an unknown version, is renamed `<name>.corrupt`, reported, and a new state starts. The event queue is emptied first, stamped or not, as for another device's anchor (below): without a readable anchor, the device can't tell whether its unstamped events are its own.
 - **Device anchor.** The state records the device it was made on: iOS `identifierForVendor`, Android `Settings.Secure.ANDROID_ID`. Both stay on the device and are never sent.
   - A different anchor on load means the file came over in a device-to-device transfer, which can copy even files excluded from backup. The device then starts a new installation, never accepted, that keeps its desired state, user included, so the user's recipient gets two devices instead of two phones sharing one. The event queue is emptied first, stamped or not: events queued before the first accepted `PUT` carry no installation, and would otherwise go out under the new one.
@@ -174,7 +174,7 @@ while desired state differs from what was accepted, or a check-in is due:
 - **Identity**:
   - A `PUT` for a signed-in user uses the token from `login`, or asks the app's `identityTokenProvider`.
   - `identity_token_expired` or `_required` asks the provider once and retries.
-  - A second refusal, or `identity_token_invalid` twice, is a setup error until the next `login` or `initialize`. `identity_mismatch` is the app's error and isn't retried.
+  - A second refusal, or `identity_token_invalid` twice, is a setup error until the next `login`, `logout` or `initialize`. `identity_mismatch` is the app's error and isn't retried.
   - A switch from `Y` to `X` needs only `X`'s token, and a logout needs none.
   - The token lives in memory only and is never logged: it's a short-lived bearer credential for the user.
   - With identity verification on, the app must give a provider, because check-ins after a relaunch need a fresh token. The first `identity_token_required` without a provider is reported as a setup error.
@@ -199,13 +199,13 @@ The Dart brain relied on one event loop; native code has threads.
     - It receives `onRequestPermissionsResult` itself, so neither apps nor wrappers forward anything.
     - It keeps a pending request across a rotation.
     - It never needs the app's current activity, which a late `initialize` (Flutter) wouldn't have seen.
-  - **Taps**: `ActivityLifecycleCallbacks` registered by `initialize`, plus `PlingBuddy.handleIntent(context, intent)`, which wrappers call with the launch intent when their activity attaches and from `onNewIntent`. It skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` and removes the extra.
+  - **Taps**: `ActivityLifecycleCallbacks` registered by `initialize`, plus `PlingBuddy.handleIntent(context, intent)`, which wrappers call with the launch intent when their activity attaches and from `onNewIntent`. It skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` and an intent without the SDK's per-install tap key (the launch activity is exported, so any app can start it with a made-up id, but no app can read a `PendingIntent`'s extras), and removes the extras.
   - **`app_opened`** on each `ProcessLifecycleOwner` start; the check-in only at the first (4.3).
 - **iOS**:
   - No swizzling. The app or wrapper forwards the APNs registration callbacks.
   - The notification delegate keeps today's three-way sharing; its Flutter-specific part (`FlutterAppLifeCycleProvider`) moves into the plugin, which installs the SDK's delegate at launch through `installNotificationDelegate(leavingAlone:)`.
   - **`app_opened`** at `initialize` unless launched in the background, then on `willEnterForegroundNotification`, never `didBecomeActive`.
-- **One instance per process.** All Flutter engines share it, and there's no teardown. Each brain has an internal `reset` for its own tests.
+- **One instance per process.** All Flutter engines share it, and there's no teardown. Android's has an internal `reset` for its own tests. iOS tests start at `Brain` instead: `PlingBuddy.initialize` touches `UNUserNotificationCenter.current()`, which crashes the Swift package's test host, as it has no app bundle.
 
 ## 5. Public API
 

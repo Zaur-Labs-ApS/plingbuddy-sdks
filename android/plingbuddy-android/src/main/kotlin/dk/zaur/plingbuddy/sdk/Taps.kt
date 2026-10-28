@@ -19,12 +19,25 @@ internal object Taps {
     /**
      * Reports `opened` for [intent] if it's a tap on one of the SDK's
      * notifications, off the main thread. Skips the intent Android replays
-     * when the app is reopened from Recents after its process died.
+     * when the app is reopened from Recents after its process died, and an
+     * intent without the SDK's [TapKey]: the launch activity is exported, so
+     * another app can start it with a made-up notification id.
      */
     fun handleIntent(context: Context, intent: Intent?) {
-        val notificationId = intent?.getStringExtra(EXTRA_NOTIFICATION_ID) ?: return
+        if (intent == null) return
+        val (notificationId, tapKey) = try {
+            intent.getStringExtra(EXTRA_NOTIFICATION_ID) to intent.getStringExtra(EXTRA_TAP_KEY)
+        } catch (error: RuntimeException) {
+            // Another app can start the exported launch activity with extras Android can't
+            // unparcel (BadParcelableException up to Android 12); that's no tap of ours, and
+            // it runs in every activity's lifecycle, so it must not crash the app.
+            null to null
+        }
+        if (notificationId == null) return
         intent.removeExtra(EXTRA_NOTIFICATION_ID)
+        intent.removeExtra(EXTRA_TAP_KEY)
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (tapKey == null || tapKey != TapKey.get(context)) return
         val event = notificationEvent(notificationId, NotificationEventType.OPENED, System.currentTimeMillis()) ?: return
         EventReporter(context).reportInBackground(EventEndpoint.NOTIFICATIONS, event)
     }

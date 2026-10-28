@@ -17,13 +17,18 @@ import java.io.File
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [33])
 internal class ConformanceTest(
-    @Suppress("unused") private val name: String,
+    private val name: String,
     private val path: String,
     private val index: Int,
 ) {
     @Test
     fun scenario() {
-        val scenario = JSONObject(File(path).readText()).getJSONArray("scenarios").getJSONObject(index)
+        val scenarios = JSONObject(File(path).readText()).getJSONArray("scenarios")
+        // The names were found by text: another "name" key in a file would shift them.
+        check(index < scenarios.length() && scenarios.getJSONObject(index).getString("name") == name) {
+            "$name isn't scenario $index of $path; a \"name\" key outside a scenario's own throws the regex off"
+        }
+        val scenario = scenarios.getJSONObject(index)
         val platforms = scenario.optJSONArray("platforms")
         Assume.assumeTrue(platforms == null || (0 until platforms.length()).any { platforms.getString(it) == "android" })
         ConformanceRun(RuntimeEnvironment.getApplication(), scenario).run()

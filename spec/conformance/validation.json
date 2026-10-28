@@ -168,6 +168,18 @@
         {
           "call": "setRecipientData",
           "arguments": {
+            "email": "a@example.com\n"
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "email": "a b@example.com"
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
             "country": "DNK"
           }
         },
@@ -240,6 +252,14 @@
           {
             "code": "invalid_argument",
             "field": "tags"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "email"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "email"
           },
           {
             "code": "invalid_argument",

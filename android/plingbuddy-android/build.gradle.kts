@@ -10,10 +10,6 @@ plugins {
 group = "dk.zaur"
 version = "0.1.0"
 
-// Mockito can't attach its inline mock maker itself on newer JDKs without a
-// warning (and won't at all in a future JDK), so it's loaded as an agent.
-val mockitoAgent: Configuration = configurations.create("mockitoAgent")
-
 // The conformance scenarios both native SDKs run; a changed scenario reruns the tests.
 val conformanceDirectory: File = rootProject.file("../spec/conformance")
 
@@ -35,7 +31,6 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.useJUnitPlatform()
-                it.jvmArgs("-javaagent:${mockitoAgent.asPath}")
                 it.systemProperty("plingbuddy.conformance.dir", conformanceDirectory.absolutePath)
                 it.inputs.dir(conformanceDirectory)
                 it.testLogging {
@@ -61,8 +56,6 @@ dependencies {
 
     testImplementation("org.jetbrains.kotlin:kotlin-test")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
-    testImplementation("org.mockito:mockito-core:5.20.0")
-    mockitoAgent("org.mockito:mockito-core:5.20.0") { isTransitive = false }
     // Robolectric runs on JUnit 4, so the vintage engine lets it run on the JUnit Platform.
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")

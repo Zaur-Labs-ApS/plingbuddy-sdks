@@ -399,7 +399,7 @@ await plingBuddy.initialize(const Configuration(
 ));
 ```
 
-- **Country:** the region of the device's language and region settings, as an ISO 3166-1 alpha-2 code such as `DK`. A region that isn't a country, such as `419` (Latin America), isn't sent.
+- **Country:** the region of the device's language and region settings, such as `DK`, sent as the device reports it. The service ignores a region that isn't a country, such as `419` (Latin America).
 - **Language:** the first language in the device's settings, or the one the user chose for this app, as a tag such as `da-DK`. The service keeps only the language, `da`, since the country covers the region.
 - **Time zone:** the full IANA name, such as `Europe/Copenhagen`, never an abbreviation like `CET`.
 - A field the app sets with `setRecipientData` is sent as given; only the others are filled in from the device. Clearing an app-set field gives it back to the device's value.

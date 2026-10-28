@@ -5,6 +5,22 @@ import PlingBuddyExtension
 // SDK, not the extension module, which only reads the state.
 
 extension Record {
+  /// The fields the device's locale can fill in, in the order they're sent.
+  static let localeFields = [country, language, timezone]
+
+  /// Every entry, keyed like `fields.email`, `metadata.plan` or `tags.beta`.
+  var entries: [(key: String, entry: RecordEntry)] {
+    fields.map { ("\(Self.fieldsKind).\($0.key)", $0.value) }
+      + metadata.map { ("\(Self.metadataKind).\($0.key)", $0.value) }
+      + tags.map { ("\(Self.tagsKind).\($0.key)", $0.value) }
+  }
+
+  /// Whether any entry still has to be sent.
+  var isDirty: Bool { entries.contains { $0.entry.mark != 0 } }
+
+  /// How many tags have a value, which the backend allows at most 100 of.
+  var tagCount: Int { tags.values.filter { !$0.isRemovedTag }.count }
+
   /// Forgets every entry, because they belonged to a user who's gone.
   func clear() {
     fields.removeAll()

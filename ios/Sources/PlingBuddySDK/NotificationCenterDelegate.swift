@@ -1,3 +1,4 @@
+import PlingBuddyExtension
 import UserNotifications
 
 /// The part of `UNUserNotificationCenter` that holds its delegate, so tests can
@@ -9,13 +10,20 @@ protocol NotificationDelegateHolding: AnyObject {
 extension UNUserNotificationCenter: NotificationDelegateHolding {}
 
 /// How the service's notifications are presented while the app is in the
-/// foreground. Process-wide: the configuration's choice from `initialize`.
+/// foreground: the choice of the last valid `initialize`, read from the state
+/// file, as Android's messaging service reads it. So it holds before
+/// `initialize` in this process too, which matters because a framework
+/// installs the delegate at launch, and an ignored `initialize` changes nothing.
 @MainActor
 enum ForegroundPresentation {
+  /// Where the state file is; tests point it elsewhere.
+  static var stateFile: () -> URL? = { StateLocation.current()?.stateFile }
+
   /// Whether the app chose to show the service's notifications in the
-  /// foreground. Nil means it didn't choose, and they're hidden, which is
-  /// what iOS does for an app without a notification delegate.
-  static var showInForeground: Bool?
+  /// foreground. Nil means it didn't choose, or the file can't be read yet
+  /// (before the first unlock), and they're hidden, which is what iOS does
+  /// for an app without a notification delegate.
+  static var showInForeground: Bool? { stateFile().flatMap(StateFile.read)?.showNotificationsInForeground }
 
   /// The options `willPresent` answers for one of the service's notifications.
   static var options: UNNotificationPresentationOptions {

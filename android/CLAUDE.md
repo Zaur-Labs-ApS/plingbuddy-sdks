@@ -42,7 +42,7 @@ All from this directory.
 - One JSON file, `noBackupFilesDir/plingbuddy_state.json`, written atomically (`.tmp`, `fd.sync()`, rename) under one `ReentrantLock` that never waits on the network.
 - `State` holds the scope, the installation id and secret (`Credentials`: `UUID.randomUUID()` and `SecureRandom`), the revision, the configuration, the desired state, the last accepted values, the last permission and the device anchor.
 - The record's entries carry dirty marks as counters (`nextMark`), never value comparisons: a key marked again while a `PUT` is in flight stays dirty after its answer.
-- `load()` answers `LOADED`, `MISSING` or `UNAVAILABLE`. A corrupt file or unknown version is renamed `.corrupt` and the event queue emptied. Another device's `ANDROID_ID` starts a new installation that keeps the desired state, and empties the queue.
+- `load()` answers `LOADED`, `MISSING` or `UNAVAILABLE`. `UNAVAILABLE` covers a file that can't be read and, through `isStorageUnlocked` (`UserManagerCompat.isUserUnlocked`), direct boot before the user's first unlock, when credential-encrypted storage makes the file look missing; starting a new state then would later overwrite the real one. `Brain` keeps that `initialize` (`DeferredInitialize`) and runs it from `storageBecameAvailable()`, which `PlingBuddy.createBrain` calls from a one-shot `ACTION_USER_UNLOCKED` receiver, like iOS's `protectedDataDidBecomeAvailable`. A corrupt file or unknown version is renamed `.corrupt` and the event queue emptied. Another device's `ANDROID_ID` starts a new installation that keeps the desired state, and empties the queue.
 - `StateStore.peek(file)` reads it without the lock for components without the brain: `EventReporter` (`EventCredentials.from`, only once accepted) and the messaging service (`showNotificationsInForeground`).
 
 **Sync engine** (`SyncEngine.kt`):
@@ -54,7 +54,7 @@ All from this directory.
   4. Take and persist a snapshot (`updateSaved`, the revision + 1), then `put` it.
 - **Answers:** a 2xx accepts it, a 409 takes the stored revision, a 400 goes through `refused` (`spec/api.md` *Refusals*), and a 404 starts at most one new installation per `initialize`. Anything else schedules the catch-up: one timer, 30 s doubling to 15 minutes, or `Retry-After`.
 - **Identity:** tokens are in memory, in `identityTokens`, cleared on every user change. The provider is asked once per refused snapshot.
-- **Stops:** stopped loops (`Stop.UNTIL_INITIALIZE`, `UNTIL_LOGIN`) restart on the next `initialize` or `login`. `generation` counts those calls: an answer to a request sent before one of them never stops the sync or drops its identity token.
+- **Stops:** stopped loops (`Stop.UNTIL_INITIALIZE`, `UNTIL_LOGIN`) restart on the next `initialize`, or for `UNTIL_LOGIN` also `login` and `logout`, which needs no token. `generation` counts those calls: an answer to a request sent before one of them never stops the sync or drops its identity token.
 - **Refusals** undo only what's unchanged since the snapshot: entries by their mark, the user only if it's still the refused one, and the device properties only if they're still the refused ones.
 - **Never throws:** `BackendClient` turns any transport exception into `Unreachable`, keeping only its type, since a platform message can hold a header value. `PlingBuddy.scope` has a `CoroutineExceptionHandler` that logs the type of anything unexpected. A provider's or token source's own `CancellationException` counts as no answer; only the SDK's own cancellation ends a run.
 
@@ -74,7 +74,7 @@ All from this directory.
   - Concurrent callers share one prompt.
   - An activity that doesn't start within 3 s, for example from the background, answers the callers. That timeout belongs to its own prompt, so it never answers a later one.
   - The default dialog texts are duplicated in the iOS SDK; keep them in step.
-- **Taps:** `Taps` registers `ActivityLifecycleCallbacks` and looks at each activity's intent when it's created and resumed. `PlingBuddy.handleIntent(context, intent)` is for `onNewIntent`. It removes the extra and skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`.
+- **Taps:** `Taps` registers `ActivityLifecycleCallbacks` and looks at each activity's intent when it's created and resumed. `PlingBuddy.handleIntent(context, intent)` is for `onNewIntent`. It removes the extras and skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`, and an intent without the `TapKey`: a random key per install, in `noBackupFilesDir`, that `NotificationDisplayer` puts in every tap intent. The launch activity is exported, so another app could start it with a made-up tap, but no app can read a `PendingIntent`'s extras. Not `SeenNotificationIds`: it keeps only 100 ids, so a tap on an older notification still in the tray would be lost.
 
 **Bridge** (`Bridge.kt`): `spec/bridge.md`. JSON text in and out, results and events on the main thread. Events wait in a buffer of at most 50 while no listener is attached; an open identity token request is kept apart and expires after 10 s.
 
@@ -102,13 +102,14 @@ All from this directory.
 
 ## Testing patterns
 
-- Tests run under Robolectric at `sdk = [33]` (JUnit 4 through the vintage engine). Mockito runs as a `-javaagent` (`mockitoAgent`).
+- Tests run under Robolectric at `sdk = [33]` (JUnit 4 through the vintage engine), with hand-written fakes at the boundaries (`FakeTransport`, `FakeBackend`, `FakePlatform`), no mocking library.
 - **Conformance** (`conformance/`): `ConformanceTest` is a `ParameterizedRobolectricTestRunner` over every scenario in `../spec/conformance/*.json`. Gradle passes the directory as the `plingbuddy.conformance.dir` system property, with `inputs.dir`, so a changed scenario reruns.
-  - Scenario names are found by regex, because org.json only works inside the sandbox.
+  - Scenario names are found by regex, because org.json only works inside the sandbox. Each run checks that its scenario has that name, so a `"name"` key elsewhere in a file fails loudly instead of shifting the scenarios.
   - `ConformanceRun` drives the real `Brain` on a `StandardTestDispatcher`: `runCurrent()` settles and `advanceTimeBy` moves the clock.
   - It uses `FakeBackend`, a model of the installations API with scripted and held answers, and `FakePlatform`.
   - A scenario that fails here and passes on iOS is a bug in one SDK, never a reason to fork the scenario.
-- The brain's other tests (`StateStoreTest`, `BackendClientTest`, `BridgeTest`, `PlatformGlueTest`, `DataRulesTest`) cover what scenarios can't reach: the state file, retries and pauses, the bridge's command table and buffering, the permission activity, token sharing, taps and the main-process check.
+- The brain's other tests (`StateStoreTest`, `BrainTest`, `BackendClientTest`, `BridgeTest`, `PlatformGlueTest`, `DataRulesTest`) cover what scenarios can't reach: the state file and direct boot, retries and pauses, the bridge's command table and buffering, the permission activity, token sharing, taps and the main-process check.
+- **Regular expressions run on another engine on devices.** Robolectric uses the JVM's `java.util.regex`; Android hands patterns to ICU, which refuses some JVM syntax, such as the `(?U)` flag, with a `PatternSyntaxException`, and its `\s` already includes Unicode separators. A new pattern needs a check on an emulator: compile a small Java class with `javac --release 11`, turn it into a dex with the build tools' `d8`, `adb push` it and run it with `adb shell CLASSPATH=<dex> app_process /system/bin <Class>`.
 - **Notifications:**
   - The notification tests check Robolectric's `NotificationManager`. `registerLaunchActivity()` adds a launcher activity, since the test app has none, and `FakeImageLoader` replaces the download.
   - Build FCM messages with `RemoteMessage.Builder(...).setData(...)`.

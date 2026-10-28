@@ -201,7 +201,8 @@ internal class NotificationDisplayer(
 
     /**
      * Opens the app's launch activity, with the notification id as
-     * [EXTRA_NOTIFICATION_ID]. Null if the app has no launch activity.
+     * [EXTRA_NOTIFICATION_ID] and the [TapKey] that tells [Taps] the tap is
+     * the SDK's. Null if the app has no launch activity.
      */
     private fun openAppIntent(notificationId: String): PendingIntent? {
         val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
@@ -209,6 +210,7 @@ internal class NotificationDisplayer(
         // onNewIntent instead of a second copy of its activity.
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         intent.putExtra(EXTRA_NOTIFICATION_ID, notificationId)
+        TapKey.get(context)?.let { intent.putExtra(EXTRA_TAP_KEY, it) }
 
         // Android reuses a PendingIntent whose request code and intent match,
         // ignoring extras, so tapping an older notification would carry the

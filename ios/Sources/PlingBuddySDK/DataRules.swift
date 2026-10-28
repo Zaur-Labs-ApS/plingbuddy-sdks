@@ -13,7 +13,8 @@ enum DataRules {
   private static let maxTagValueLength = 255
   // Tag numbers past 15 digits before the point can't be compared as numbers on the backend.
   private static let tagNumberLimit = 1e15
-  private static let emailPattern = try! NSRegularExpression(pattern: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#)
+  // \A and \z match the whole value: $ would also match before a final newline.
+  private static let emailPattern = try! NSRegularExpression(pattern: #"\A[^\s@]+@[^\s@]+\.[^\s@]+\z"#)
 
   static func applicationId(_ applicationId: String) throws -> String {
     guard !applicationId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

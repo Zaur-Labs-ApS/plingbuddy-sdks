@@ -36,7 +36,7 @@ xcodebuild build -workspace PlingBuddyExample.xcworkspace -scheme PlingBuddyExam
 ## Layout
 
 - `Sources/PlingBuddyExtension/`, the module the extension links, kept small because of the extension's memory limit of about 24 MB:
-  - `State` (the model and `StateCodec`), and `StateLocation` with `StateFile.read`, the read-only side the extension needs for `EventCredentials`;
+  - `State` (the model, and `StateCodec`'s reader; the writer is in the SDK's `StateStore`), and `StateLocation` with `StateFile.read`, the read-only side the extension needs for `EventCredentials`;
   - `EventQueue`, and `EventSender`/`EventReporter`, the one-shot sender;
   - `NotificationEvent`;
   - `PlingBuddyNotificationService`, the extension helper.
@@ -75,7 +75,7 @@ The modules mirror the Android SDK's; `../android/CLAUDE.md` describes each.
 - **Notification delegate:**
   - **Sharing:** `NotificationCenterDelegate.installIfNeeded` wraps the delegate that was there once per process and forwards everything that isn't the service's, and every tap.
   - **Wrappers:** a framework calls `PlingBuddy.installNotificationDelegate(leavingAlone:)` at launch, so a launch tap reaches the SDK before `initialize`. A delegate that passes the calls on by itself (Flutter's `FlutterAppDelegate`) is left in place through `NotificationCenterDelegate.leavesAlone`, and the wrapper answers through `PlingBuddy.handleWillPresent`/`handleDidReceive`.
-  - **Foreground:** `ForegroundPresentation.showInForeground` comes from the configuration; nil hides, iOS's default.
+  - **Foreground:** `ForegroundPresentation.showInForeground` reads the choice from the state file on each notification, as Android's messaging service does, so it holds before `initialize` in the process (a framework installs the delegate at launch), and an ignored `initialize` changes nothing. Nil, or a file that can't be read yet, hides, iOS's default. Tests point `ForegroundPresentation.stateFile` at a throwaway file (`StoredForegroundChoice`).
   - **Reporting:** `AppNotificationEvents` reports `displayed`/`suppressed` in the foreground and `displayed` + `opened` on a tap, deduplicated by request identifier. `ReportedNotificationIds` remembers the ids reported `displayed`, in a file of the app's own.
 - **Extension helper:**
   - `PlingBuddyNotificationService.didReceive` returns false for a push without a `notification_id`.
@@ -99,6 +99,7 @@ The modules mirror the Android SDK's; `../android/CLAUDE.md` describes each.
   - The platform tests pass `IOSPlatform` a `FakeNotificationCenter`. The test runner has no app bundle, so `UNUserNotificationCenter.current()` crashes it.
   - `BackendClientTests` uses `SteppedClock` for pause deadlines.
   - The extension tests use `StubURLProtocol` for the one-shot sender and throwaway directories for the queue.
+- **The entry point:** tests build `Brain` with fakes (`BrainTests`, the conformance runner) rather than calling `PlingBuddy`, whose `initialize` touches `UNUserNotificationCenter.current()`; the test runner has no app bundle, so that crashes it. `PlingBuddy` is a thin forwarder; its hooks are covered through `NotificationCenterDelegate` and `IOSPlatform`.
 - **Async tests:** XCTest assertions can't contain `await`; assign the result first.
 
 ## Accepted trade-offs

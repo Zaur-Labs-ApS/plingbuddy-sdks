@@ -399,6 +399,47 @@
       }
     },
     {
+      "name": "a-redirect-is-refused-and-stops-the-sync",
+      "rule": "A PUT is never sent on to another URL: a 3xx is reported as request_refused and the sync stops until the next initialize.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 302,
+              "headers": {
+                "Location": "https://elsewhere.example.org/"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 3600000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          }
+        ],
+        "errors": [
+          {
+            "code": "request_refused"
+          }
+        ]
+      }
+    },
+    {
       "name": "a-refusal-without-a-json-body-stops-the-sync",
       "rule": "A 400 whose body isn't JSON names no field, so it's handled like any other refusal.",
       "given": {

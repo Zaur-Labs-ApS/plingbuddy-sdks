@@ -8,6 +8,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
@@ -138,6 +139,18 @@ internal class EventQueueTest {
         assertFalse(notJson.exists())
         assertFalse(unknownEndpoint.exists())
         assertFalse(notAnEventName.exists())
+    }
+
+    @Test
+    fun pending_neverLogsTheInstallationIdOfAnUnreadableFile() {
+        val installationId = "8f0c3b2e-1d4a-4c6e-9b7a-2f5e8d1c0a93"
+        // Cut off mid-write, so it isn't JSON; Android's JSONException repeats its whole input.
+        File(directory.apply { mkdirs() }, "1760000000000-00000000-0000-0000-0000-000000000001.json")
+            .writeText("""{"endpoint": "devices", "installation_id": "$installationId", "event": {""")
+
+        queue().pending()
+
+        assertTrue(ShadowLog.getLogs().none { log -> installationId in log.msg || installationId in log.throwable?.message.orEmpty() })
     }
 
     private fun temporaryFile(createdAt: Long) = File(
