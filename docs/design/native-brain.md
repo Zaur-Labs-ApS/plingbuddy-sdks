@@ -534,7 +534,7 @@ These come from the user's global instructions, and the agent follows them throu
 
 - [x] Phase 0: preconditions and the user's go (e9f874b)
 - [x] Phase 1: `spec/` written (af16cfc)
-- [ ] Phase 2a: Android SDK
+- [x] Phase 2a: Android SDK (c8101f2)
 - [ ] Phase 2b: iOS SDK
 - [ ] Phase 3: Flutter translation layer
 - [ ] Phase 4: CI and docs
