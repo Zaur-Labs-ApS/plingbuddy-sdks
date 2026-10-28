@@ -70,11 +70,16 @@ internal class StateStoreTest {
     fun aFileThatCantBeReadYetIsLeftAlone() {
         storedUserWithQueuedEvents()
         val contents = file.readText()
-        file.setReadable(false)
+        // A directory in its place can't be read as a file by anyone; read permissions don't stop root.
+        val setAside = File(file.path + ".aside")
+        file.renameTo(setAside)
+        file.mkdir()
 
         assertEquals(StateStore.LoadResult.UNAVAILABLE, store().load())
 
-        file.setReadable(true)
+        assertTrue(file.isDirectory, "nothing was written in its place")
+        file.delete()
+        setAside.renameTo(file)
         assertEquals(contents, file.readText())
         assertEquals(2, queue.pending().size)
     }
