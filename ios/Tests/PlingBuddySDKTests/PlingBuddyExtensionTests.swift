@@ -18,7 +18,6 @@ class PlingBuddyNotificationServiceTests: XCTestCase {
   override func setUp() {
     suiteName = "plingbuddy_tests.\(UUID().uuidString)"
     defaults = UserDefaults(suiteName: suiteName)
-    SharedStateStore.loggedUnavailableContainer = false
     StubURLProtocol.answer = .success(204)
     StubURLProtocol.holdsRequests = false
     StubURLProtocol.requests = []
@@ -32,96 +31,61 @@ class PlingBuddyNotificationServiceTests: XCTestCase {
     try? FileManager.default.removeItem(at: directory)
   }
 
-  private let state = SharedState(
+  private let credentials = EventCredentials(
     applicationId: "application-id",
     baseUrl: "https://example.com/push/",
-    subscriptionId: "subscription-id"
+    installationId: "installation-id",
+    installationSecret: "installation-secret"
   )
 
-  // MARK: - Shared state
+  // MARK: - Location
 
-  func testTheExtensionReadsWhatTheAppWrote() {
-    let appStore = SharedStateStore(defaults: defaults)
-    let extensionStore = SharedStateStore(defaults: UserDefaults(suiteName: suiteName)!)
-
-    appStore.write(state)
-
-    XCTAssertEqual(extensionStore.read(), state)
+  private func location(appGroup: String?, isExtension: Bool, container: URL?, messages: inout [String]) -> StateLocation? {
+    var logged: [String] = []
+    let location = StateLocation.resolve(
+      appGroup: appGroup, hostBundleId: "dk.example.app", isExtension: isExtension,
+      containerURL: { _ in container }, applicationSupport: directory.appendingPathComponent("support", isDirectory: true),
+      log: { logged.append($0) })
+    messages += logged
+    return location
   }
 
-  func testWritingAgainReplacesTheState() {
-    let store = SharedStateStore(defaults: defaults)
-    let moved = SharedState(applicationId: "application-id", baseUrl: "https://example.com/push/", subscriptionId: "other")
-
-    store.write(state)
-    store.write(moved)
-
-    XCTAssertEqual(store.read(), moved)
-  }
-
-  func testWritingNilRemovesTheState() {
-    let store = SharedStateStore(defaults: defaults)
-    store.write(state)
-
-    store.write(nil)
-
-    XCTAssertNil(store.read())
-    XCTAssertNil(defaults.object(forKey: SharedStateStore.stateKey))
-  }
-
-  func testReadsNothingBeforeTheAppWrote() {
-    XCTAssertNil(SharedStateStore(defaults: defaults).read())
-  }
-
-  func testIgnoresIncompleteState() {
-    defaults.set(["application_id": "application-id", "base_url": "https://example.com/"], forKey: SharedStateStore.stateKey)
-
-    XCTAssertNil(SharedStateStore(defaults: defaults).read())
-  }
-
-  // MARK: - App Group
-
-  func testNoAppGroupMeansNoStoreAndNoLog() {
+  func testWithoutAnAppGroupTheAppKeepsItsStateInApplicationSupportAndTheExtensionHasNone() {
     var messages: [String] = []
 
     for appGroup in [nil, "", "  "] {
-      let store = SharedStateStore.forAppGroup(appGroup, containerURL: { _ in URL(fileURLWithPath: "/tmp") }) {
-        messages.append($0)
-      }
-      XCTAssertNil(store)
+      let app = location(appGroup: appGroup, isExtension: false, container: directory, messages: &messages)
+      XCTAssertEqual(app?.stateFile.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent, "support")
+      XCTAssertNil(location(appGroup: appGroup, isExtension: true, container: directory, messages: &messages))
     }
     // The app has no extension, which is fine.
     XCTAssertEqual(messages, [])
   }
 
-  func testAnAppGroupThatCantBeOpenedIsLoggedOnce() {
+  func testAnAppGroupSharesTheStateAndQueueAndNamesThemAfterTheHostApp() {
     var messages: [String] = []
-    var lookedUp: [String] = []
 
-    for _ in 0..<2 {
-      let store = SharedStateStore.forAppGroup(
-        "group.example",
-        containerURL: { lookedUp.append($0); return nil },
-        log: { messages.append($0) }
-      )
-      XCTAssertNil(store)
-    }
+    let app = location(appGroup: "group.example", isExtension: false, container: directory, messages: &messages)
+    let appExtension = location(appGroup: "group.example", isExtension: true, container: directory, messages: &messages)
 
-    XCTAssertEqual(lookedUp, ["group.example", "group.example"])
-    XCTAssertEqual(messages.count, 1)
-    XCTAssertTrue(messages[0].contains("group.example"))
+    XCTAssertEqual(app?.stateFile, appExtension?.stateFile)
+    XCTAssertEqual(app?.eventDirectory, appExtension?.eventDirectory)
+    XCTAssertTrue(app?.stateFile.lastPathComponent.contains("dk.example.app") == true)
+    XCTAssertEqual(app?.eventDirectory.lastPathComponent, "dk.example.app")
+    XCTAssertNotNil(app?.fileToMove, "a state from before the App Group moves into it")
+    XCTAssertEqual(messages, [])
   }
 
-  func testAnAppGroupWithAContainerGivesAStore() {
+  func testAnAppGroupThatCantBeOpenedIsLoggedOnce() {
     var messages: [String] = []
+    StateLocation.loggedUnavailableContainer = false
 
-    let store = SharedStateStore.forAppGroup(suiteName, containerURL: { _ in URL(fileURLWithPath: "/tmp") }) {
-      messages.append($0)
+    for _ in 0..<2 {
+      XCTAssertNil(location(appGroup: "group.example", isExtension: true, container: nil, messages: &messages))
     }
-    store?.write(state)
 
-    XCTAssertEqual(SharedStateStore(defaults: defaults).read(), state)
-    XCTAssertEqual(messages, [])
+    XCTAssertEqual(messages.count, 1)
+    XCTAssertTrue(messages[0].contains("group.example"))
   }
 
   // MARK: - Pushes
@@ -188,16 +152,13 @@ class PlingBuddyNotificationServiceTests: XCTestCase {
   /// A helper reporting to `queue` and the stubbed network, with the state
   /// shared unless `shared` is false.
   private func reportingHelper(deliveryCap: TimeInterval = 5, shared: Bool = true) -> PlingBuddyNotificationService {
-    let sharedStateStore = SharedStateStore(defaults: defaults)
-    if shared {
-      sharedStateStore.write(state)
-    }
+    let accepted = shared ? credentials : nil
     let queue = queue
     return PlingBuddyNotificationService(
       makeReporter: {
         EventReporter(
           queue: queue,
-          sharedStateStore: sharedStateStore,
+          readCredentials: { accepted },
           sender: EventSender(session: StubURLProtocol.session())
         )
       },
@@ -243,7 +204,7 @@ class PlingBuddyNotificationServiceTests: XCTestCase {
 
     wait(for: [delivered], timeout: 5)
     XCTAssertEqual(queue.pending().map { $0.event["event_type"] as? String }, ["received"])
-    XCTAssertEqual(queue.pending().first?.subscriptionId, "subscription-id")
+    XCTAssertEqual(queue.pending().first?.installationId, "installation-id")
   }
 
   func testDeliversWhenTimeRunsOutBeforeTheSendOrTheCap() {
@@ -277,7 +238,7 @@ class PlingBuddyNotificationServiceTests: XCTestCase {
     lock.unlock()
   }
 
-  func testWithoutASharedSubscription_queuesReceivedAndDeliversRightAway() {
+  func testWithoutAnAcceptedInstallation_queuesReceivedAndDeliversRightAway() {
     let helper = reportingHelper(shared: false)
     var deliveries = 0
 
@@ -286,7 +247,7 @@ class PlingBuddyNotificationServiceTests: XCTestCase {
     XCTAssertEqual(deliveries, 1)
     XCTAssertTrue(StubURLProtocol.requests.isEmpty)
     XCTAssertEqual(queue.pending().count, 1)
-    XCTAssertNil(queue.pending().first?.subscriptionId)
+    XCTAssertNil(queue.pending().first?.installationId)
   }
 
   func testAnIdThatIsntAUuidIsDeliveredRightAwayAndNotReported() {
@@ -352,31 +313,31 @@ class EventQueueTests: XCTestCase {
   }
 
   func testPendingReturnsWhatAnotherInstanceAdded() {
-    queue().add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent("app_opened"))
+    queue().add(endpoint: .devices, installationId: "installation-id", event: deviceEvent("app_opened"))
 
     let event = queue().pending().first
 
     XCTAssertEqual(queue().pending().count, 1)
     XCTAssertEqual(event?.endpoint, .devices)
-    XCTAssertEqual(event?.subscriptionId, "subscription-id")
+    XCTAssertEqual(event?.installationId, "installation-id")
     XCTAssertEqual(event?.event["event_type"] as? String, "app_opened")
     XCTAssertEqual(event?.event["occurred_at"] as? String, "2026-10-07T11:30:00.000+02:00")
   }
 
   func testPendingKeepsAMissingSubscription() {
-    queue().add(endpoint: .notifications, subscriptionId: nil, event: deviceEvent("received"))
+    queue().add(endpoint: .notifications, installationId: nil, event: deviceEvent("received"))
 
     let event = queue().pending().first
 
     XCTAssertEqual(event?.endpoint, .notifications)
     XCTAssertNotNil(event)
-    XCTAssertNil(event?.subscriptionId)
+    XCTAssertNil(event?.installationId)
   }
 
   func testPendingIsOldestFirst() {
     let queue = queue()
     for eventType in ["first", "second", "third"] {
-      queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent(eventType))
+      queue.add(endpoint: .devices, installationId: "installation-id", event: deviceEvent(eventType))
       now += 0.001
     }
 
@@ -386,7 +347,7 @@ class EventQueueTests: XCTestCase {
   func testAddingPastTheCapacityDropsTheOldest() {
     let queue = queue(capacity: 2)
     for eventType in ["first", "second", "third"] {
-      queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent(eventType))
+      queue.add(endpoint: .devices, installationId: "installation-id", event: deviceEvent(eventType))
       now += 0.001
     }
 
@@ -395,9 +356,9 @@ class EventQueueTests: XCTestCase {
 
   func testPendingDropsEventsOlderThan30Days() {
     let queue = queue()
-    queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent("old"))
+    queue.add(endpoint: .devices, installationId: "installation-id", event: deviceEvent("old"))
     now += 24 * 60 * 60
-    queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent("recent"))
+    queue.add(endpoint: .devices, installationId: "installation-id", event: deviceEvent("recent"))
 
     now += 30 * 24 * 60 * 60 - 1
 
@@ -407,8 +368,8 @@ class EventQueueTests: XCTestCase {
 
   func testRemoveDeletesOnlyTheNamedEvents() {
     let queue = queue()
-    let sent = queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent("sent"))
-    queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent("waiting"))
+    let sent = queue.add(endpoint: .devices, installationId: "installation-id", event: deviceEvent("sent"))
+    queue.add(endpoint: .devices, installationId: "installation-id", event: deviceEvent("waiting"))
 
     queue.remove([sent!])
 
@@ -417,7 +378,7 @@ class EventQueueTests: XCTestCase {
 
   func testRemoveIgnoresAnEventThatIsAlreadyGone() {
     let queue = queue()
-    let sent = queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent("sent"))!
+    let sent = queue.add(endpoint: .devices, installationId: "installation-id", event: deviceEvent("sent"))!
     queue.remove([sent])
 
     queue.remove([sent])
@@ -438,11 +399,11 @@ class EventQueueTests: XCTestCase {
 
   func testPendingDeletesUnreadableFiles() {
     let queue = queue()
-    queue.add(endpoint: .devices, subscriptionId: "subscription-id", event: deviceEvent("readable"))
+    queue.add(endpoint: .devices, installationId: "installation-id", event: deviceEvent("readable"))
     let notJson = write("\(Int64(now.timeIntervalSince1970 * 1000))-00000000-0000-0000-0000-000000000001.json", "not json")
     let unknownEndpoint = write(
       "\(Int64(now.timeIntervalSince1970 * 1000))-00000000-0000-0000-0000-000000000002.json",
-      #"{"endpoint": "other", "subscription_id": null, "event": {}}"#
+      #"{"endpoint": "other", "installation_id": null, "event": {}}"#
     )
     let notAnEventName = write("notes.txt", "{}")
 
@@ -471,7 +432,7 @@ class EventQueueTests: XCTestCase {
   func testAddReturnsNilForAnEventJsonCantHold() {
     let queue = queue()
 
-    XCTAssertNil(queue.add(endpoint: .devices, subscriptionId: nil, event: ["value": Double.nan]))
+    XCTAssertNil(queue.add(endpoint: .devices, installationId: nil, event: ["value": Double.nan]))
     XCTAssertTrue(queue.pending().isEmpty)
   }
 
@@ -482,11 +443,11 @@ class EventQueueTests: XCTestCase {
     )
     FileManager.default.createFile(atPath: directory.path, contents: Data("a file".utf8))
 
-    XCTAssertNil(queue().add(endpoint: .devices, subscriptionId: nil, event: deviceEvent("app_opened")))
+    XCTAssertNil(queue().add(endpoint: .devices, installationId: nil, event: deviceEvent("app_opened")))
   }
 
   func testTheQueueDirectoryIsExcludedFromBackups() throws {
-    queue().add(endpoint: .devices, subscriptionId: nil, event: deviceEvent("app_opened"))
+    queue().add(endpoint: .devices, installationId: nil, event: deviceEvent("app_opened"))
 
     XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
   }
@@ -503,17 +464,14 @@ class EventQueueTests: XCTestCase {
     XCTAssertFalse(EventQueue.isEventName("1760000000000-0a1b2c3d-0000-4000-8000-000000000000.json.tmp"))
   }
 
-  func testTheAppGroupQueueIsInItsContainer() {
-    let container = directory!
+  func testClearRemovesEveryEvent() {
+    let queue = queue()
+    queue.add(endpoint: .devices, installationId: "installation-id", event: deviceEvent("stamped"))
+    queue.add(endpoint: .devices, installationId: nil, event: deviceEvent("unstamped"))
 
-    XCTAssertNil(EventQueue.forAppGroup(nil, containerURL: { _ in container }))
-    XCTAssertNil(EventQueue.forAppGroup(" ", containerURL: { _ in container }))
-    XCTAssertNil(EventQueue.forAppGroup("group.example", containerURL: { _ in nil }))
+    queue.clear()
 
-    let queue = EventQueue.forAppGroup("group.example", containerURL: { _ in container })
-    queue?.add(endpoint: .devices, subscriptionId: nil, event: deviceEvent("app_opened"))
-
-    XCTAssertTrue(exists(container.appendingPathComponent("plingbuddy_events", isDirectory: true)))
+    XCTAssertTrue(queue.pending().isEmpty)
   }
 }
 
@@ -571,13 +529,14 @@ class EventSenderTests: XCTestCase {
   private var directory: URL!
   private var suiteName: String!
   private var queue: EventQueue!
-  private var sharedStateStore: SharedStateStore!
+  private var credentials: EventCredentials?
   private var reporter: EventReporter!
 
-  private let state = SharedState(
+  private let state = EventCredentials(
     applicationId: "application-id",
     baseUrl: "https://example.com/push/",
-    subscriptionId: "subscription-id"
+    installationId: "installation-id",
+    installationSecret: "installation-secret"
   )
   private let received: [String: Any] = [
     "notification_id": "notification-id",
@@ -593,10 +552,10 @@ class EventSenderTests: XCTestCase {
       .appendingPathComponent("plingbuddy_tests.\(UUID().uuidString)", isDirectory: true)
     suiteName = "plingbuddy_tests.\(UUID().uuidString)"
     queue = EventQueue(directory: directory)
-    sharedStateStore = SharedStateStore(defaults: UserDefaults(suiteName: suiteName)!)
+    credentials = nil
     reporter = EventReporter(
       queue: queue,
-      sharedStateStore: sharedStateStore,
+      readCredentials: { [unowned self] in self.credentials },
       sender: EventSender(session: StubURLProtocol.session())
     )
   }
@@ -632,7 +591,7 @@ class EventSenderTests: XCTestCase {
     XCTAssertEqual(StubURLProtocol.requests.count, 1)
     XCTAssertEqual(request?.url.absoluteString, "https://example.com/push/sdk/v1/events/notifications/")
     XCTAssertEqual(request?.body["application_id"] as? String, "application-id")
-    XCTAssertEqual(request?.body["subscription_id"] as? String, "subscription-id")
+    XCTAssertEqual(request?.body["installation_id"] as? String, "installation-id")
     let events = request?.body["events"] as? [[String: Any]]
     XCTAssertEqual(events?.first?["event_type"] as? String, "received")
   }
@@ -674,7 +633,7 @@ class EventSenderTests: XCTestCase {
   // MARK: - EventReporter
 
   func testReportSendsTheEventAndRemovesItWhenStored() {
-    sharedStateStore.write(state)
+    credentials = state
 
     report(received)
 
@@ -683,7 +642,7 @@ class EventSenderTests: XCTestCase {
   }
 
   func testReportRemovesTheEventWhenRefused() {
-    sharedStateStore.write(state)
+    credentials = state
     StubURLProtocol.answer = .success(400)
 
     report(received)
@@ -692,14 +651,14 @@ class EventSenderTests: XCTestCase {
   }
 
   func testReportKeepsTheEventStampedWithTheSubscriptionWhenNotStored() {
-    sharedStateStore.write(state)
+    credentials = state
     StubURLProtocol.answer = .failure(URLError(.timedOut))
 
     report(received)
 
     let queued = queue.pending()
     XCTAssertEqual(queued.count, 1)
-    XCTAssertEqual(queued.first?.subscriptionId, "subscription-id")
+    XCTAssertEqual(queued.first?.installationId, "installation-id")
     XCTAssertEqual(queued.first?.event["event_type"] as? String, "received")
   }
 
@@ -708,13 +667,13 @@ class EventSenderTests: XCTestCase {
 
     XCTAssertTrue(StubURLProtocol.requests.isEmpty)
     XCTAssertEqual(queue.pending().count, 1)
-    XCTAssertNil(queue.pending().first?.subscriptionId)
+    XCTAssertNil(queue.pending().first?.installationId)
   }
 
   func testReportWithoutAnAppGroupDoesNothingButStillCompletes() {
     let reporter = EventReporter(
       queue: nil,
-      sharedStateStore: nil,
+      readCredentials: { nil },
       sender: EventSender(session: StubURLProtocol.session())
     )
     let done = expectation(description: "reported")
@@ -726,7 +685,7 @@ class EventSenderTests: XCTestCase {
   }
 
   func testReportingSeveralEventsSendsThemInOneRequestAndRemovesThem() {
-    sharedStateStore.write(state)
+    credentials = state
     var displayed = received
     displayed["event_type"] = "displayed"
     let done = expectation(description: "reported")
@@ -741,7 +700,7 @@ class EventSenderTests: XCTestCase {
   }
 
   func testReportingSeveralEventsKeepsThemAllWhenNotStored() {
-    sharedStateStore.write(state)
+    credentials = state
     StubURLProtocol.answer = .success(503)
     var displayed = received
     displayed["event_type"] = "displayed"
@@ -750,11 +709,11 @@ class EventSenderTests: XCTestCase {
     reporter.report([received, displayed], to: .notifications) { done.fulfill() }
 
     wait(for: [done], timeout: 5)
-    XCTAssertEqual(queue.pending().map(\.subscriptionId), ["subscription-id", "subscription-id"])
+    XCTAssertEqual(queue.pending().map(\.installationId), ["installation-id", "installation-id"])
   }
 
   func testReportingNoEventsSendsNothingButStillCompletes() {
-    sharedStateStore.write(state)
+    credentials = state
     let done = expectation(description: "reported")
 
     reporter.report([], to: .notifications) { done.fulfill() }

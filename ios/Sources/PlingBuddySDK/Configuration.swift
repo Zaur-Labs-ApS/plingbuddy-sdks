@@ -1,0 +1,87 @@
+import Foundation
+
+/// How the SDK connects, passed to `PlingBuddy.initialize`.
+public struct Configuration {
+  /// The application id Zaur Labs gives the app owner.
+  public var applicationId: String
+  /// The service's root. Leave it out for PlingBuddy's production service, or
+  /// pass `PlingBuddy.stagingUrl`. Only `https`, or `http` for a local development backend.
+  public var baseUrl: String
+  /// Whether the service's notifications are shown while the app is in the
+  /// foreground. Nil hides them, iOS's default.
+  public var showNotificationsInForeground: Bool?
+  /// Whether the device's language, region and time zone fill in the recipient fields the app hasn't set.
+  public var fetchLocaleAndTimezone: Bool
+  /// Asked for an identity token when the SDK needs one for the signed-in user;
+  /// needed when the application has identity verification on. Kept in memory only.
+  public var identityTokenProvider: IdentityTokenProvider?
+
+  public init(
+    applicationId: String,
+    baseUrl: String = PlingBuddy.productionUrl,
+    showNotificationsInForeground: Bool? = nil,
+    fetchLocaleAndTimezone: Bool = false,
+    identityTokenProvider: IdentityTokenProvider? = nil
+  ) {
+    self.applicationId = applicationId
+    self.baseUrl = baseUrl
+    self.showNotificationsInForeground = showNotificationsInForeground
+    self.fetchLocaleAndTimezone = fetchLocaleAndTimezone
+    self.identityTokenProvider = identityTokenProvider
+  }
+}
+
+/// Gives the SDK an identity token for a signed-in user, made by the app's own
+/// backend after the user signed in there; nil sends the request without one.
+/// The SDK never makes one itself.
+public typealias IdentityTokenProvider = (_ externalId: String) async -> String?
+
+/// Optional fields of the current user's recipient. A field left nil is
+/// unchanged; an empty string clears `email`, `country`, `language` or `timezone`.
+public struct RecipientData {
+  /// An email address.
+  public var email: String?
+  /// An ISO 3166-1 alpha-2 code such as `DK`, in either case.
+  public var country: String?
+  /// A language code or tag such as `da` or `pt-BR`.
+  public var language: String?
+  /// An IANA time zone name such as `Europe/Copenhagen`.
+  public var timezone: String?
+  /// JSON values by key. The service merges them into what it has, so a key left out isn't removed.
+  public var metadata: [String: Any]?
+
+  public init(email: String? = nil, country: String? = nil, language: String? = nil, timezone: String? = nil, metadata: [String: Any]? = nil) {
+    self.email = email
+    self.country = country
+    self.language = language
+    self.timezone = timezone
+    self.metadata = metadata
+  }
+}
+
+/// Notification permission, as `PlingBuddy.permissionStatus()` reports it.
+public enum PermissionStatus: String {
+  case granted
+  case provisional
+  case denied
+  case notDetermined
+
+  /// Whether notifications are allowed.
+  var isAllowed: Bool { self == .granted || self == .provisional }
+}
+
+/// The texts of the alert that offers the system Settings when notification
+/// permission was denied. A text left nil uses the SDK's default.
+public struct SettingsPrompt {
+  public var title: String?
+  public var message: String?
+  public var openButton: String?
+  public var cancelButton: String?
+
+  public init(title: String? = nil, message: String? = nil, openButton: String? = nil, cancelButton: String? = nil) {
+    self.title = title
+    self.message = message
+    self.openButton = openButton
+    self.cancelButton = cancelButton
+  }
+}

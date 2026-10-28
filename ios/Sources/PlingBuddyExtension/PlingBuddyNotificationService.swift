@@ -2,7 +2,7 @@ import Foundation
 import UserNotifications
 
 /// Handles the notification service's pushes in an app's Notification Service
-/// Extension. It doesn't depend on Flutter, which extensions can't link.
+/// Extension, which links only the small `PlingBuddyExtension` module.
 ///
 /// Keep one instance in your `UNNotificationServiceExtension` subclass and
 /// forward both of its methods:
@@ -27,7 +27,7 @@ import UserNotifications
 /// ```
 ///
 /// It shows the notification unchanged, and reports to the service that it was
-/// received. That needs the App Group the app shares its subscription through;
+/// received. That needs the App Group the app shares its state file through;
 /// without one the notification is shown and nothing is reported.
 public final class PlingBuddyNotificationService {
   /// The payload key, next to `aps`, holding the id the service gave this
@@ -46,7 +46,7 @@ public final class PlingBuddyNotificationService {
   /// Creates the helper, reporting through the App Group named in the
   /// extension's Info.plist.
   public convenience init() {
-    self.init(makeReporter: { EventReporter(appGroupIn: .main) })
+    self.init(makeReporter: { EventReporter.forCurrentProcess() })
   }
 
   /// Creates the helper with `makeReporter` and a `deliveryCap` in seconds:

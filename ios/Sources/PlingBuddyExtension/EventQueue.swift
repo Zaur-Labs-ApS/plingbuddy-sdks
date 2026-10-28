@@ -11,8 +11,8 @@ public struct QueuedEvent {
   /// The event's file name, which `EventQueue.remove(_:)` takes.
   public let name: String
   public let endpoint: EventEndpoint
-  /// The subscription the event happened on, or nil if the device had none yet.
-  public let subscriptionId: String?
+  /// The installation the event happened under, or nil if the device had no accepted installation yet.
+  public let installationId: String?
   /// The event as the backend takes it, e.g. `event_type` and `occurred_at`.
   public let event: [String: Any]
 }
@@ -34,8 +34,8 @@ public struct QueuedEvent {
 /// backups, so a restored device doesn't send another device's events.
 public final class EventQueue {
   static let directoryName = "plingbuddy_events"
-  static let defaultCapacity = 1000
-  static let defaultMaxAge: TimeInterval = 30 * 24 * 60 * 60
+  public static let defaultCapacity = 1000
+  public static let defaultMaxAge: TimeInterval = 30 * 24 * 60 * 60
   static let staleTemporaryFileAge: TimeInterval = 60
 
   private static let eventSuffix = ".json"
@@ -55,7 +55,7 @@ public final class EventQueue {
 
   /// Creates a queue keeping its files in `directory`, at most `capacity` of
   /// them, dropping events older than `maxAge`. Tests pass their own `clock`.
-  init(
+  public init(
     directory: URL,
     capacity: Int = defaultCapacity,
     maxAge: TimeInterval = defaultMaxAge,
@@ -67,44 +67,26 @@ public final class EventQueue {
     self.clock = clock
   }
 
-  /// Returns the queue in the container of the App Group named in `bundle`'s
-  /// Info.plist (`PlingBuddyAppGroup`), or nil if there's none or it
-  /// can't be opened. `SharedStateStore.forAppGroup(in:)` logs a broken setup.
-  public static func forAppGroup(in bundle: Bundle = .main) -> EventQueue? {
-    forAppGroup(
-      bundle.object(forInfoDictionaryKey: SharedStateStore.appGroupInfoPlistKey) as? String,
-      containerURL: { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
-    )
+  /// The queue at `location`: in the App Group's container when the app has
+  /// one, shared by the app and its extension, otherwise in Application Support.
+  public static func at(_ location: StateLocation) -> EventQueue {
+    EventQueue(directory: location.eventDirectory)
   }
 
-  /// `forAppGroup(in:)` with the Info.plist value and the container lookup
-  /// passed in, for tests.
-  static func forAppGroup(_ appGroup: String?, containerURL: (String) -> URL?) -> EventQueue? {
-    guard let appGroup = appGroup?.trimmingCharacters(in: .whitespacesAndNewlines), !appGroup.isEmpty,
-      let container = containerURL(appGroup)
-    else {
-      return nil
-    }
-    return EventQueue(directory: container.appendingPathComponent(directoryName, isDirectory: true))
+  /// Deletes every queued event, stamped or not, for example when the state
+  /// file came from another device and the device can't tell its own events.
+  public func clear() {
+    for url in listFiles() { try? fileManager.removeItem(at: url) }
   }
 
-  /// Returns the queue in this process's own Application Support directory,
-  /// for an app without an App Group, whose extension can't share one anyway.
-  public static func inApplicationSupport() -> EventQueue? {
-    guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
-      return nil
-    }
-    return EventQueue(directory: support.appendingPathComponent(directoryName, isDirectory: true))
-  }
-
-  /// Stores `event` for `endpoint`, stamped with `subscriptionId`, and drops
+  /// Stores `event` for `endpoint`, stamped with `installationId`, and drops
   /// the oldest events past the capacity. Returns the event's name, or nil if
   /// it couldn't be stored.
   @discardableResult
-  public func add(endpoint: EventEndpoint, subscriptionId: String?, event: [String: Any]) -> String? {
+  public func add(endpoint: EventEndpoint, installationId: String?, event: [String: Any]) -> String? {
     let body: [String: Any] = [
       "endpoint": endpoint.rawValue,
-      "subscription_id": subscriptionId ?? NSNull(),
+      "installation_id": installationId ?? NSNull(),
       "event": event,
     ]
     let createdAt = Int64((clock().timeIntervalSince1970 * 1000).rounded(.down))
@@ -163,7 +145,7 @@ public final class EventQueue {
   /// Deletes the events called `names`, for example once they're sent. A name
   /// that isn't an event's, or whose event is already gone, is ignored.
   public func remove(_ names: [String]) {
-    // The names come from Dart, so only plain event names may reach the file
+    // The names come from the queue's own listing, but only plain event names may reach the file
     // system, never a path such as `../Preferences/...`.
     for name in names where Self.isEventName(name) {
       try? fileManager.removeItem(at: directory.appendingPathComponent(name))
@@ -211,7 +193,7 @@ public final class EventQueue {
     return QueuedEvent(
       name: url.lastPathComponent,
       endpoint: endpoint,
-      subscriptionId: body["subscription_id"] as? String,
+      installationId: body["installation_id"] as? String,
       event: event
     )
   }

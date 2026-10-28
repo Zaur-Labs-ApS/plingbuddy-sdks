@@ -10,8 +10,8 @@ public enum SendOutcome {
   case kept
 }
 
-/// Sends a batch of events to the backend once, without retrying: only Dart
-/// retries, from what's left in the `EventQueue`.
+/// Sends a batch of events to the backend once, without retrying: only the
+/// brain's retrying sender retries, from what's left in the `EventQueue`.
 public final class EventSender {
   private let session: URLSession
 
@@ -35,21 +35,22 @@ public final class EventSender {
     self.init(session: Self.sharedSession)
   }
 
-  /// Sends `events` for `endpoint` under the application and subscription in
-  /// `state`, and calls `completion` with the outcome, on a background queue.
+  /// Sends `events` for `endpoint` under the application and installation in
+  /// `credentials`, and calls `completion` with the outcome, on a background queue.
   public func send(
     _ events: [[String: Any]],
     to endpoint: EventEndpoint,
-    for state: SharedState,
+    for credentials: EventCredentials,
     completion: @escaping (SendOutcome) -> Void
   ) {
     let body: [String: Any] = [
-      "application_id": state.applicationId,
-      "subscription_id": state.subscriptionId,
+      "application_id": credentials.applicationId,
+      "installation_id": credentials.installationId,
+      "installation_secret": credentials.installationSecret,
       "events": events,
     ]
     guard
-      let url = URL(string: "sdk/v1/events/\(endpoint.rawValue)/", relativeTo: URL(string: state.baseUrl)),
+      let url = URL(string: "sdk/v1/events/\(endpoint.rawValue)/", relativeTo: URL(string: credentials.baseUrl)),
       JSONSerialization.isValidJSONObject(body),
       let data = try? JSONSerialization.data(withJSONObject: body)
     else {
@@ -66,7 +67,7 @@ public final class EventSender {
         completion(.kept)
         return
       }
-      // The same successes Dart accepts, so both senders treat an answer alike.
+      // The same successes the retrying sender accepts, so both treat an answer alike.
       switch status {
       case 200, 201, 204: completion(.sent)
       case 400: completion(.rejected)
@@ -81,55 +82,51 @@ public final class EventSender {
 ///
 /// Each event is queued first, so it survives the process being killed, then
 /// sent once right away. It's removed from the queue if the backend stored or
-/// refused it; otherwise it waits for Dart, which sends what's left on the
-/// next launch or resume.
+/// refused it; otherwise it waits for the brain's retrying sender, which sends
+/// what's left on the next launch or foreground.
 public final class EventReporter {
   private let queue: EventQueue?
-  private let sharedStateStore: SharedStateStore?
+  private let readCredentials: () -> EventCredentials?
   private let sender: EventSender
 
   /// Creates a reporter that queues events in `queue`, stamps them with the
-  /// subscription in `sharedStateStore`, and sends them with `sender`.
-  ///
-  /// Either store is nil when the process can't open the App Group: without a
-  /// queue events are sent once but not queued, and without shared state they
-  /// are only queued, unstamped, for Dart to send. Public because the plugin, a
-  /// separate module under Swift Package Manager, creates its reporter with
-  /// its own queue.
-  public init(queue: EventQueue?, sharedStateStore: SharedStateStore?, sender: EventSender = EventSender()) {
+  /// accepted installation `readCredentials` reads from the state file, and
+  /// sends them with `sender`. Without a queue events are sent once but not
+  /// queued; without credentials they're only queued, unstamped.
+  public init(queue: EventQueue?, readCredentials: @escaping () -> EventCredentials?, sender: EventSender = EventSender()) {
     self.queue = queue
-    self.sharedStateStore = sharedStateStore
+    self.readCredentials = readCredentials
     self.sender = sender
   }
 
-  /// Creates a reporter on the queue and shared state in the App Group named
-  /// in `bundle`'s Info.plist. Without a usable App Group it reports nothing,
-  /// since it can neither queue events where the app sees them nor knows the
-  /// subscription.
-  public convenience init(appGroupIn bundle: Bundle = .main) {
-    self.init(queue: EventQueue.forAppGroup(in: bundle), sharedStateStore: SharedStateStore.forAppGroup(in: bundle))
+  /// A reporter on this process's state file and queue (`StateLocation.current`).
+  /// Without a location, such as an extension without a usable App Group, it
+  /// reports nothing.
+  public static func forCurrentProcess() -> EventReporter {
+    guard let location = StateLocation.current() else { return EventReporter(queue: nil, readCredentials: { nil }) }
+    return EventReporter(queue: .at(location), readCredentials: { EventCredentials.from(StateStore.peek(location.stateFile)) })
   }
 
-  /// Queues `event` for `endpoint`, stamped with the shared subscription, and
-  /// sends it once. Without a shared subscription it only queues it.
+  /// Queues `event` for `endpoint`, stamped with the accepted installation,
+  /// and sends it once. Without one it only queues it.
   /// `completion` runs once that's done, on a background queue, so an
   /// extension can wait for it before handing iOS the notification.
   public func report(_ event: [String: Any], to endpoint: EventEndpoint, completion: @escaping () -> Void = {}) {
     report([event], to: endpoint, completion: completion)
   }
 
-  /// Queues each of `events` for `endpoint`, stamped with the shared
-  /// subscription, and sends them together in one request, like
+  /// Queues each of `events` for `endpoint`, stamped with the accepted
+  /// installation, and sends them together in one request, like
   /// `report(_:to:completion:)` does for one.
   public func report(_ events: [[String: Any]], to endpoint: EventEndpoint, completion: @escaping () -> Void = {}) {
-    let state = sharedStateStore?.read()
-    let names = events.compactMap { queue?.add(endpoint: endpoint, subscriptionId: state?.subscriptionId, event: $0) }
-    guard let state, !events.isEmpty else {
+    let credentials = readCredentials()
+    let names = events.compactMap { queue?.add(endpoint: endpoint, installationId: credentials?.installationId, event: $0) }
+    guard let credentials, !events.isEmpty else {
       completion()
       return
     }
     // Sent even if some couldn't be queued: one try is better than none.
-    sender.send(events, to: endpoint, for: state) { [queue] outcome in
+    sender.send(events, to: endpoint, for: credentials) { [queue] outcome in
       if outcome != .kept, !names.isEmpty {
         queue?.remove(names)
       }
