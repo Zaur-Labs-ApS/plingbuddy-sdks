@@ -1,0 +1,153 @@
+import 'package:flutter/foundation.dart';
+
+/// PlingBuddy's production service, the default `baseUrl`.
+const productionUrl = 'https://app.plingbuddy.com/';
+
+/// PlingBuddy's staging service, for trying an app against test data.
+const stagingUrl = 'https://staging.plingbuddy.com/';
+
+/// Answers an identity token for the signed-in user [externalId], or null
+/// when there's none. The SDK asks when the application verifies identities
+/// and it needs a token, and waits at most 10 seconds for the answer.
+typedef IdentityTokenProvider = Future<String?> Function(String externalId);
+
+/// How the SDK runs, passed to `PlingBuddy.initialize`.
+@immutable
+class Configuration {
+  /// Creates a configuration for the application [applicationId], the id
+  /// Zaur Labs gives the app owner.
+  ///
+  /// - [baseUrl] is the service's root, [productionUrl] by default; pass
+  ///   [stagingUrl] for staging. It must be `https`, except for a local
+  ///   development backend (`localhost`, a loopback or private address).
+  /// - [showNotificationsInForeground] says whether the service's
+  ///   notifications are shown while the app is open. Null is the platform
+  ///   default: Android shows them, iOS hides them.
+  /// - With [fetchLocaleAndTimezone], the device's language, region and time
+  ///   zone fill in the recipient fields the app hasn't set.
+  /// - [identityTokenProvider] is for applications that verify identities.
+  const Configuration({
+    required this.applicationId,
+    this.baseUrl = productionUrl,
+    this.showNotificationsInForeground,
+    this.fetchLocaleAndTimezone = false,
+    this.identityTokenProvider,
+  });
+
+  /// The application id Zaur Labs gives the app owner.
+  final String applicationId;
+
+  /// The service's root URL.
+  final String baseUrl;
+
+  /// Whether the service's notifications show while the app is open; null is
+  /// the platform default.
+  final bool? showNotificationsInForeground;
+
+  /// Whether the device's language, region and time zone fill in the
+  /// recipient fields the app hasn't set.
+  final bool fetchLocaleAndTimezone;
+
+  /// Asked for an identity token when the SDK needs one.
+  final IdentityTokenProvider? identityTokenProvider;
+}
+
+/// Fields of the current user's recipient. A field left null is unchanged,
+/// and `""` clears [email], [country], [language] or [timezone].
+@immutable
+class RecipientData {
+  /// Creates recipient data with the fields to set; leave out the ones to keep.
+  const RecipientData({this.email, this.country, this.language, this.timezone, this.metadata});
+
+  /// The recipient's email address.
+  final String? email;
+
+  /// An ISO 3166-1 alpha-2 country code such as `DK`.
+  final String? country;
+
+  /// A language tag such as `da` or `pt-BR`; the service keeps the language.
+  final String? language;
+
+  /// An IANA time zone name such as `Europe/Copenhagen`.
+  final String? timezone;
+
+  /// JSON values about the recipient. The service merges them into what it
+  /// has, so a key can't be removed.
+  final Map<String, Object?>? metadata;
+
+  /// The fields that are set, as the bridge takes them.
+  Map<String, Object?> toJson() => {
+    'email': ?email,
+    'country': ?country,
+    'language': ?language,
+    'timezone': ?timezone,
+    'metadata': ?metadata,
+  };
+}
+
+/// The texts of the dialog that offers the system Settings once notifications
+/// were denied for good. A text left null keeps the SDK's English default.
+@immutable
+class SettingsPrompt {
+  /// Creates the dialog's texts.
+  const SettingsPrompt({this.title, this.message, this.openButton, this.cancelButton});
+
+  /// The dialog's title.
+  final String? title;
+
+  /// The dialog's message.
+  final String? message;
+
+  /// The button that opens the system Settings.
+  final String? openButton;
+
+  /// The button that closes the dialog.
+  final String? cancelButton;
+
+  /// The texts that are set, as the bridge takes them.
+  Map<String, Object?> toJson() => {
+    'title': ?title,
+    'message': ?message,
+    'openButton': ?openButton,
+    'cancelButton': ?cancelButton,
+  };
+}
+
+/// Whether the user allows notifications.
+enum PermissionStatus {
+  /// Notifications are allowed.
+  granted,
+
+  /// iOS only: notifications are delivered quietly, to Notification Center.
+  provisional,
+
+  /// Notifications are off.
+  denied,
+
+  /// The user hasn't been asked yet.
+  notDetermined,
+}
+
+/// An error the SDK reported. Errors never carry the device's credentials,
+/// push token or identity token.
+class PlingBuddyError implements Exception {
+  /// Creates an error with the SDK's [code] and [message], the [field] it
+  /// concerns if any, and whether it's [transient].
+  const PlingBuddyError({required this.code, required this.message, this.field, this.transient = false});
+
+  /// What went wrong, such as `invalid_argument` or `unreachable`; the codes
+  /// are listed in the README.
+  final String code;
+
+  /// An English description, for developers.
+  final String message;
+
+  /// The API field the error concerns, such as `email`, or null.
+  final String? field;
+
+  /// Whether it passes by itself: the SDK sends again later.
+  final bool transient;
+
+  @override
+  String toString() => 'PlingBuddyError($code${field == null ? '' : ', $field'}): $message';
+}

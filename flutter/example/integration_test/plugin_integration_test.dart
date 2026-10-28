@@ -1,17 +1,11 @@
-// This is a basic Flutter integration test.
-//
-// Since integration tests run in a full Flutter application, they can interact
-// with the host side of a plugin implementation, unlike Dart unit tests.
-//
-// For more information about Flutter integration tests, please see
-// https://flutter.dev/to/integration-testing
+// Runs the plugin against the real native SDK on a device or simulator:
+// `flutter test integration_test` from the example. The service at
+// BACKEND_URL may or may not be running; nothing here depends on it.
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-
-import 'package:plingbuddy/plingbuddy_platform_interface.dart';
+import 'package:plingbuddy/plingbuddy.dart';
 import 'package:plingbuddy_example/main.dart';
 
 void main() {
@@ -19,70 +13,26 @@ void main() {
 
   // askForPermission isn't covered here: it shows the system prompt, which a test can't answer.
 
-  testWidgets('getToken is handled by the native plugin', (WidgetTester tester) async {
-    // Throws MissingPluginException if the native side isn't registered.
-    final token = await PlingBuddyPlatform.instance.getToken().timeout(const Duration(seconds: 20));
+  testWidgets('the native SDK answers through the plugin', (WidgetTester tester) async {
+    final plingBuddy = PlingBuddy();
+    await plingBuddy.initialize(const Configuration(applicationId: applicationId, baseUrl: backendUrl));
 
-    // Null until the user grants permission (and, on Android, until Firebase is configured).
-    if (token != null) {
-      expect(token, isNotEmpty);
-    }
-  });
+    final status = await plingBuddy.permissionStatus();
+    // Two token requests at once share one platform request and give the same answer;
+    // null until the user grants permission (and, on Android, until Firebase is configured).
+    final tokens = await Future.wait([plingBuddy.pushToken(), plingBuddy.pushToken()]).timeout(const Duration(seconds: 20));
 
-  testWidgets('getToken never prompts', (WidgetTester tester) async {
-    // Two calls in a row must both complete; a prompt would leave them waiting.
-    final tokens = await Future.wait([
-      PlingBuddyPlatform.instance.getToken(),
-      PlingBuddyPlatform.instance.getToken(),
-    ]).timeout(const Duration(seconds: 20));
-
+    expect(PermissionStatus.values, contains(status));
     expect(tokens.first, tokens.last);
+    plingBuddy.dispose();
   });
 
-  testWidgets('getOperatingSystemVersion returns a short version', (WidgetTester tester) async {
-    final version = await PlingBuddyPlatform.instance.getOperatingSystemVersion();
-
-    expect(version, isNotNull);
-    expect(version, isNotEmpty);
-    expect(version!.length, lessThanOrEqualTo(50));
-  });
-
-  testWidgets('getLocaleAndTimezone returns an IANA time zone name and a language', (WidgetTester tester) async {
-    final values = await PlingBuddyPlatform.instance.getLocaleAndTimezone();
-
-    // An IANA name such as Europe/Copenhagen, or UTC/GMT on a bare simulator, not an abbreviation such as CEST.
-    expect(values.timezone, matches(r'^([A-Za-z_]+(/[A-Za-z0-9_+-]+)+|UTC|GMT)$'));
-    expect(values.language, isNotEmpty);
-  });
-
-  testWidgets('getApnsEnvironment names an APNs environment on iOS', (WidgetTester tester) async {
-    final environment = await PlingBuddyPlatform.instance.getApnsEnvironment();
-
-    expect(environment, anyOf('development', 'production'));
-  }, skip: defaultTargetPlatform != TargetPlatform.iOS);
-
-  testWidgets('the example app connects or says why not', (WidgetTester tester) async {
-    // Whether a backend runs at BACKEND_URL is up to whoever runs this, so
-    // either outcome passes; the app must just not hang or crash.
-    await tester.pumpWidget(const MyApp());
-
-    final deadline = DateTime.now().add(const Duration(seconds: 30));
-    while (find.textContaining('Connecting to').evaluate().isNotEmpty && DateTime.now().isBefore(deadline)) {
-      await tester.pump(const Duration(milliseconds: 200));
-    }
-
-    expect(
-      find.textContaining('Connected to').evaluate().isNotEmpty || find.text('Not connected').evaluate().isNotEmpty,
-      isTrue,
-    );
-  });
-
-  testWidgets('unknown methods are not implemented', (WidgetTester tester) async {
+  testWidgets('a command the native SDK doesn\'t know is refused', (WidgetTester tester) async {
     const channel = MethodChannel('plingbuddy');
 
     await expectLater(
-      channel.invokeMethod<void>('getPlatformVersion'),
-      throwsA(isA<MissingPluginException>()),
+      channel.invokeMethod<String>('getPlatformVersion', '{}'),
+      throwsA(isA<PlatformException>().having((error) => error.code, 'code', 'not_implemented')),
     );
   });
 }

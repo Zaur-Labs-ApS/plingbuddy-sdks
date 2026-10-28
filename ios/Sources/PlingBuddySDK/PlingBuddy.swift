@@ -142,6 +142,18 @@ public enum PlingBuddy {
     return true
   }
 
+  /// For framework wrappers: installs the SDK's notification delegate now, at
+  /// launch, instead of at `initialize`, so a tap that launched the app
+  /// reaches it. A delegate in the slot for which `leavingAlone` answers true
+  /// (Flutter's app delegate, which passes the calls on to plugins itself) is
+  /// left in place, now and at `initialize`, and the wrapper answers through
+  /// `handleWillPresent` and `handleDidReceive` instead.
+  @MainActor
+  public static func installNotificationDelegate(leavingAlone: @escaping (UNUserNotificationCenterDelegate) -> Bool) {
+    NotificationCenterDelegate.leavesAlone = leavingAlone
+    NotificationCenterDelegate.installIfNeeded(on: UNUserNotificationCenter.current())
+  }
+
   private static func brainOrReport() -> Brain? {
     if let brain = holder.brain { return brain }
     reporter.report(.notInitialized, "Call initialize before using the SDK")

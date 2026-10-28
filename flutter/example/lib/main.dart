@@ -21,8 +21,8 @@ void main() {
 /// between recipients.
 ///
 /// The plugin never throws. What fails goes to `FlutterError.onError`, which
-/// prints it in the debug console, and the plugin sends it again by itself,
-/// so the screen shows what was asked for rather than what reached the service.
+/// prints it in the debug console, and the SDK sends it again by itself, so
+/// the screen shows what was asked for rather than what reached the service.
 class MyApp extends StatefulWidget {
   /// Creates the example app.
   const MyApp({super.key});
@@ -53,31 +53,27 @@ class _MyAppState extends State<MyApp> {
     super.dispose();
   }
 
-  /// Connects without an external id, which keeps whichever user the device
-  /// belongs to, or registers an anonymous recipient on first launch.
+  /// Starts the SDK without an external id, which keeps whichever user the
+  /// device belongs to, or an anonymous recipient on first launch.
   Future<void> _connect() => _run(() async {
-        await _plingBuddy.init(applicationId: applicationId, baseUrl: backendUrl, fetchUserLocaleAndTimezone: true);
+        await _plingBuddy.initialize(
+          const Configuration(applicationId: applicationId, baseUrl: backendUrl, fetchLocaleAndTimezone: true),
+        );
         _ready = true;
       });
 
-  /// Attaches the device to the user in the text field. If that fails, the
-  /// device stays with its previous user until the plugin's next try succeeds.
+  /// Signs in the user in the text field: the anonymous recipient gets the
+  /// external id, or the device moves to that user's recipient.
   Future<void> _signIn() async {
     final externalId = _externalIdController.text.trim();
     if (externalId.isEmpty) return;
     await _run(() async {
-      await _plingBuddy.init(
-        applicationId: applicationId,
-        baseUrl: backendUrl,
-        externalId: externalId,
-        fetchUserLocaleAndTimezone: true,
-      );
+      await _plingBuddy.login(externalId);
       _signedInAs = externalId;
     });
   }
 
-  /// Moves the device to a new anonymous recipient. If that fails, the plugin
-  /// remembers it, also across restarts, and finishes it before its next write.
+  /// Moves the device to a new anonymous recipient.
   Future<void> _logout() => _run(() async {
         await _plingBuddy.logout();
         _signedInAs = null;
@@ -89,7 +85,7 @@ class _MyAppState extends State<MyApp> {
   Future<void> _run(Future<void> Function() action) async {
     setState(() => _busy = true);
     await action();
-    final token = await _plingBuddy.getToken();
+    final token = await _plingBuddy.pushToken();
 
     if (!mounted) return;
     setState(() {
@@ -109,7 +105,7 @@ class _MyAppState extends State<MyApp> {
           padding: const EdgeInsets.all(16),
           children: [
             Text(_ready ? 'Using the service at $backendUrl' : 'Connecting to $backendUrl…'),
-            const Text('Failures are printed in the debug console, and the plugin tries again by itself.'),
+            const Text('Failures are printed in the debug console, and the SDK tries again by itself.'),
             const SizedBox(height: 16),
             Text(
               _token != null

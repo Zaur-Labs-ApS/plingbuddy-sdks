@@ -259,7 +259,7 @@ events: (name, JSON payload)
 ## 7. Flutter as a translation layer
 
 - **`flutter/lib`**: the public API, its types and forwarding over one method channel. It holds no state, does no HTTP and runs no timers.
-  - On a platform without a native SDK (web, desktop), every call reports an `UnsupportedError` through `FlutterError.reportError` and answers its default, as `init()` did before.
+  - On a platform without a native SDK (web, desktop), every call reports a `PlingBuddyError` with the code `unsupported_platform` (`spec/api.md`) through `FlutterError.reportError` and answers its default.
   - The `http`, `shared_preferences` and `package_info_plus` dependencies go if nothing else needs them.
 - **`flutter/android` and `flutter/ios`**: the channels to the bridge, the platform hooks, and the Flutter-specific delegate logic.
 - **Tests**: translation only (6, step 4). Today's Dart tests are the behaviour spec: every rule they assert that survives becomes a conformance scenario or a native test before they're deleted. `docs/design/dart-test-mapping.md` (written in phase 1) says where each one went; phase 3 checks it and deletes it.
