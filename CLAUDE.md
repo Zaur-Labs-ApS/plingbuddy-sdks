@@ -92,26 +92,30 @@ Built in the backend's `src/applications/providers.py`. Every notification carri
 
 `.github/workflows/unittests.yml` has a `Changes` job and three test jobs:
 - Flutter: analyze, plus the Dart tests for the plugin and the example app.
-- Android: Robolectric unit tests via Gradle.
-- iOS: XCTest on a simulator. It picks the newest available iOS runtime and the first iPhone on it by name. CI builds the iOS side with CocoaPods.
+- Android: the Android SDK's Robolectric tests (conformance scenarios included) and a build of its example, from `android/`; then the Flutter plugin's tests through the Flutter example's composite build.
+- iOS: on the newest available iOS runtime's first iPhone by name, booted first and with parallel testing off (xcodebuild's own clone of the simulator has hung without booting):
+  - the root Swift package's tests (conformance scenarios included), and builds of both products, `PlingBuddyExtension` with `APPLICATION_EXTENSION_API_ONLY`;
+  - the Flutter plugin's `RunnerTests`, built with CocoaPods through the Flutter example, which takes the SDK pods from `ios/`.
 
 They run on Blacksmith runners (`blacksmith-*` labels): Ubuntu 24.04 for Changes, Flutter and Android, macOS 26 for iOS.
 
 When it runs:
 - On every pull request to `main`, every push to `main`, and manually (`workflow_dispatch`).
 - Flutter, Android, iOS and CodeRabbit are required checks on `main` (the "Require checks" ruleset). A workflow skipped by a `paths` filter never reports its checks and blocks the PR, so the workflow has no `paths` filter.
-- Instead, `Changes` diffs the PR against its base (a push against `before`) and the test jobs run only when something under `flutter/` other than Markdown changed, or the workflow itself. Otherwise they're skipped, which a required check counts as passed.
-- The test jobs also run when there's nothing to compare with (`workflow_dispatch`, a new branch, a lost `before`, act) or when `Changes` itself failed, so a broken check never lets a change through untested. Widen the pathspec in `Changes` (`git diff --quiet`, which matches paths without parsing names) when files outside `flutter/` start affecting the tests.
+- Instead, `Changes` diffs the PR against its base (a push against `before`) and the test jobs run only when something changed that can affect them: under `flutter/`, `android/` or `ios/` other than Markdown, `Package.swift`, anything under `spec/` (its Markdown is the behaviour the tests check), or the workflow itself. Otherwise they're skipped, which a required check counts as passed.
+- The test jobs also run when there's nothing to compare with (`workflow_dispatch`, a new branch, a lost `before`, act) or when `Changes` itself failed, so a broken check never lets a change through untested. Widen the pathspec in `Changes` (`git diff --quiet`, which matches paths without parsing names) when files outside those start affecting the tests.
 - Accepted trade-off: a run cancelled before the test jobs start leaves them skipped, which the ruleset counts as passed, so a cancelled run can show green checks without tests. Re-run it before merging; don't fix it with a gate job or per-step skips.
 - A new push to a PR cancels that PR's previous run; runs on `main` always finish, each in its own concurrency group. A shared group would let a newly queued run cancel a pending one, and a docs push that skips the tests would then leave the code push before it untested.
 
 Settings and conventions:
 - Permissions are `contents: read`, and each job has a `timeout-minutes`.
-- Flutter is pinned via `FLUTTER_VERSION` (3.41.7, matching the plugin's `flutter: '>=3.41.0'` constraint), and all paths are relative to `flutter`, except in `Changes`, which runs from the repo root so its pathspecs name repo paths.
+- Flutter is pinned via `FLUTTER_VERSION` (3.41.7, matching the plugin's `flutter: '>=3.41.0'` constraint). Steps run in `flutter/` by default; the native SDK steps set their own `working-directory` (`android/`, or the repo root for the Swift package), and `Changes` runs from the repo root so its pathspecs name repo paths.
 - Actions are pinned by commit SHA with the version in a trailing comment; keep that style when bumping.
 - The Linux jobs check out with `useblacksmith/checkout` (Blacksmith's fork of `actions/checkout`, with a git cache on its runners), iOS with `actions/checkout`. Every checkout sets `persist-credentials: false`, since no job runs authenticated git commands.
 
-The Flutter and Android jobs can run locally with [act](https://github.com/nektos/act). `.actrc` (gitignored, in the main checkout) sets the amd64 container architecture and a pinned `catthehacker/ubuntu` image, which `-P` has to map to the `blacksmith-*-ubuntu-2404` labels; in a worktree, pass the same settings as flags. The iOS job can't run under act. `actionlint` checks the workflow file.
+The Flutter and Android jobs can run locally with [act](https://github.com/nektos/act). `.actrc` (gitignored, in the main checkout) sets the amd64 container architecture and a pinned `catthehacker/ubuntu` image, which `-P` has to map to the `blacksmith-*-ubuntu-2404` labels; in a worktree, pass the same settings as flags.
+- `act` only uses the local files for `actions/checkout`. `useblacksmith/checkout` really fetches the commit from GitHub, which fails for commits that aren't pushed ("not our ref").
+- For those, copy the tracked and new files somewhere else (`git ls-files -co --exclude-standard -z | rsync -a --from0 --files-from=- ./ <copy>/`) and run `act workflow_dispatch -j <job> --bind` there, with `--local-repository useblacksmith/checkout@<pinned sha>=<dir>` pointing at a local action whose one step does nothing. `--bind` mounts the copy as the workspace, so the container's builds can't overwrite this checkout's `local.properties` or build output. The iOS job can't run under act. `actionlint` checks the workflow file; it doesn't know the `blacksmith-*` labels, so run it with `-ignore 'label "blacksmith-.*" is unknown'`.
 
 ## Claude Code settings
 
