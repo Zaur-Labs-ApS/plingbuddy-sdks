@@ -74,7 +74,7 @@ The modules mirror the Android SDK's; `../android/CLAUDE.md` describes each.
   - **Environment:** read from `embedded.mobileprovision` (`apnsEnvironment(fromProvisioningProfile:)`). `development` is sent as `sandbox`, anything else, or no profile, as `production`; simulator builds as `sandbox`.
 - **Notification delegate:**
   - **Sharing:** `NotificationCenterDelegate.installIfNeeded` wraps the delegate that was there once per process and forwards everything that isn't the service's, and every tap.
-  - **Wrappers:** a framework whose own delegate passes the calls on (Flutter's `FlutterAppDelegate`) sets `NotificationCenterDelegate.leavesAlone` and answers through `PlingBuddy.handleWillPresent`/`handleDidReceive`.
+  - **Wrappers:** a framework calls `PlingBuddy.installNotificationDelegate(leavingAlone:)` at launch, so a launch tap reaches the SDK before `initialize`. A delegate that passes the calls on by itself (Flutter's `FlutterAppDelegate`) is left in place through `NotificationCenterDelegate.leavesAlone`, and the wrapper answers through `PlingBuddy.handleWillPresent`/`handleDidReceive`.
   - **Foreground:** `ForegroundPresentation.showInForeground` comes from the configuration; nil hides, iOS's default.
   - **Reporting:** `AppNotificationEvents` reports `displayed`/`suppressed` in the foreground and `displayed` + `opened` on a tap, deduplicated by request identifier. `ReportedNotificationIds` remembers the ids reported `displayed`, in a file of the app's own.
 - **Extension helper:**

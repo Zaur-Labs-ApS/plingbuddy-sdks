@@ -6,11 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Client SDKs for PlingBuddy, the notification service hosted by Zaur Labs, one directory per platform or framework. `README.md` is the overview and `LICENSE` is MIT (Zaur Labs ApS).
 
-The brain is moving into native SDKs (`docs/design/native-brain.md`): `spec/` holds the shared API, bridge and event queue specs and the conformance scenarios, `android/` the Android SDK, and `ios/` the iOS SDK, whose Swift package manifest is the root `Package.swift` (each with its own `CLAUDE.md` and `README.md`). Until the Flutter plugin is wired to them, `flutter/` still runs on its own code. `flutter/` is the PlingBuddy Flutter SDK, the Flutter plugin `plingbuddy`:
-- Dart in `lib/` (public API in `plingbuddy.dart`, internals in `lib/src/`).
-- Android in `android/`.
-- iOS in `ios/`: a Swift package in `ios/plingbuddy/` (`Package.swift`, the plugin in `Sources/plingbuddy/`, the Notification Service Extension helper in `Sources/plingbuddy_extension/`), and `ios/plingbuddy.podspec` and `ios/plingbuddy_extension.podspec` building the same files.
-- The example app in `example/`.
+The brain lives in the native SDKs (`docs/design/native-brain.md`): `spec/` holds the shared API, bridge and event queue specs and the conformance scenarios, `android/` the Android SDK, and `ios/` the iOS SDK, whose Swift package manifest is the root `Package.swift` (each with its own `CLAUDE.md` and `README.md`). `flutter/` is the PlingBuddy Flutter SDK, the Flutter plugin `plingbuddy`, a translation layer over them:
+- Dart in `lib/` (public API in `plingbuddy.dart`, types in `lib/src/`), forwarding each call to the native `Bridge`.
+- The channel to the Android SDK in `android/`, and to the iOS SDK in `ios/` (CocoaPods only for now; the plugin's sources stay in SPM's layout, `ios/plingbuddy/Sources/plingbuddy/`).
+- The example app in `example/`, which wires the SDKs in from this repository.
 
 The plugin has its own `README.md` (user docs, including the privacy disclosures) and `CLAUDE.md` (commands and architecture).
 
@@ -18,7 +17,7 @@ The plugin has its own `README.md` (user docs, including the privacy disclosures
 
 PlingBuddy is a notification service that Zaur Labs hosts for applications; "the backend" below is its Django code. App owners don't run it: they get an application id from Zaur Labs, and user-facing docs must say so.
 
-It runs in two environments: production at `https://app.plingbuddy.com/`, the SDKs' default, and staging at `https://staging.plingbuddy.com/`.
+It runs in two environments: production at `https://app.plingbuddy.com/`, the SDKs' default, and staging at `https://staging.plingbuddy.com/`. In user-facing docs, apps leave out `baseUrl` for production and pass the SDK's staging constant (`PlingBuddy.stagingUrl`, `STAGING_URL` in Kotlin) for staging; docs use those, not other URLs.
 
 Its code lives in the sibling repo `../plingbuddy`, which has its own `CLAUDE.md`. It's a Django 6 / DRF app on Python 3.14. For SDK work it runs locally in Docker (`docker compose up`), with Postgres 18 and Redis, serving on `:8000`.
 
