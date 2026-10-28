@@ -4,8 +4,6 @@ import UIKit
 /// Starts the SDK at launch, as apps should, and forwards the APNs callbacks.
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
-  var window: UIWindow?
-
   func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
     PlingBuddy.setErrorListener { error in NSLog("plingbuddy example: %@: %@", error.code, error.message) }
     PlingBuddy.initialize(
@@ -13,9 +11,6 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         applicationId: Bundle.main.object(forInfoDictionaryKey: "PlingBuddyApplicationId") as? String ?? "",
         baseUrl: Bundle.main.object(forInfoDictionaryKey: "PlingBuddyBackendUrl") as? String ?? PlingBuddy.productionUrl,
         fetchLocaleAndTimezone: true))
-    window = UIWindow(frame: UIScreen.main.bounds)
-    window?.rootViewController = ExampleViewController()
-    window?.makeKeyAndVisible()
     return true
   }
 
@@ -25,6 +20,18 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
   func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
     PlingBuddy.didFailToRegisterForRemoteNotifications(error: error)
+  }
+}
+
+/// Shows the example's screen. Apps built with current SDKs must use scenes.
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+  var window: UIWindow?
+
+  func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+    guard let windowScene = scene as? UIWindowScene else { return }
+    window = UIWindow(windowScene: windowScene)
+    window?.rootViewController = ExampleViewController()
+    window?.makeKeyAndVisible()
   }
 }
 

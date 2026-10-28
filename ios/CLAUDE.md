@@ -31,6 +31,7 @@ xcodebuild build -workspace PlingBuddyExample.xcworkspace -scheme PlingBuddyExam
 - **One run at a time:** don't edit sources while an `xcodebuild test` is running; it compiles whatever is there.
 - **Example project:** the targets and files of `example/PlingBuddyExample.xcodeproj` are added with the `xcodeproj` Ruby gem that CocoaPods ships (a throwaway script in the scratchpad), never by hand-editing `project.pbxproj`. Its `new_target` links `Foundation.framework` by a hardcoded SDK path; remove that.
 - **Example ids:** the example uses the Flutter example's bundle ids (`dk.zaur.notificationapp`, `.NotificationService`) and App Group (`group.dk.zaur.notificationapp`), because the Apple App ID and provisioning profile are tied to them. It sets no `DEVELOPMENT_TEAM`; pick your own team in Xcode to run on a device, and don't commit it. The two examples replace each other on a device.
+- **Example scenes:** apps built with current SDKs must use the UIScene lifecycle, or they fail to launch. The example starts the SDK in `AppDelegate` and shows its screen from a `SceneDelegate` in the same file, declared in `Info.plist`'s `UIApplicationSceneManifest`.
 - **Example backend:** set the example's backend and application with the build settings `PLINGBUDDY_BACKEND_URL` and `PLINGBUDDY_APPLICATION_ID`, which its `Info.plist` reads. `NSAllowsLocalNetworking` lets it reach a local backend over http.
 
 ## Layout
