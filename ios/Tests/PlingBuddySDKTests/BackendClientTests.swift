@@ -72,6 +72,36 @@ final class BackendClientTests: XCTestCase {
     XCTAssertEqual(status(afterPause), 204, "the pause ends at its deadline")
   }
 
+  func testAShorterWaitNeverCutsALongerOneShort() async {
+    /// Holds the first request until released, then answers it a 5 s pause; every later one a 60 s pause.
+    @MainActor
+    final class HeldTransport: HttpTransport {
+      var sent = 0
+      var release: CheckedContinuation<Void, Never>?
+      func execute(_ request: HttpRequest) async throws -> HttpResponse {
+        sent += 1
+        if sent == 1 {
+          await withCheckedContinuation { release = $0 }
+          return HttpResponse(status: 429, body: "", headers: ["retry-after": "5"])
+        }
+        return HttpResponse(status: 429, body: "", headers: ["retry-after": "60"])
+      }
+    }
+    let transport = HeldTransport()
+    let clock = SteppedClock()
+    let client = client(transport, clock: clock)
+
+    let slow = Task { @MainActor in await client.send(request, budget: .events) }
+    for _ in 0..<10 { await Task.yield() }
+    _ = await client.send(request, budget: .events)
+    transport.release?.resume()
+    _ = await slow.value
+    clock.offset = 10
+
+    guard case .rateLimited = await client.send(request, budget: .events) else { return XCTFail("the pause was cut short") }
+    XCTAssertEqual(transport.sent, 2, "the 60 s pause still holds after the in-flight request's 5 s")
+  }
+
   func testAnOverflowingRetryAfterIsReadAsAnHourOrTheDefault() {
     XCTAssertEqual(BackendClient.retryAfterMilliseconds("9223372036854775807"), 3_600_000)
     XCTAssertEqual(BackendClient.retryAfterMilliseconds("99999999999999999999"), 60_000)

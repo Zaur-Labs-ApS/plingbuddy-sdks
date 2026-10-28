@@ -248,5 +248,7 @@ internal class EventSenderTest {
 
         assertEquals("2026-10-07T11:30:00.123+02:00", occurredAt(millis, TimeZone.getTimeZone("Europe/Copenhagen")))
         assertEquals("2026-10-07T09:30:00.123Z", occurredAt(millis, TimeZone.getTimeZone("UTC")))
+        assertEquals("2026-10-07T06:00:00.123-03:30", occurredAt(millis, TimeZone.getTimeZone("GMT-03:30")))
+        assertEquals("2026-10-07T15:00:00.123+05:30", occurredAt(millis, TimeZone.getTimeZone("GMT+05:30")))
     }
 }

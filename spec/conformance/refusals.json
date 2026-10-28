@@ -399,6 +399,45 @@
       }
     },
     {
+      "name": "a-refusal-without-a-json-body-stops-the-sync",
+      "rule": "A 400 whose body isn't JSON names no field, so it's handled like any other refusal.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 400,
+              "body": "<html>Bad Request</html>"
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 3600000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          }
+        ],
+        "errors": [
+          {
+            "code": "request_refused"
+          }
+        ]
+      }
+    },
+    {
       "name": "a-refused-external-id-keeps-a-later-login",
       "rule": "A refusal only undoes what it refused: a login made while the refused request was in flight is kept and sent.",
       "given": {

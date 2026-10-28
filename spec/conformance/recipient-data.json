@@ -240,6 +240,39 @@
       }
     },
     {
+      "name": "a-blank-device-value-is-left-out",
+      "rule": "A blank or whitespace language, region or time zone from the device counts as not detected, so it's left out rather than clearing the field.",
+      "given": {
+        "platform": {
+          "locale": {
+            "language": " ",
+            "region": "",
+            "timezone": "  "
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "fetchLocaleAndTimezone": true
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "absent": [
+              "recipient"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "the-device-locale-is-sent-on-every-put",
       "rule": "With the locale switch on, the device's language, region and time zone go with every PUT, a check-in included.",
       "given": {

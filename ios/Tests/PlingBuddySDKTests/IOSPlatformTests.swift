@@ -125,8 +125,12 @@ final class IOSPlatformRecoveryTests: XCTestCase {
     let platform = IOSPlatform(notificationCenter: center, registerForRemoteNotifications: {}, reportPermissionError: { reported.append($0) })
 
     _ = await platform.askForPermission(nil)
+    let request = Task { @MainActor in await platform.pushToken() }
+    for _ in 0..<10 { await Task.yield() }
     platform.failTokenRequests(URLError(.notConnectedToInternet))
 
+    let token = await request.value
+    XCTAssertNil(token)
     XCTAssertEqual(reported.count, 2)
   }
 

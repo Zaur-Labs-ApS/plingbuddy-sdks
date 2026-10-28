@@ -133,6 +133,16 @@ internal class PlatformGlueTest {
     }
 
     @Test
+    fun aTokenSourceThatFailsAnswersNoToken() {
+        // Firebase isn't set up in the tests, as in an app without google-services.json.
+        val platform = AndroidPlatform(application)
+
+        val token = CoroutineScope(Dispatchers.Unconfined).async { platform.pushToken() }
+
+        assertNull(token.getCompleted())
+    }
+
+    @Test
     fun aTapIsReportedOnceAndNotWhenReplayedFromRecents() {
         val queue = EventQueue(application)
         val notificationId = "5f0c6f2e-8d0a-4f43-9a51-1c6f0e0a7b2d"

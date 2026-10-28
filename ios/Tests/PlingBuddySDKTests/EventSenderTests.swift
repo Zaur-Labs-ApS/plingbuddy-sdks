@@ -229,5 +229,7 @@ class EventSenderTests: XCTestCase {
       "2026-10-07T11:30:00.123+02:00"
     )
     XCTAssertEqual(EventReporter.occurredAt(date, timeZone: TimeZone(identifier: "UTC")!), "2026-10-07T09:30:00.123Z")
+    XCTAssertEqual(EventReporter.occurredAt(date, timeZone: TimeZone(secondsFromGMT: -12_600)!), "2026-10-07T06:00:00.123-03:30")
+    XCTAssertEqual(EventReporter.occurredAt(date, timeZone: TimeZone(secondsFromGMT: 19_800)!), "2026-10-07T15:00:00.123+05:30")
   }
 }
