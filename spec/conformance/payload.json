@@ -1,6 +1,30 @@
 {
   "scenarios": [
     {
+      "name": "a-local-http-backend-is-allowed",
+      "rule": "Plain http is accepted for a local development backend.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "baseUrl": "http://localhost:8000"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "url": "http://localhost:8000/sdk/v1/installations/<installation 1>/"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
       "name": "an-android-put-describes-an-fcm-device",
       "rule": "Android sends the firebase provider and no APNs environment.",
       "platforms": [

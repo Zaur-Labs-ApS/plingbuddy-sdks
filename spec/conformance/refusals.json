@@ -57,7 +57,7 @@
         "errors": [
           {
             "code": "field_refused",
-            "field": "recipient.email"
+            "field": "email"
           }
         ],
         "state": {
@@ -116,7 +116,7 @@
         "errors": [
           {
             "code": "field_refused",
-            "field": "device_properties"
+            "field": "deviceProperties"
           }
         ]
       }
@@ -190,7 +190,7 @@
         "errors": [
           {
             "code": "field_refused",
-            "field": "recipient.email"
+            "field": "email"
           },
           {
             "code": "request_refused"
@@ -200,7 +200,7 @@
     },
     {
       "name": "a-refused-external-id-keeps-the-previous-user",
-      "rule": "A 400 on external_id reverts to the last accepted user: the login is refused and the device never falls back to anonymous.",
+      "rule": "A 400 on external_id reverts to the last accepted user and clears what was set for the refused one, so none of it reaches the previous user's recipient.",
       "given": {
         "state": {
           "applicationId": "app-1",
@@ -241,10 +241,26 @@
           }
         },
         {
-          "call": "login",
-          "arguments": {
-            "externalId": "user-x"
-          }
+          "together": [
+            {
+              "call": "login",
+              "arguments": {
+                "externalId": "user-x"
+              }
+            },
+            {
+              "call": "setRecipientData",
+              "arguments": {
+                "email": "x@example.com"
+              }
+            }
+          ]
+        },
+        {
+          "lifecycle": "background"
+        },
+        {
+          "lifecycle": "foreground"
         }
       ],
       "then": {
@@ -260,14 +276,17 @@
             "installation": "<installation 1>",
             "revision": 3,
             "body": {
-              "external_id": "user-x"
+              "external_id": "user-x",
+              "recipient": {
+                "email": "x@example.com"
+              }
             }
           }
         ],
         "errors": [
           {
             "code": "external_id_refused",
-            "field": "external_id"
+            "field": "externalId"
           }
         ],
         "state": {

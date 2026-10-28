@@ -1,6 +1,64 @@
 {
   "scenarios": [
     {
+      "name": "a-login-during-a-slow-put-still-resends-the-record",
+      "rule": "Marks set while a PUT is in flight survive its answer: a login from anonymous during a slow PUT still sends the whole record.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "hold": true
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "recipientData": {
+              "email": "a@example.com"
+            }
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-1"
+          }
+        },
+        {
+          "release": true
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "external_id": null,
+              "recipient": {
+                "email": "a@example.com"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-1",
+              "recipient": {
+                "email": "a@example.com"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "a-login-during-a-slow-put-waits-for-it",
       "rule": "One PUT at a time: a login while a PUT is in flight is sent after it, with the next revision.",
       "given": {

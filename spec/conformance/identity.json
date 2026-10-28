@@ -449,6 +449,77 @@
           "token-a"
         ]
       }
+    },
+    {
+      "name": "a-network-error-reports-no-credentials",
+      "rule": "An unreachable backend is reported without the URL, the installation id, the secret or the push token, which platform error messages carry.",
+      "given": {
+        "platform": {
+          "permission": "granted"
+        },
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "error": "network",
+              "times": 3
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 500
+        },
+        {
+          "advance": 2000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "installation_secret": "<secret 1>",
+              "provider_token": "push-token-1"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "installation_secret": "<secret 1>",
+              "provider_token": "push-token-1"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "installation_secret": "<secret 1>",
+              "provider_token": "push-token-1"
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "unreachable"
+          }
+        ],
+        "errorTextExcludes": [
+          "<installation 1>",
+          "<secret 1>",
+          "push-token-1",
+          "plingbuddy.com"
+        ]
+      }
     }
   ]
 }

@@ -276,6 +276,29 @@
       }
     },
     {
+      "name": "a-public-http-base-url-is-refused",
+      "rule": "A base URL that would send credentials over cleartext to a public host is refused, and nothing is sent.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "baseUrl": "http://example.com/"
+          }
+        }
+      ],
+      "then": {
+        "puts": [],
+        "errors": [
+          {
+            "code": "invalid_argument",
+            "field": "baseUrl"
+          }
+        ]
+      }
+    },
+    {
       "name": "lengths-are-counted-in-code-points",
       "rule": "Lengths are counted in Unicode code points, as the backend counts them, so emoji count once.",
       "given": {},

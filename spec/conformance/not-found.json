@@ -2,7 +2,7 @@
   "scenarios": [
     {
       "name": "not-found-on-an-accepted-installation-starts-a-new-one",
-      "rule": "A 404 starts a new installation that keeps the desired state, sends the whole record, and removes the old installation's queued events.",
+      "rule": "A 404 starts a new installation that keeps the desired state, sends the whole record, and removes the events stamped with the old installation, while unstamped ones go under the new one.",
       "given": {
         "state": {
           "applicationId": "app-1",
@@ -88,8 +88,7 @@
             "endpoint": "devices",
             "installation": "<installation 2>",
             "types": [
-              "permission_granted",
-              "app_opened"
+              "permission_granted"
             ]
           }
         ],

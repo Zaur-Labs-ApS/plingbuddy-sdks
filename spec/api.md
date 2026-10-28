@@ -16,7 +16,7 @@ Passed to `initialize`. Persisted in the state file, except `identityTokenProvid
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `applicationId` | string | required | The application id Zaur Labs gives the app owner. Must not be blank. |
-| `baseUrl` | string | `productionUrl` | The service's root. An absolute `http` or `https` URL with a host; it may have a path prefix (`https://example.com/push`). A trailing slash is added, and endpoints are resolved relative to it (`sdk/v1/...`), so the prefix is kept. |
+| `baseUrl` | string | `productionUrl` | The service's root: an absolute `https` URL with a host. It may have a path prefix (`https://example.com/push`). A trailing slash is added, and endpoints are resolved relative to it (`sdk/v1/...`), so the prefix is kept. `http` is accepted only for a local development backend: `localhost`, a loopback address (`127.0.0.0/8`, `::1`), the Android emulator's `10.0.2.2`, or a private network address (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`). The secret and identity tokens travel in every request, so they must never cross the internet in cleartext. |
 | `showNotificationsInForeground` | bool or null | null | Whether the service's notifications are shown while the app is in the foreground. Null is the platform default: Android shows them, iOS hides them. |
 | `fetchLocaleAndTimezone` | bool | false | Whether the device's language, region and time zone fill in the recipient fields the app hasn't set (below). |
 | `identityTokenProvider` | callback `(externalId) → token or null` | none | Asked for an identity token when the brain needs one for a signed-in user (*Identity*). |
@@ -46,7 +46,7 @@ Every operation returns as soon as its change is saved on the device, never afte
 ### `initialize`
 
 Applies, in this order:
-1. **The configuration.** An invalid one (blank `applicationId`, a `baseUrl` that isn't an absolute http(s) URL) is reported as `invalid_argument` and the whole call is ignored. If the call isn't the first, the previous configuration stays. A new scope resets the state (*Configuration*).
+1. **The configuration.** An invalid one (blank `applicationId`, a `baseUrl` the *Configuration* table doesn't allow) is reported as `invalid_argument` and the whole call is ignored. If the call isn't the first, the previous configuration stays. A new scope resets the state (*Configuration*).
 2. **`externalId`.** A non-null id follows the rules of `login` without a token. Null keeps the stored user, anonymous or not.
 3. **`recipientData`.** Like `setRecipientData`, except that only the fields whose value differs from the record are marked dirty, so an app that passes the same data at every launch sends it once.
 4. **`deviceProperties`.** Like `setDeviceProperties`. Null keeps the stored properties.
@@ -170,7 +170,7 @@ while the desired state differs from what was accepted, or a check-in is due:
 
 **Accepted:**
 - On a `2xx`, the snapshot's values become the last accepted values.
-- A dirty mark is cleared only if the key's value hasn't changed since the snapshot was taken.
+- A dirty mark is cleared only if the key hasn't been set, removed or marked dirty again since the snapshot was taken. That's a counter per mark, not a comparison of values: a `login` from anonymous that marks the whole record again while a `PUT` is in flight must survive that `PUT`'s answer, even though no value changed.
 - The first `2xx` marks the installation as accepted, which lets events be sent under it.
 
 **A `201` for an installation accepted before** means the backend recreated it (it was deleted on the dashboard). The whole record is marked dirty and sent again.
@@ -184,7 +184,7 @@ while the desired state differs from what was accepted, or a check-in is due:
 - The bound lives in memory, so a relaunch's `initialize` allows one new installation again.
 
 **When the loop runs:**
-- Changes made together become one request. The loop starts after the calling thread's current turn: posted to the end of the main queue or main looper. So `initialize(...)` followed right away by `login("X")` sends one `PUT`, not an anonymous one followed by a move.
+- Changes made together become one request. The loop starts after the calling thread's current turn: posted to the end of the main queue or main looper. Operations never suspend, so `initialize(...)` followed by `login("X")` in one turn, also as native `await`s, sends one `PUT`, not an anonymous one followed by a move. A framework call that crosses a channel is a turn of its own, so there only the user passed to `initialize` is sure to go in the first `PUT`.
 - **The first `PUT` of a process waits for the token** (up to 15 s) when permission is already granted. Then the first call of an app whose devices were imported from another provider can claim its imported device.
 - **Check-in:** once per process, at its first foreground, the brain sends even if nothing changed, because the dashboard uses `last_seen_at` to tell which devices are in use.
   - Android: the process's first `ProcessLifecycleOwner` `ON_START`; an observer added after the start gets it replayed. Never `initialize` itself, because an FCM message starts the process, and with it `Application.onCreate`, for every push.
@@ -204,7 +204,9 @@ while the desired state differs from what was accepted, or a check-in is due:
   - A `429` pauses its budget for the wait. While paused, that budget's requests fail as rate limited with the remaining wait (at least 1 s), without being sent.
   - The other budget is unaffected.
   - A shorter wait never cuts a longer one short.
+  - A pause ends at its deadline: at the deadline itself the budget is open again. The timers that wait for it fire at the deadline too.
 - **One write at a time**, in order, across the HTTP call: a snapshot is never taken while another `PUT` is in flight.
+- **Redirects are never followed**, so the secret and the identity token only ever go to the configured host. A `3xx` answer to a `PUT` is reported as `request_refused` and stops the loop until the next `initialize`; for an events batch it counts as *anything else* (the batch is kept).
 
 ## Refusals
 
@@ -213,8 +215,8 @@ A `400` blocks nothing for good. One `PUT` carries everything, so a refused fiel
 | `400` keyed by | What happens |
 |---|---|
 | a field under `recipient` that the snapshot carried, or `device_properties` | Reported as `field_refused`, naming the field. That field's dirty entries (or the device properties) are removed from the desired state, and the loop sends again right away. |
-| `recipient`, naming no field the snapshot carried | Reported as `field_refused`, naming every recipient field the snapshot carried as possibly wrong. Then handled as *any other*. |
-| `external_id` | Reported as `external_id_refused`. The external id reverts to the last accepted one, so the login is refused and the device never falls back to anonymous. The loop goes on with whatever else differs from what was accepted. |
+| `recipient`, naming no field the snapshot carried | Reported as `field_refused` once for every recipient field the snapshot carried, as possibly wrong; nothing is removed. Then handled as *any other*. |
+| `external_id` | Reported as `external_id_refused`. The external id reverts to the last accepted one, so the login is refused and the device never falls back to anonymous. The revert is a user change like `login`'s: the record is cleared, because what was set since belongs to the refused user and must not reach the previous user's recipient. The loop goes on with whatever else differs from what was accepted. |
 | `application_id` | Reported as `invalid_application`, a configuration error. The loop stops until the next `initialize`. |
 | anything else | Reported as `request_refused`, an SDK bug. The loop stops until the next `initialize`. |
 
@@ -245,17 +247,14 @@ The queue's format and its one-shot senders are in `spec/event-queue.md`. The br
 
 **Rounds:**
 - A round runs:
-  - after every run of the sync loop, also a failed one and one that had nothing to send;
-  - after `askForPermission`;
-  - after every foreground;
-  - after the catch-up;
+  - after every run of the sync loop, also a failed one and one that had nothing to send. Every change, foreground, `askForPermission` and catch-up starts a run of the loop, and requests made in one turn start one run, so the foreground that `initialize` handles adds no round of its own;
   - when the events' rate-limit wait has passed.
 - One round runs at a time. A request for a round while one runs gives exactly one more round after it.
 
 **In a round:**
 - Without an accepted installation, nothing is sent and the events wait.
 - Events stamped with another installation are removed unsent. Unstamped events go under the current installation.
-- Per endpoint, notifications first, batches of at most **100**, oldest first.
+- Per endpoint, notifications first, batches of at most **100**, oldest first. Each request has the `PUT`'s 20 s timeout and in-call retries (a network error, a timeout, a 502, 503 or 504, after 0.5 s and 2 s); sending a batch twice is harmless.
 - A `2xx` or a `400` removes the batch.
 - Anything else keeps it and stops that endpoint for the round, while the other endpoint is still sent.
 - A `429` keeps the events (they're never dropped for it) and schedules one more round after `Retry-After`. There's one such timer, and a newer wait replaces it.
@@ -267,7 +266,7 @@ The queue's format and its one-shot senders are in `spec/event-queue.md`. The br
   - A difference queues `permission_granted`, `permission_provisional` or `permission_denied`, and then stores the new status. `notDetermined` is stored but never reported.
   - The first reading counts as a change, and so does the first reading after a new installation.
   - Android tells `notDetermined` from `denied` with its marker files (`docs/design/native-brain.md` section 8).
-- **`token_refreshed`**: queued once when a `PUT` is accepted whose token is non-null and differs from the non-null token the device sent before it.
+- **`token_refreshed`**: queued once when a `PUT` is accepted whose token is non-null and differs from the last accepted non-null token. A first token isn't a refresh, and a refresh whose `PUT` failed is reported when its retry is accepted.
 
 ## Errors
 
@@ -276,10 +275,10 @@ Errors go to the platform log (tag `plingbuddy` on Android, `os_log` subsystem `
 Each error has:
 - `code`;
 - `message`: English, for developers;
-- `field` (optional): the field it concerns;
+- `field` (optional): the field it concerns, by its API name: `externalId`, `email`, `country`, `language`, `timezone`, `metadata`, `tags`, `deviceProperties`, `baseUrl` or `applicationId`. A field the API doesn't have, such as `provider` in a `request_refused`, goes by the backend's name;
 - `transient`: true when it will pass by itself and the SDK retries it.
 
-A reported error never carries a credential: no URL, installation id, secret, push token or identity token. Platform errors, whose messages usually include the URL, are wrapped before they're reported.
+A reported error never carries a credential: no URL, installation id, secret, push token or identity token. Platform errors, whose messages usually include the URL, are wrapped before they're reported. Request and response bodies and headers are never written to the platform log, at any level.
 
 | `code` | `transient` | When |
 |---|---|---|
@@ -290,7 +289,7 @@ A reported error never carries a credential: no URL, installation id, secret, pu
 | `server_error` | true | A 5xx. |
 | `rate_limited` | true | A 429. |
 | `invalid_application` | false | The backend doesn't know the application id. |
-| `field_refused` | false | The backend refused a field; it was dropped (*Refusals*). |
+| `field_refused` | false | The backend refused a field. When the refusal named a field the `PUT` carried, it was dropped; otherwise it's only named as possibly wrong (*Refusals*). |
 | `external_id_refused` | false | The backend refused the external id; the user reverted. |
 | `request_refused` | false | Any other 400; the sync stops until the next `initialize`. |
 | `setup_error` | false | A second `404` before the next `initialize`. |

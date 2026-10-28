@@ -1,6 +1,6 @@
 # Conformance scenarios
 
-The shared behaviour tests of the two native brains. Each SDK's test target runs every scenario in `scenarios/*.json` against its real brain, with fakes for the backend, the clock and the platform, and both run the same files.
+The shared behaviour tests of the two native brains. Each SDK's test target runs every scenario in this directory's `*.json` files against its real brain, with fakes for the backend, the clock and the platform, and both run the same files.
 
 - A scenario that passes on one platform and fails on the other is a bug in that SDK, never a reason to fork the scenario.
 - A scenario that turns out wrong is fixed here, in its own commit. When the fix changes behaviour that `docs/design/native-brain.md` or `spec/api.md` describes, those change first.
@@ -12,7 +12,7 @@ Each scenario states one business rule. The format below is what the runners imp
 
 ## Files
 
-Every file in `scenarios/` is a JSON object with one key, `scenarios`, holding an array of scenarios. Files group scenarios by topic. Scenario names are unique across all files.
+Every `*.json` file in this directory is a JSON object with one key, `scenarios`, holding an array of scenarios. Files group scenarios by topic. Scenario names are unique across all files.
 
 ```json
 {
@@ -39,8 +39,10 @@ N is a number. In `given`, a placeholder stands for a fixed value the runner sub
 - `<installation N>` is `00000000-0000-4000-8000-` followed by N as 12 zero-padded digits;
 - `<secret N>` is 40 `S` characters followed by N as 3 zero-padded digits.
 
+A placeholder may also stand inside a longer string, as in a `url` or in `errorTextExcludes`; it's replaced by its value there.
+
 In `when` and `then`:
-- A placeholder that `given` didn't use is **bound** to the first value it's compared with. That value must be a version 4 UUID (`<installation N>`) or match `^[A-Za-z0-9_-]{43}$` (`<secret N>`).
+- A placeholder that `given` didn't use is **bound** to the first value it's compared with. `then` is checked in a fixed order (below), so `puts` binds before the keys that only read values. A placeholder that's still unbound where only its value is needed fails the scenario. That value must be a version 4 UUID (`<installation N>`) or match `^[A-Za-z0-9_-]{43}$` (`<secret N>`).
 - After that, every comparison must see the same value, and two different placeholders must have different values.
 - `<any>` matches any value that is present.
 
@@ -48,7 +50,7 @@ In `when` and `then`:
 
 The fake clock starts at `2026-10-01T10:00:00.000Z`, and the device's time zone is UTC, so `occurred_at` reads like `2026-10-01T10:00:00.000Z`.
 
-Only `advance` moves the clock. Every wait runs on it:
+Only `advance` moves the clock, and a timer fires when the clock reaches its deadline exactly. A rate-limit pause is over at its deadline. Every wait runs on the clock:
 - in-call retry delays;
 - the 20 s request timeout;
 - the 15 s token timeout;
@@ -73,9 +75,12 @@ All keys are optional.
 | `dirty` | Keys of the record marked dirty: `email`, `metadata.<key>`, `tags.<key>`, and so on. | none |
 | `lastAcceptedToken` | The push token of the last accepted `PUT`. | null |
 | `lastPermission` | The last permission status stored. | none |
+| `deviceProperties` | The device properties the app set. | `{}` |
 | `anchor` | The device anchor the state was made on. | the platform's `anchor` |
 
 Without `given.state`, the device has no state file.
+
+When `accepted` is true, the **last accepted values** are what the state says plus the device as `given.platform` describes it: the stored `externalId`, the record without its dirty keys, `lastAcceptedToken`, `deviceProperties`, and the platform's app and OS versions and APNs environment. So a seeded installation differs from what was accepted only where a scenario makes it differ.
 
 When `given.state` names an accepted installation and `given.backend.installations` doesn't name it, the fake backend is seeded with it: the same secret, its `revision`, and `createdRevision` 1.
 
@@ -147,7 +152,7 @@ The steps run in order. After each one, the runner **settles**: it runs posted m
 
 ## `then`
 
-Every key is optional, and a missing key isn't checked.
+Every key is optional, and a missing key isn't checked. The keys are checked in the order of this table.
 
 | Key | Checks |
 |---|---|

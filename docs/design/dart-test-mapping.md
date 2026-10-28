@@ -1,6 +1,6 @@
 # Where today's Dart tests go
 
-A working note for the native brain migration (`native-brain.md`). Phase 3 deletes the Dart brain and its tests. Before it does, each rule the Dart tests assert must be covered by a conformance scenario (`spec/conformance/scenarios/<file>.json`), by a native test of either SDK, or be marked dropped because the old API is gone. Phase 3 checks this list, adds what's missing, and deletes this file in the same part.
+A working note for the native brain migration (`native-brain.md`). Phase 3 deletes the Dart brain and its tests. Before it does, each rule the Dart tests assert must be covered by a conformance scenario (`spec/conformance/<file>.json`), by a native test of either SDK, or be marked dropped because the old API is gone. Phase 3 checks this list, adds what's missing, and deletes this file in the same part.
 
 ## By test file
 
