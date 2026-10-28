@@ -1,0 +1,126 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this directory.
+
+The PlingBuddy Android SDK: the Kotlin brain that registers a device with PlingBuddy (the notification service Zaur Labs hosts), keeps it in sync, sends its events, and shows the service's push notifications. Framework SDKs (Flutter in `../flutter`) are translation layers over its `Bridge`. The behaviour it implements is specified in `../spec/` (`api.md`, `bridge.md`, `event-queue.md`, the conformance scenarios), and the design in `../docs/design/native-brain.md`. The iOS SDK in `../ios` has the same modules under the same names; review the two side by side.
+
+The code was copied from `flutter/android` when the brain moved to native code. Its history before that is found with `git log --follow -C --find-copies-harder -- <file>`.
+
+## Commands
+
+All from this directory.
+
+```sh
+./gradlew :plingbuddy-android:testDebugUnitTest                       # all unit tests, conformance included
+./gradlew :plingbuddy-android:testDebugUnitTest --tests '*ConformanceTest*'
+./gradlew :plingbuddy-android:testDebugUnitTest --tests '*StateStoreTest.aCorruptFileIsSetAsideAndTheQueueEmptied'
+./gradlew :example:assembleDebug                                       # the example app
+./gradlew :example:installDebug -PbackendUrl=http://10.0.2.2:8000/ -PapplicationId=<application id>
+```
+
+- Gradle needs JDK 17 or 21; it fails on JDK 25 with only the version number as its error. Point `JAVA_HOME` at one, e.g. `/opt/homebrew/opt/openjdk@21`.
+- A build needs the Android SDK: `ANDROID_HOME`, or a gitignored `local.properties` with `sdk.dir=...`.
+- `./gradlew` writes to `~/.gradle`, which the Claude Code sandbox refuses, so it runs outside the sandbox.
+- The Gradle wrapper pins `distributionSha256Sum`. When bumping Gradle, take the new value from `https://services.gradle.org/distributions/gradle-<version>-all.zip.sha256` and run `./gradlew wrapper --gradle-version <version> --distribution-type all --gradle-distribution-sha256-sum <sum>`.
+- The Android Gradle Plugin and Kotlin versions in `build.gradle.kts` match the Flutter example's (`../flutter/example/android/settings.gradle.kts`), which includes this build; change them together.
+- The example's `applicationId` is the Flutter example's, `dk.zaur.notification_backend_example`, so the same local `google-services.json` (kept out of git) gives it real tokens. The two examples replace each other on a device.
+
+## Layout
+
+- `plingbuddy-android/`: the library, artifact `dk.zaur:plingbuddy-android`, namespace and package `dk.zaur.plingbuddy.sdk`. The group and the project name are what the Flutter example's composite build substitutes by.
+- `example/`: a minimal app on plain Android views.
+
+## Architecture
+
+**Public API** (`PlingBuddy.kt`): a process-wide object. `initialize(context, configuration, ...)` creates the `Brain` on first use, only in the app's main process (`isMainProcess`: `Application.getProcessName()` on API 28+, `runningAppProcesses` by pid before), and registers the tap callbacks. Every other operation reports `not_initialized` before it. Suspend functions have callback overloads. `PlingBuddyBridgeTarget` forwards the bridge's commands to it.
+
+**Brain** (`Brain.kt`): the operations of `spec/api.md` on the desired state. Each validates with `DataRules` (throws `InvalidArgument`, reported, nothing stored), changes the `State` through the `StateStore`, and asks the `SyncEngine` to sync. None waits on the network.
+
+**State** (`State.kt`, `StateStore.kt`):
+- One JSON file, `noBackupFilesDir/plingbuddy_state.json`, written atomically (`.tmp`, `fd.sync()`, rename) under one `ReentrantLock` that never waits on the network.
+- `State` holds the scope, the installation id and secret (`Credentials`: `UUID.randomUUID()` and `SecureRandom`), the revision, the configuration, the desired state, the last accepted values, the last permission and the device anchor.
+- The record's entries carry dirty marks as counters (`nextMark`), never value comparisons: a key marked again while a `PUT` is in flight stays dirty after its answer.
+- `load()` answers `LOADED`, `MISSING` or `UNAVAILABLE`. A corrupt file or unknown version is renamed `.corrupt` and the event queue emptied. Another device's `ANDROID_ID` starts a new installation that keeps the desired state, and empties the queue.
+- `StateStore.peek(file)` reads it without the lock for components without the brain: `EventReporter` (`EventCredentials.from`, only once accepted) and the messaging service (`showNotificationsInForeground`).
+
+**Sync engine** (`SyncEngine.kt`):
+- **The loop.** It runs under a `kotlinx.coroutines` `Mutex`, which stays held across the HTTP call and is fair, so writes go one at a time, in order. `requestSync()` posts one run to the main dispatcher per turn, which is what merges calls made together.
+- **Each iteration:**
+  1. Read the device facts. The token waits at most 15 s; when it can't be read, the last accepted token is sent instead of null.
+  2. Record a permission change.
+  3. Decide whether anything differs from the last accepted values, or a check-in is due.
+  4. Take and persist a snapshot (`updateSaved`, the revision + 1), then `put` it.
+- **Answers:** a 2xx accepts it, a 409 takes the stored revision, a 400 goes through `refused` (`spec/api.md` *Refusals*), and a 404 starts at most one new installation per `initialize`. Anything else schedules the catch-up: one timer, 30 s doubling to 15 minutes, or `Retry-After`.
+- **Identity:** tokens are in memory, in `identityTokens`, cleared on every user change. The provider is asked once per refused snapshot.
+- **Stops:** stopped loops (`Stop.UNTIL_INITIALIZE`, `UNTIL_LOGIN`) restart on the next `initialize` or `login`.
+
+**Backend client** (`BackendClient.kt`, `HttpTransport.kt`): a 20 s timeout per attempt; a network error, timeout, 502, 503 or 504 is retried after 0.5 s and 2 s. A 429 pauses its `Budget` (`REGISTRATION` or `EVENTS`) until `Retry-After` (whole seconds, default 60 s, kept within 1 s to 1 h); a pause ends at its deadline, and a shorter wait never cuts a longer one short. `UrlConnectionTransport` never follows redirects.
+
+**Events:** the queue's format is in `../spec/event-queue.md`, and only there.
+- `EventQueue` keeps one file per event in `noBackupFilesDir/plingbuddy_events/`.
+- `EventReporter` is the one-shot sender of the messaging service, the dismiss receiver and taps: it queues, then sends once on `nativeReportExecutor`.
+- `QueuedEventSender` is the brain's retrying sender. It runs after every run of the sync loop, one round at a time; a request during a round gives exactly one more.
+- `DeviceEvents` queues `app_opened`, permission changes and `token_refreshed`.
+
+**Platform glue** (`AndroidPlatform.kt`, `PlingBuddyPermissionActivity.kt`, `Taps.kt`):
+- **Tokens:** `AndroidPlatform` fetches FCM tokens through `TokenSource`. Concurrent calls share one fetch, and one older than 15 s is replaced.
+- **Lifecycle:** `ProcessLifecycleOwner` `ON_START` is a foreground, replayed to an observer added later. The check-in is the process's first.
+- **Permission:** `NotificationPermission` tells `notDetermined` from `denied` with two marker files in `noBackupFilesDir`, because Auto Backup would restore a SharedPreferences flag.
+  - `PermissionPrompter` starts the transparent, unexported `PlingBuddyPermissionActivity`. That activity prompts or shows the Settings dialog, receives `onRequestPermissionsResult` itself, and keeps a pending request across a rotation (`KEY_REQUESTING`).
+  - Concurrent callers share one prompt.
+  - An activity that doesn't start within 3 s, for example from the background, answers the callers.
+  - The default dialog texts are duplicated in the iOS SDK; keep them in step.
+- **Taps:** `Taps` registers `ActivityLifecycleCallbacks` and looks at each activity's intent when it's created and resumed. `PlingBuddy.handleIntent(context, intent)` is for `onNewIntent`. It removes the extra and skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`.
+
+**Bridge** (`Bridge.kt`): `spec/bridge.md`. JSON text in and out, results and events on the main thread. Events wait in a buffer of at most 50 while no listener is attached; an open identity token request is kept apart and expires after 10 s.
+
+**Notifications** (`PlingBuddyMessaging.kt`, `NotificationDisplayer.kt`, `PushMessage.kt`, `NotificationImageLoader.kt`, `SeenNotificationIds.kt`, `NotificationDismissedReceiver.kt`, `AppForeground.kt`). The backend sends FCM data-only messages, which Android doesn't show by itself, so the SDK does, with no app code:
+
+- **Messages.** `PlingBuddyMessagingService` calls the public `PlingBuddyMessaging.handleMessage(context, message)`, which apps with their own messaging service call instead. It returns false for a message without a `notification_id` (another sender's) or with no title or body.
+  - `received` is queued before `NotificationDisplayer.show`, then the outcome (`displayed`, or `suppressed` with its reason), and both are sent together on `nativeReportExecutor`. FCM delivers one message at a time, so a send on its thread would hold up the next push.
+  - A `notification_id` that isn't a UUID is still shown, but never reported.
+- **`PushMessage.from`** reads `data` (`notification_id`, `title`, `body`, `image`). A `notification` block is never read, and blank values count as missing.
+- **`NotificationDisplayer.show`**, in order:
+  1. No title or body: `Ignored`.
+  2. An id `SeenNotificationIds` has: `Duplicate`.
+  3. Notifications disabled: `Suppressed`. This is checked before the channel is created, because for an app targeting 12L or lower, creating the first channel prompts.
+  4. Channel importance `NONE`: `Suppressed`.
+  5. The configuration hides notifications in the foreground and `isAppInForeground` (FCM's own check): `Suppressed(FOREGROUND)`.
+  6. Load the picture and `notify(tag = notification id, 0, ...)`. A `RuntimeException` from `notify` gives `Failed`.
+  - A posted id is recorded only after `notify`, so a killed process can show a copy.
+- **Intents.** The tap `PendingIntent` opens the launch activity with `EXTRA_NOTIFICATION_ID` and `CLEAR_TOP | SINGLE_TOP`. Each intent gets the notification id as its identifier (Android 10+) and its hash as the request code. It's never a data URI, which frameworks read as a deep link.
+  - The delete intent goes to `NotificationDismissedReceiver` (`goAsync()`, `finish()` in a `finally`) for `dismissed`.
+- **`SeenNotificationIds`** keeps the last 100 ids in its own SharedPreferences file, under a process-wide lock, written with `commit()`.
+- **`HttpsImageLoader`** takes https only, gives up after 5 s and 5 MB, and scales to 1024 px. Any failure means a text-only notification, and `show()` blocks, so never call it on the main thread.
+- **The channel** is `plingbuddy_default`, `IMPORTANCE_HIGH`. Apps override its name, small icon and colour by resource name: `plingbuddy_channel_name` (translated in `values-da`/`-sv`/`-nb`/`-fi`/`-de`), `drawable/plingbuddy_ic_notification`, `plingbuddy_color`.
+
+**Privacy**: `README.md` holds the Play Data safety table and what the SDK keeps on the device. Whoever makes the SDK send another field automatically must add it there.
+
+## Testing patterns
+
+- Tests run under Robolectric at `sdk = [33]` (JUnit 4 through the vintage engine). Mockito runs as a `-javaagent` (`mockitoAgent`).
+- **Conformance** (`conformance/`): `ConformanceTest` is a `ParameterizedRobolectricTestRunner` over every scenario in `../spec/conformance/*.json`. Gradle passes the directory as the `plingbuddy.conformance.dir` system property, with `inputs.dir`, so a changed scenario reruns.
+  - Scenario names are found by regex, because org.json only works inside the sandbox.
+  - `ConformanceRun` drives the real `Brain` on a `StandardTestDispatcher`: `runCurrent()` settles and `advanceTimeBy` moves the clock.
+  - It uses `FakeBackend`, a model of the installations API with scripted and held answers, and `FakePlatform`.
+  - A scenario that fails here and passes on iOS is a bug in one SDK, never a reason to fork the scenario.
+- The brain's other tests (`StateStoreTest`, `BackendClientTest`, `BridgeTest`, `PlatformGlueTest`, `DataRulesTest`) cover what scenarios can't reach: the state file, retries and pauses, the bridge's command table and buffering, the permission activity, token sharing, taps and the main-process check.
+- **Notifications:**
+  - The notification tests check Robolectric's `NotificationManager`. `registerLaunchActivity()` adds a launcher activity, since the test app has none, and `FakeImageLoader` replaces the download.
+  - Build FCM messages with `RemoteMessage.Builder(...).setData(...)`.
+  - `"Aa"` and `"BB"` have the same `hashCode()`, which tests the `PendingIntent` identifier.
+- **Event queue:**
+  - The tests pass `EventQueue` a `clock`. `FakeTransport` replaces the one-shot sender's network.
+  - Queue files are named `<ms>-<random UUID>`, so events queued in the same millisecond come back in random order. Compare their types sorted, never by index.
+- **Permission activity:** `PlatformGlueTest` sets `applicationInfo.targetSdkVersion = 33`, because the test manifest declares none. It runs suspend calls with `Dispatchers.Unconfined` and idles the main looper.
+
+## Accepted trade-offs
+
+Deliberate choices that reviews shouldn't raise again.
+
+- Each Kotlin file that logs declares its own private `TAG = "plingbuddy"` instead of sharing one constant.
+- The event queue has no lock, so two senders can send the same event, and two adds at the cap can each drop an old event. The backend accepts duplicates.
+- The event queue orders and expires events by the device clock at creation.
+- The one-shot reporters send an event once even if it couldn't be queued, and ignore `Retry-After`: at most one request per push, well inside the per-installation limit.
+- The catch-up, the rate-limit pauses and the event retry timer live in memory, so a relaunch sends right away even inside a wait; the backend answers another 429.
+- Android ensures the notification channel on every push, an extra system call per message, which also renames the channel after a language change.

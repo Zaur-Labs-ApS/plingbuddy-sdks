@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 rootProject.name = "plingbuddy-sdk-android"
 
 include(":plingbuddy-android")
+include(":example")
