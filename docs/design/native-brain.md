@@ -2,7 +2,7 @@
 
 Status: **design decided (2026-10-27), not started.** The agent sets this line to **in progress** with the phase 0 tick, ticks **Progress** (section 12) as phases land, and sets it to **done** in the commit before the final merge (9.2).
 
-This doc is the **guideline** for the one agent that carries out the migration, and for the user who reviews it. It's a **living doc**: it changes as the work teaches us things (9.1). The backend's side is in `installations-api.md` next to it, which a separate backend session implements. Sections 1 to 8 are the design, 9 how the work is done, 10 the agent's rules, 11 the trade-offs and risks, and 12 the progress list.
+This doc is the **guideline** for the one agent that carries out the migration, and for the user who reviews it. It's a **living doc**: it changes as the work teaches us things (9.1). The backend's side is `docs/design/installations-api.md` in the backend repo, `../plingbuddy` ([on GitHub](https://github.com/Zaur-Labs-ApS/plingbuddy/blob/main/docs/design/installations-api.md)), which a separate backend session implements; `installations-api.md` below means that file. Sections 1 to 8 are the design, 9 how the work is done, 10 the agent's rules, 11 the trade-offs and risks, and 12 the progress list.
 
 ## 1. Decision
 
@@ -49,7 +49,7 @@ spec/              api.md, bridge.md, event-queue.md, conformance/*.json: the si
 android/           the Android SDK: library module :plingbuddy-android, example app, tests, CLAUDE.md, README
 ios/               the iOS SDK: Sources/, Tests/, two podspecs, example app, CLAUDE.md, README
 flutter/           the Flutter plugin, as a translation layer
-docs/design/       this doc and installations-api.md
+docs/design/       this doc
 ```
 
 **Names.** No native pod, SPM product, target or module may equal `plingbuddy` or `plingbuddy_extension` ignoring case. The Flutter plugin keeps the name `plingbuddy`, and macOS's default file system ignores case, so two such pods would share build directories.
@@ -84,9 +84,10 @@ It holds the scope (application id + base URL), the installation id and secret (
 - iOS: a directory of its own, `plingbuddy_state/`, in the App Group container when there is one, otherwise in Application Support.
   - `isExcludedFromBackup` goes on the **directory**, not the file: the rename replaces the file, so a flag on the file would be lost on the first write.
   - Every file is written with `.completeFileProtectionUntilFirstUserAuthentication`, so the extension can read it on a locked phone after the first unlock.
-  - Not `UserDefaults` (backed up) and not the keychain (it survives an uninstall).
+  - Not `UserDefaults` (backed up) and not the keychain (it survives an uninstall). `installations-api.md` §2 names the Keychain; this file plus the device anchor meets the same goal, credentials that are never used from another phone, and this section wins (9.1).
   - The file name contains the host app's bundle id, so two apps sharing one App Group don't share state. The event queue in an App Group is split the same way (`plingbuddy_events/<bundle id>/`). The extension reads the host's bundle id from its containing app (`Bundle(url: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent())`), not by trimming its own id.
   - If the file is only in Application Support and an App Group now exists (an app update added the extension), it moves into the group. If the App Group disappears, the device starts a new installation.
+- **The event queue** is never backed up either, as today: Android `noBackupFilesDir/plingbuddy_events/`, iOS with `isExcludedFromBackup` on its directory. A device-to-device transfer can still copy it, so the anchor check below empties it, and the sender removes events stamped with another installation unsent (8).
 
 The current Flutter SDK keeps its ids in `shared_preferences` and App Group `UserDefaults`, which are backed up, so a restore probably puts one device's ids on another phone. This design gives each device its own installation.
 
@@ -95,7 +96,7 @@ The current Flutter SDK keeps its ids in `shared_preferences` and App Group `Use
 - A file that can't be read yet (no permission, or iOS protected data before the first unlock after a reboot) leaves the store unloaded. The brain sends nothing, never writes over it, and loads again on `protectedDataDidBecomeAvailableNotification` (iOS) or at the next `initialize`.
 - A file that was read but can't be decoded, or has an unknown version, is renamed `<name>.corrupt`, reported, and a new state starts.
 - **Device anchor.** The state records the device it was made on: iOS `identifierForVendor`, Android `Settings.Secure.ANDROID_ID`. Both stay on the device and are never sent.
-  - A different anchor on load means the file came over in a device-to-device transfer, which can copy even files excluded from backup. The device then starts a new installation that keeps its desired state, user included, so the user's recipient gets two devices instead of two phones sharing one.
+  - A different anchor on load means the file came over in a device-to-device transfer, which can copy even files excluded from backup. The device then starts a new installation, never accepted, that keeps its desired state, user included, so the user's recipient gets two devices instead of two phones sharing one. The event queue is emptied first, stamped or not: events queued before the first accepted `PUT` carry no installation, and would otherwise go out under the new one.
   - An anchor that can't be read yet (`identifierForVendor` can be nil until the first unlock after a reboot) isn't a mismatch: loading waits, as for an unreadable file.
 
 ### 4.2 Desired state
@@ -146,9 +147,9 @@ while desired state differs from what was accepted, or a check-in is due:
     else → schedule the catch-up and stop
 ```
 
-- **404** means the installation exists but the secret doesn't match (damaged state).
-  - If the installation was accepted before, the engine starts a new one, at most once per `initialize`: a new id, secret and revision; the desired state is kept, the whole record is marked dirty, and queued events of the old id are removed.
-  - A 404 for an installation never accepted, or a second one in a run, is a setup error: a wrong `baseUrl`, or a backend without the endpoint. It's reported and the loop stops until the next `initialize`. Without this, a misconfigured app would create installations without end.
+- **404** means the installation exists but the secret doesn't match: damaged state, or someone who read the id in a log created the row first with their own secret, which can happen even before this device's first `PUT` was accepted.
+  - The engine starts a new installation, at most once per `initialize`, accepted before or not: a new id, secret and revision, never accepted and with no last accepted values (so the event senders wait for its first accepted `PUT`); the desired state is kept, the whole record is marked dirty, and queued events of the old id are removed.
+  - A second 404 before the next `initialize` is a setup error: a wrong `baseUrl`, or a backend without the endpoint. It's reported and the loop stops until the next `initialize`. A wrong URL creates nothing on any server, so the bound only stops a local loop.
 - **Calls made together become one request.** The loop starts after the calling thread's current turn, posted to the end of the main queue or main looper.
   - `initialize` applies, in this order: its configuration (resetting the state on a scope change), then `externalId`, `recipientData` and `deviceProperties`.
   - So a launch that knows its user sends one `PUT`, not an anonymous one followed by a move.
@@ -239,6 +240,7 @@ events: (name, JSON payload)
 - **The bridge validates and applies defaults**, so wrappers don't repeat the rules.
 - **Callbacks** are an event plus a reply command: `identityTokenRequested {requestId, externalId}`, answered by `provideIdentityToken {requestId, token|null}` within 10 s. No reply counts as no token.
 - **Event buffering**: events raised before a listener attaches are kept and delivered on attach, at most 50, oldest dropped. The buffer exists only once a wrapper has created the bridge.
+  - `identityTokenRequested` isn't in that buffer, so `error` events can't push it out. There's at most one open request (one write at a time); it's kept apart and delivered on attach while its 10 s run, and dropped when they're over.
 
 **Adding a framework:**
 1. Forward the commands and events.
@@ -276,7 +278,7 @@ events: (name, JSON payload)
   - a 429 keeps the events and sends again after `Retry-After`, with one timer;
   - one round at a time, and a request during a round gives exactly one more round;
   - a round runs after every write (also failed ones), after a permission request, after a resume and after the catch-up;
-  - events wait for the first accepted `PUT`, and events of another scope are removed.
+  - events wait for the first accepted `PUT`, and events of another scope, or stamped with another installation (a replaced one, or another device's after a transfer), are removed unsent.
 - Device events: `app_opened`, permission changes (with Android's was-enabled marker) and `token_refreshed`.
 - All of Android's notification display, channel, image loading, seen ids, taps and dismissals, and all of iOS's delegate sharing, extension helper, delivered-notification reconcile and reported ids.
 - Permission flows, Settings dialogs, token timeouts and coalescing, and the permission marker files.
@@ -318,7 +320,7 @@ events: (name, JSON payload)
   - The same `recipientData` again isn't sent; an explicit `setTags` with an unchanged value is; an app-set country beats the device's region.
   - A dropped field, a refused external id that keeps the user, and any other 400 stopping the loop.
   - A `409` resending with the answered revision + 1; a `201` for a known installation resending the record.
-  - A `404` on an accepted installation (one new installation) and on a first `PUT` (it stops).
+  - A `404`, on an accepted installation and on a first `PUT`, starting one new installation; a second `404` before the next `initialize`, also in a later run, stopping the loop.
   - A background start sends no check-in.
   - Emoji in tags (counting code points).
   - No reported error contains the installation id or secret.
@@ -327,8 +329,8 @@ events: (name, JSON payload)
 - notification display, the delegate and the extension;
 - the permission activity, including that it isn't exported;
 - the secret's encoding over many secrets (`^[A-Za-z0-9_-]{43}$`);
-- the state file: the App Group move, an unreadable file that's left alone, a corrupt one set aside, and a file with another device's anchor starting a new installation that keeps the user;
-- the event queue files;
+- the state file: the App Group move, an unreadable file that's left alone, a corrupt one set aside, and a file with another device's anchor starting a new installation that keeps the user and empties the queue (one stamped and one unstamped event);
+- the event queue files, and that their directory is excluded from backup;
 - the main-process check.
 
 **Bridge tests**: every command and event in `spec/bridge.md`.
@@ -342,11 +344,11 @@ events: (name, JSON payload)
 - **One agent does the work**: Claude Code in this repo, phase by phase, over as many sessions as it takes. This is **not a multi-agent, one-shot run**. There are no parallel implementation agents and no worktrees. The only other agents are read-only exploration subagents (Sonnet, under the user's rules) and the reviewers `/ultra-reviewer` starts.
 - **This doc is the guideline, and a living doc.** The agent works from it, and it's the memory between sessions: a new session reads it and carries on from Progress (section 12).
 - **When something turns out differently** from what this doc says (a better design, a wrong assumption, the backend's actual contract, a platform that behaves otherwise), the agent stops and proposes the change to the user. Once the user agrees, it updates this doc in its own commit (`docs: ...`) before going on. The doc and the code never drift apart silently.
-- `installations-api.md` is the backend's contract. Changes to it go through the user and the backend session.
+- `installations-api.md` is the backend's contract, in the backend repo. Changes to it go through the user and the backend session. Two lines there are known to be out of date and aren't a reason to stop: §2's Keychain storage, where 4.1 wins, and the status paragraph's "keeps a copy of this file next to it", since this repo no longer has one. The user passes both corrections to the backend session.
 
 ### 9.2 Approval and branches
 
-- **The user commits both docs** on `design/native-brain` (`docs: add the native brain design`). That commit says the user wants the plan carried out; phase 0 confirms the specific permissions.
+- **The user commits this doc** on `design/native-brain` (`docs: add the native brain design`); `installations-api.md` is on the backend's `main`. That commit, and the doc fixes after it, say the user wants the plan carried out; phase 0 confirms the specific permissions.
 - The agent branches `native-brain` off `design/native-brain` and works there, phase after phase, with one commit per part.
 - **Every commit leaves `native-brain` working**: Flutter, and every native SDK built so far, build and pass their tests.
 - **The end. Nothing is merged into `main` without the user's go.**
@@ -359,7 +361,7 @@ events: (name, JSON payload)
   4. Never push.
 
   If `main` has moved or a check fails, stop and ask.
-- **Progress ticks** (`docs: tick phase <n>`) carry the hash of the phase's last commit. Phase 0's tick carries the hash of the commit that added the docs. Phase 6's carries none; the agent gives the merge's hash after merging.
+- **Progress ticks** (`docs: tick phase <n>`) carry the hash of the phase's last commit. Phase 0's tick carries the hash of the latest commit that changed this doc before phase 0. Phase 6's carries none; the agent gives the merge's hash after merging.
 
 ### 9.3 Phases
 
@@ -371,7 +373,7 @@ events: (name, JSON payload)
 | 2b | The iOS SDK in `ios/` and the root `Package.swift` (below). |
 | 3 | Flutter becomes the translation layer (below). |
 | 4 | CI and the remaining docs (below). |
-| 5 | `/ultra-reviewer` over `native-brain` against `main`, with both design docs passed as guideline files, and fixes in new commits. Then the conformance runs and the end-to-end check (8). The root `CLAUDE.md` contract table is checked against the backend's `SDK_CHANGELOG.md` and `/sdk/v1/schema/`, and `installations-api.md`'s status line is set to implemented, with the date. Phase 5 needs the backend done. |
+| 5 | `/ultra-reviewer` over `native-brain` against `main`, with this doc and `installations-api.md` passed as guideline files (the latter as a scratchpad copy, read as in phase 0), and fixes in new commits. Then the conformance runs and the end-to-end check (8). The root `CLAUDE.md` contract table is checked against the backend's `SDK_CHANGELOG.md` and `/sdk/v1/schema/`, and `installations-api.md`'s status line is checked to say implemented (the backend session sets it). Phase 5 needs the backend done. |
 | 6 | The report (section 10), the user's review, and the merge on the user's go (9.2). |
 
 The phases run one after the other.
@@ -380,7 +382,9 @@ The phases run one after the other.
 
 **Phase 0**:
 - **Preconditions**:
-  - Both docs are tracked on `design/native-brain` (`git ls-files`). If not, stop and ask.
+  - This doc is committed on `design/native-brain` (`git ls-files --error-unmatch docs/design/native-brain.md` succeeds, and `git status --porcelain -- docs/design` is empty).
+  - `installations-api.md` is read from the backend's `main`, not whatever `../plingbuddy` has checked out: `git -C ../plingbuddy fetch`, then `git -C ../plingbuddy show origin/main:docs/design/installations-api.md`. The fetch needs its allow rule (**Permissions** below), so in phase 0 this check runs once the user says the rules are in. Every later phase reads it the same way.
+  - If either check fails, stop and ask; the user can paste the file from GitHub.
   - Toolchains: JDK 17 or 21, Xcode, CocoaPods, Flutter 3.41.x, the Android SDK location, Docker (for `act`) and `actionlint`.
   - Whether the backend already serves the installations API: read `../plingbuddy` and its `SDK_CHANGELOG.md`. If that folder isn't readable in this session, ask the user for the changelog and a running instance's `/sdk/v1/schema/`. A missing backend doesn't block phases 1 to 4, which use fakes.
 - **One question round** (AskUserQuestion). Proceed only on a yes:
@@ -395,6 +399,7 @@ The phases run one after the other.
   - `Bash(xcrun simctl:*)`
   - `Bash(pod:*)`
   - `Bash(act:*)`
+  - `Bash(git -C ../plingbuddy fetch)`, exactly, without `:*`: a prefix rule would also allow any fetch arguments outside the sandbox.
 
 **Phase 2a, Android:**
 - **Copy** today's native code from `flutter/android` (don't move it).
@@ -480,7 +485,7 @@ These come from the user's global instructions, and the agent follows them throu
 - **Tests**: business behaviour, mocked only at the boundaries, one test per rule with parametrized cases. A bug fix, including a review fix, adds a test that reproduces it.
 - **CLAUDE.md upkeep**: each part fixes the CLAUDE.md sections it makes wrong, by editing them. The exception: `flutter/CLAUDE.md` and the root `CLAUDE.md`'s layout are rewritten in phase 3, when the Flutter code changes.
 - **User-facing docs**: PlingBuddy is a service hosted by Zaur Labs, and app owners get an application id from Zaur Labs; never suggest they run it. Production is the default `baseUrl`, and staging uses the constant.
-- **The sandbox**: `flutter`, `xcodebuild`, `xcrun simctl`, `./gradlew` and `pod` write outside the project and download dependencies, and `act` (and `docker`) need the Docker socket, so all of them run outside it, on the user's allow rules. Never edit settings files or work around a refused command; tell the user instead.
+- **The sandbox**: `flutter`, `xcodebuild`, `xcrun simctl`, `./gradlew` and `pod` write outside the project and download dependencies, `act` (and `docker`) need the Docker socket, and `git -C ../plingbuddy fetch` uses SSH to GitHub, which the sandbox's proxy refuses, so all of them run outside it, on the user's allow rules. Never edit settings files or work around a refused command; tell the user instead.
 - **Reviews**: one `/ultra-reviewer` round at the end of phases 1 to 4 at most, and the full `/ultra-reviewer` in phase 5. Never a loop.
 - **Stop and ask**, with every question in one round, when:
   - the backend differs from `installations-api.md` in a way that matters;
@@ -505,6 +510,7 @@ These come from the user's global instructions, and the agent follows them throu
 - There's no rotation of the installation id and secret.
 - A leaked installation id can confirm that the installation exists.
 - The app is the authority on the user: an import that sets a user on an SDK device lasts until the device's next call, unless the app logs that user in.
+- A push token names the device: any installation sending a known token takes it from the row holding it, a live installation included, and that device gets no campaigns until its next check-in takes it back.
 - A push token claims an unclaimed import's device row and history once (first come, first served), never its user. An import is only claimed by an installation's first call.
 - An app with imported devices that doesn't pass its user to `initialize` moves its claimed device through a new anonymous recipient once.
 - A removed App Group starts a new installation.
