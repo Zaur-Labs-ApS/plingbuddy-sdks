@@ -77,7 +77,7 @@ On iOS the extension links only `PlingBuddyExtension`, because of the extension'
 
 ### 4.1 State store
 
-It holds the scope (application id + base URL), the installation id and secret (`installations-api.md` §2), the revision, the configuration, the desired state (4.2), the last accepted values, whether the installation has ever been accepted, the last permission status, the last sent push token, and the device anchor (below). It also has a schema `version`. The installation id and secret come from the device's cryptographic random source: Kotlin `SecureRandom` (with `UUID.randomUUID()` for the id), Swift `SecRandomCopyBytes` (with `UUID()`), never a general-purpose random generator.
+It holds the scope (application id + base URL), the installation id and secret (`installations-api.md` §2), the revision, the configuration, the desired state (4.2), the last accepted values, whether the installation has ever been accepted, the last permission status, and the device anchor (below). It also has a schema `version`. The installation id and secret come from the device's cryptographic random source: Kotlin `SecureRandom` (with `UUID.randomUUID()` for the id), Swift `SecRandomCopyBytes` (with `UUID()`), never a general-purpose random generator.
 
 **Storage.** One JSON file, never backed up, written atomically: `<name>.tmp`, sync to disk, rename. One file means everything is restored together or not at all.
 - Android: `noBackupFilesDir`, which is left out of cloud backup and device transfer.
@@ -144,7 +144,7 @@ Invalid data is reported and never stored.
 ```
 while desired state differs from what was accepted, or a check-in is due:
     snapshot = desired state with revision + 1       (persisted first; never send one that couldn't be)
-    PUT it, retrying transient failures with the same revision; remember its push token as last sent
+    PUT it, retrying transient failures with the same revision
     2xx  → record it as accepted, clear the dirty marks it carried
            (201 for an installation accepted before: mark the whole record dirty and continue)
     409  → take the answered revision, continue (the next snapshot is + 1)
@@ -160,7 +160,7 @@ while desired state differs from what was accepted, or a check-in is due:
 - **Calls made together become one request.** The loop starts after the calling thread's current turn, posted to the end of the main queue or main looper.
   - `initialize` applies, in this order: its configuration (resetting the state on a scope change), then `externalId`, `recipientData` and `deviceProperties`.
   - So a launch that knows its user sends one `PUT`, not an anonymous one followed by a move.
-  - **Every API call returns as soon as its change is saved on the device**, never after the network call. So `await initialize(...)` followed by `await login("X")` still becomes one request: both changes are saved before the loop takes its snapshot. Merging is best effort for calls made from background threads.
+  - **Every API call returns as soon as its change is saved on the device**, never after the network call, and never suspends. So calls made in one turn of the main thread become one request, also native `await initialize(...)` followed by `await login("X")`: neither suspends, so both changes are saved before the loop takes its snapshot. A Flutter `await` is a channel round trip, a turn of its own on the native side, so there the loop runs in between; the READMEs therefore tell apps to pass their user to `initialize`, which is one request everywhere. Merging is best effort for calls made from background threads.
 - **The first `PUT` waits for the token** (up to the 15 s fetch timeout, as today) when permission is already granted, so the first call of an app whose devices were imported from another provider can claim its imported device (`installations-api.md`, section 3). The READMEs tell such apps to pass their user to `initialize`, so the claimed device doesn't pass through an anonymous recipient first.
 - **Check-in**: once per app process, at its first foreground, the engine sends even if nothing changed, because the dashboard uses `last_seen_at` to tell which devices are in use.
   - Android: the process's first `ProcessLifecycleOwner` `ON_START`. Not `initialize`: FCM data messages start the process, and with it `Application.onCreate`, for every push.
@@ -262,7 +262,7 @@ events: (name, JSON payload)
   - On a platform without a native SDK (web, desktop), every call reports an `UnsupportedError` through `FlutterError.reportError` and answers its default, as `init()` did before.
   - The `http`, `shared_preferences` and `package_info_plus` dependencies go if nothing else needs them.
 - **`flutter/android` and `flutter/ios`**: the channels to the bridge, the platform hooks, and the Flutter-specific delegate logic.
-- **Tests**: translation only (6, step 4). Today's Dart tests are the behaviour spec: every rule they assert that survives becomes a conformance scenario or a native test before they're deleted.
+- **Tests**: translation only (6, step 4). Today's Dart tests are the behaviour spec: every rule they assert that survives becomes a conformance scenario or a native test before they're deleted. `docs/design/dart-test-mapping.md` (written in phase 1) says where each one went; phase 3 checks it and deletes it.
 - **Wiring during development.** A podspec can't depend on a path and a plugin's Gradle file can't include a project, so the host app wires the SDKs in:
   - **Android**: `flutter/example/android/settings.gradle.kts` does `includeBuild("../../../android")`, and the plugin depends on `dk.zaur:plingbuddy-android`. Composite builds substitute by `group` and project name, so the module is `:plingbuddy-android` with `group = "dk.zaur"`. `android/` pins the same Android Gradle Plugin and Kotlin versions as the example. A build needs `ANDROID_HOME` or a gitignored `android/local.properties`.
   - **CocoaPods**: the plugin podspec has `s.dependency 'PlingBuddySDK'`, and the example's Podfile adds `pod 'PlingBuddySDK'` and `pod 'PlingBuddyExtension'` with `:path => '../../../ios'` (the extension pod in the `NotificationService` block too).
@@ -321,7 +321,7 @@ events: (name, JSON payload)
 - **Scenarios to include:**
   - **The anonymous path**: one `PUT` with `external_id` null; `setTags` then `logout()` still sends the tags; `login` from anonymous resends the record; a relaunch keeps the installation.
   - `initialize` with a user and data while another user is stored: one `PUT` with the new user's data, and none of the old user's.
-  - `await initialize(...)` then `await login(...)`: one `PUT`.
+  - `initialize(...)` then `login(...)` in one turn of the main thread: one `PUT`.
   - A device with no detectable region sends no `country`.
   - A slow write while `login` is called.
   - The same `recipientData` again isn't sent; an explicit `setTags` with an unchanged value is; an app-set country beats the device's region.
@@ -420,7 +420,7 @@ The phases run one after the other.
 
 **Phase 3, Flutter:**
 - Wire the plugin and the Flutter example to the native SDKs (section 7), and in the same part delete `flutter/android`'s and `flutter/ios`'s old native code and the Dart brain.
-- Replace the Dart tests with translation tests, and update the example and the README.
+- Replace the Dart tests with translation tests, after checking `docs/design/dart-test-mapping.md` and adding what it says is missing; the same part deletes that file. Update the example and the README.
 - The README keeps its Privacy section and Data safety table, with the installation id added and the `UserDefaults` entry removed (section 8), and names `android/README.md` and the `ios/` manifests as their source.
 - The plugin becomes CocoaPods-only (section 7).
 - Rewrite `flutter/CLAUDE.md` and the root `CLAUDE.md`'s layout paragraph (below).
