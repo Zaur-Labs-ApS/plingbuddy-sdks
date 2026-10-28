@@ -24,6 +24,8 @@ All from this directory.
 - The Gradle wrapper pins `distributionSha256Sum`. When bumping Gradle, take the new value from `https://services.gradle.org/distributions/gradle-<version>-all.zip.sha256` and run `./gradlew wrapper --gradle-version <version> --distribution-type all --gradle-distribution-sha256-sum <sum>`.
 - The Android Gradle Plugin and Kotlin versions in `build.gradle.kts` match the Flutter example's (`../flutter/example/android/settings.gradle.kts`), which includes this build; change them together.
 - The example's `applicationId` is the Flutter example's, `dk.zaur.notification_backend_example`, so the same local `google-services.json` (kept out of git) gives it real tokens. The two examples replace each other on a device.
+- The example applies the google-services plugin only when `example/google-services.json` exists, so CI and clones still build; the SDK then gets no FCM token.
+- `HttpURLConnection` follows the app's network security config, so a plain-http local backend (`http://10.0.2.2:8000/` from the emulator) needs cleartext allowed. The example's debug build allows it for every host (`example/src/debug/res/xml/network_security_config.xml`); without it, sends fail with a `CLEARTEXT` error in `adb logcat -s plingbuddy`.
 
 ## Layout
 
@@ -52,7 +54,9 @@ All from this directory.
   4. Take and persist a snapshot (`updateSaved`, the revision + 1), then `put` it.
 - **Answers:** a 2xx accepts it, a 409 takes the stored revision, a 400 goes through `refused` (`spec/api.md` *Refusals*), and a 404 starts at most one new installation per `initialize`. Anything else schedules the catch-up: one timer, 30 s doubling to 15 minutes, or `Retry-After`.
 - **Identity:** tokens are in memory, in `identityTokens`, cleared on every user change. The provider is asked once per refused snapshot.
-- **Stops:** stopped loops (`Stop.UNTIL_INITIALIZE`, `UNTIL_LOGIN`) restart on the next `initialize` or `login`.
+- **Stops:** stopped loops (`Stop.UNTIL_INITIALIZE`, `UNTIL_LOGIN`) restart on the next `initialize` or `login`. `generation` counts those calls: an answer to a request sent before one of them never stops the sync or drops its identity token.
+- **Refusals** undo only what's unchanged since the snapshot: entries by their mark, the user only if it's still the refused one, and the device properties only if they're still the refused ones.
+- **Never throws:** `BackendClient` turns any transport exception into `Unreachable`, keeping only its type, since a platform message can hold a header value. `PlingBuddy.scope` has a `CoroutineExceptionHandler` that logs the type of anything unexpected. A provider's or token source's own `CancellationException` counts as no answer; only the SDK's own cancellation ends a run.
 
 **Backend client** (`BackendClient.kt`, `HttpTransport.kt`): a 20 s timeout per attempt; a network error, timeout, 502, 503 or 504 is retried after 0.5 s and 2 s. A 429 pauses its `Budget` (`REGISTRATION` or `EVENTS`) until `Retry-After` (whole seconds, default 60 s, kept within 1 s to 1 h); a pause ends at its deadline, and a shorter wait never cuts a longer one short. `UrlConnectionTransport` never follows redirects.
 
@@ -68,7 +72,7 @@ All from this directory.
 - **Permission:** `NotificationPermission` tells `notDetermined` from `denied` with two marker files in `noBackupFilesDir`, because Auto Backup would restore a SharedPreferences flag.
   - `PermissionPrompter` starts the transparent, unexported `PlingBuddyPermissionActivity`. That activity prompts or shows the Settings dialog, receives `onRequestPermissionsResult` itself, and keeps a pending request across a rotation (`KEY_REQUESTING`).
   - Concurrent callers share one prompt.
-  - An activity that doesn't start within 3 s, for example from the background, answers the callers.
+  - An activity that doesn't start within 3 s, for example from the background, answers the callers. That timeout belongs to its own prompt, so it never answers a later one.
   - The default dialog texts are duplicated in the iOS SDK; keep them in step.
 - **Taps:** `Taps` registers `ActivityLifecycleCallbacks` and looks at each activity's intent when it's created and resumed. `PlingBuddy.handleIntent(context, intent)` is for `onNewIntent`. It removes the extra and skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`.
 

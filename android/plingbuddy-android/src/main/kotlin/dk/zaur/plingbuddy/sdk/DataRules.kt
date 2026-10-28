@@ -65,6 +65,14 @@ internal object DataRules {
         return externalId
     }
 
+    /** An identity token goes in a header, so it must be printable ASCII without spaces. */
+    fun identityToken(token: String): String {
+        if (token.isEmpty() || token.any { it < '!' || it > '~' }) {
+            throw InvalidArgument("identityToken", "The identity token must be printable ASCII without spaces")
+        }
+        return token
+    }
+
     fun email(email: String): String {
         if (email.isEmpty()) return email
         if (codePointLength(email) > MAX_EMAIL_LENGTH || !EMAIL.matches(email)) {

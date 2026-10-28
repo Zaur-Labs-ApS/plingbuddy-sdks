@@ -64,7 +64,7 @@ Two senders read the queue.
 - It sends only with an accepted installation; otherwise it only queues.
 - It ignores `Retry-After`: each push sends at most once, well inside the per-installation limit.
 
-**The retrying sender** (the brain's `EventSender`) sends everything else. Rounds, batches and retries are described in `spec/api.md` (*Event sending*) and tested by the conformance scenarios.
+**The retrying sender** (the brain's `QueuedEventSender`) sends everything else. Rounds, batches and retries are described in `spec/api.md` (*Event sending*) and tested by the conformance scenarios.
 
 **Stamps when sending:**
 - An event stamped with the current installation is sent under it.

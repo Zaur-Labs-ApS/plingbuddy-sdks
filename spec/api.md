@@ -1,6 +1,6 @@
 # PlingBuddy SDK API
 
-The canonical API every PlingBuddy SDK offers, and the behaviour behind it. The Android SDK (Kotlin), the iOS SDK (Swift), the bridge (`spec/bridge.md`) and every framework SDK use these names; only the calling style follows the language: Kotlin `suspend` functions plus callback overloads, Swift `async`, Dart `Future`. The design and its reasons are in `docs/design/native-brain.md`; the backend's contract is its `SDK_CHANGELOG.md` and `/sdk/v1/schema/`. The conformance scenarios in `spec/conformance/` test what this file says.
+The canonical API every PlingBuddy SDK offers, and the behaviour behind it. The Android SDK (Kotlin), the iOS SDK (Swift), the bridge (`spec/bridge.md`) and every framework SDK use these names; only the calling style and the spelling conventions follow the language: Kotlin `suspend` functions plus callback overloads and `PRODUCTION_URL`-style constants, Swift `async`, Dart `Future`. Android's `initialize` and `handleIntent` also take a `Context`, and Android's `Bridge.shared(context)` one too. The design and its reasons are in `docs/design/native-brain.md`; the backend's contract is its `SDK_CHANGELOG.md` and `/sdk/v1/schema/`. The conformance scenarios in `spec/conformance/` test what this file says.
 
 ## Constants
 
@@ -105,6 +105,7 @@ The app's data is checked when it's passed in. Invalid data is reported as `inva
 | Data | Rule |
 |---|---|
 | `externalId` | 1–255 code points, no NUL, no leading or trailing whitespace. The backend trims whitespace, so `" "` would arrive as anonymous. |
+| Identity token | Printable ASCII without spaces (`!` to `~`), since it goes in a header. A provider's token that breaks it is reported and not used. |
 | `email` | `""`, or at most 254 code points matching `^[^\s@]+@[^\s@]+\.[^\s@]+$`. |
 | `country` | `""`, or two ASCII letters in either case; it's stored upper-cased. |
 | `language`, `timezone` | Any string without NUL; sent as given. The backend ignores a value it doesn't know. |
@@ -161,6 +162,7 @@ while the desired state differs from what was accepted, or a check-in is due:
     400  → Refusals
     401/403 → Identity
     404  → as below
+    3xx  → request_refused; stop until the next initialize
     else → schedule the catch-up and stop
 ```
 
@@ -214,9 +216,9 @@ A `400` blocks nothing for good. One `PUT` carries everything, so a refused fiel
 
 | `400` keyed by | What happens |
 |---|---|
-| a field under `recipient` that the snapshot carried, or `device_properties` | Reported as `field_refused`, naming the field. That field's dirty entries (or the device properties) are removed from the desired state, and the loop sends again right away. |
+| a field under `recipient` that the snapshot carried, or `device_properties` | Reported as `field_refused`, naming the field. That field's dirty entries (or the device properties) are removed from the desired state, unless the app set them again while the request was in flight, and the loop sends again right away. |
 | `recipient`, naming no field the snapshot carried | Reported as `field_refused` once for every recipient field the snapshot carried, as possibly wrong; nothing is removed. Then handled as *any other*. |
-| `external_id` | Reported as `external_id_refused`. The external id reverts to the last accepted one, so the login is refused and the device never falls back to anonymous. The revert is a user change like `login`'s: the record is cleared, because what was set since belongs to the refused user and must not reach the previous user's recipient. The loop goes on with whatever else differs from what was accepted. |
+| `external_id` | Reported as `external_id_refused`. The external id reverts to the last accepted one, so the login is refused and the device never falls back to anonymous. The revert is a user change like `login`'s: the record is cleared, because what was set since belongs to the refused user and must not reach the previous user's recipient. If the app changed the user again while the request was in flight, nothing is reverted. The loop goes on with whatever else differs from what was accepted. |
 | `application_id` | Reported as `invalid_application`, a configuration error. The loop stops until the next `initialize`. |
 | anything else | Reported as `request_refused`, an SDK bug. The loop stops until the next `initialize`. |
 
@@ -239,11 +241,12 @@ Only applications with identity verification on refuse a call for identity; with
 | `403 identity_mismatch` | Reported as `identity_mismatch`, the app's error: the token is for another user. Not retried. |
 
 - A setup error is reported as `identity_setup_error`, and the loop stops until the next `login` or `initialize`.
+- A refusal of a request sent before a later `login` or `initialize` neither reports nor stops anything: that call's own sync sends again, with its token. Every stop works this way.
 - A switch from `Y` to `X` needs only `X`'s token, and a logout needs none.
 
 ## Event sending
 
-The queue's format and its one-shot senders are in `spec/event-queue.md`. The brain's retrying `EventSender` sends everything that waits in the queue.
+The queue's format and its one-shot senders (`EventSender`, `EventReporter`) are in `spec/event-queue.md`. The brain's retrying sender, `QueuedEventSender`, sends everything that waits in the queue.
 
 **Rounds:**
 - A round runs:
@@ -286,7 +289,7 @@ A reported error never carries a credential: no URL, installation id, secret, pu
 | `invalid_argument` | false | The app passed data that breaks a data rule; `field` names it. |
 | `unsupported_platform` | false | Framework SDKs only: a platform without a native SDK (web, desktop). |
 | `unreachable` | true | No network, or a timeout. |
-| `server_error` | true | A 5xx. |
+| `server_error` | true | A 5xx, or another answer the spec doesn't name. |
 | `rate_limited` | true | A 429. |
 | `invalid_application` | false | The backend doesn't know the application id. |
 | `field_refused` | false | The backend refused a field. When the refusal named a field the `PUT` carried, it was dropped; otherwise it's only named as possibly wrong (*Refusals*). |
@@ -308,4 +311,4 @@ For native apps and framework wrappers that own these callbacks:
 | iOS | `handleWillPresent(...)`, `handleDidReceive(...)` | An app or wrapper that owns the `UNUserNotificationCenter` delegate. Each answers true when it handled the service's notification and called the completion handler, and false otherwise. |
 | iOS | `PlingBuddyNotificationService` | The app's Notification Service Extension, in the `PlingBuddyExtension` module. |
 | Android | `PlingBuddyMessaging.handleMessage(context, message)` | An app with its own `FirebaseMessagingService`. Answers false for another sender's message. |
-| Android | `PlingBuddy.handleIntent(intent)` | Wrappers whose activity gets the launch intent: when it attaches and from `onNewIntent`. Reports the tap's `opened`, skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`, and removes the extra so it isn't reported twice. |
+| Android | `PlingBuddy.handleIntent(context, intent)` | Wrappers whose activity gets the launch intent: when it attaches and from `onNewIntent`. Reports the tap's `opened`, skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`, and removes the extra so it isn't reported twice. |

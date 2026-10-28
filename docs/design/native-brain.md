@@ -199,7 +199,7 @@ The Dart brain relied on one event loop; native code has threads.
     - It receives `onRequestPermissionsResult` itself, so neither apps nor wrappers forward anything.
     - It keeps a pending request across a rotation.
     - It never needs the app's current activity, which a late `initialize` (Flutter) wouldn't have seen.
-  - **Taps**: `ActivityLifecycleCallbacks` registered by `initialize`, plus `PlingBuddy.handleIntent(intent)`, which wrappers call with the launch intent when their activity attaches and from `onNewIntent`. It skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` and removes the extra.
+  - **Taps**: `ActivityLifecycleCallbacks` registered by `initialize`, plus `PlingBuddy.handleIntent(context, intent)`, which wrappers call with the launch intent when their activity attaches and from `onNewIntent`. It skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` and removes the extra.
   - **`app_opened`** on each `ProcessLifecycleOwner` start; the check-in only at the first (4.3).
 - **iOS**:
   - No swizzling. The app or wrapper forwards the APNs registration callbacks.
@@ -223,7 +223,7 @@ The Dart brain relied on one event loop; native code has threads.
 
 - Before the first `initialize`, every other operation in the table reports `not_initialized` and answers its default, keeping nothing. The platform hooks, the extension helper and the native notification handling (showing, taps, dismissals, their events) aren't affected: they work from the persisted state, with or without `initialize` in this process.
 - `spec/api.md` also names the production and staging URL constants.
-- **Platform hooks** for wrappers and native apps: iOS `didRegisterForRemoteNotifications(deviceToken:)`, `didFailToRegisterForRemoteNotifications(error:)`, `handleWillPresent`, `handleDidReceive`, and `PlingBuddyNotificationService`; Android `PlingBuddyMessaging.handleMessage` and `PlingBuddy.handleIntent`.
+- **Platform hooks** for wrappers and native apps: iOS `didRegisterForRemoteNotifications(deviceToken:)`, `didFailToRegisterForRemoteNotifications(error:)`, `handleWillPresent`, `handleDidReceive`, and `PlingBuddyNotificationService`; Android `PlingBuddyMessaging.handleMessage` and `PlingBuddy.handleIntent(context, intent)`.
 - **Errors**: nothing throws. Errors go to the platform log (tag `plingbuddy`, `os_log`) and an optional error listener, which the bridge turns into `error` events. Reported errors never carry a credential: no URL, installation id, secret, push token or identity token. Platform errors, whose messages usually include the URL, are wrapped before they're reported.
 
 **Flutter's API** takes the canonical names, a breaking change that costs nothing because no app ships the SDK yet:

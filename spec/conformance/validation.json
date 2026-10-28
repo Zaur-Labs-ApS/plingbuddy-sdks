@@ -709,6 +709,43 @@
           }
         ]
       }
+    },
+    {
+      "name": "an-identity-token-that-cant-be-a-header-is-refused",
+      "rule": "An identity token must be printable ASCII without spaces, since it goes in a header; another is reported and not used.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-1",
+            "identityToken": "token\nwith a newline"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          }
+        ],
+        "errors": [
+          {
+            "code": "invalid_argument",
+            "field": "identityToken"
+          }
+        ],
+        "state": {
+          "externalId": null
+        }
+      }
     }
   ]
 }

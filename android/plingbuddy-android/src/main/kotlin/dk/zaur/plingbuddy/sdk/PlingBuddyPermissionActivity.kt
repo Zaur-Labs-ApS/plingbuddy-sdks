@@ -76,7 +76,9 @@ internal object PermissionPrompter {
             finished()
             return
         }
-        mainHandler.postDelayed({ if (synchronized(lock) { !started }) finished() }, START_TIMEOUT_MILLIS)
+        // Only this prompt's own timeout may answer its callers, never a later prompt's.
+        val prompt = synchronized(lock) { pending }
+        mainHandler.postDelayed({ if (synchronized(lock) { pending === prompt && !started }) finished() }, START_TIMEOUT_MILLIS)
     }
 }
 

@@ -520,6 +520,61 @@
           "plingbuddy.com"
         ]
       }
+    },
+    {
+      "name": "a-login-during-a-refused-request-is-not-stopped",
+      "rule": "An identity refusal for a request sent before a login doesn't stop the sync: the login's token is sent next.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 401,
+              "body": {
+                "error": "Identity refused.",
+                "error_code": "identity_token_required"
+              },
+              "hold": true
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-1"
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-1",
+            "identityToken": "token-a"
+          }
+        },
+        {
+          "release": true
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "authorization": null
+          },
+          {
+            "installation": "<installation 1>",
+            "authorization": "token-a"
+          }
+        ],
+        "errors": [],
+        "state": {
+          "accepted": true
+        }
+      }
     }
   ]
 }

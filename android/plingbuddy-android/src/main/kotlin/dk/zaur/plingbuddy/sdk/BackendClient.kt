@@ -1,5 +1,6 @@
 package dk.zaur.plingbuddy.sdk
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
@@ -47,8 +48,13 @@ internal class BackendClient(
         while (true) {
             val response = try {
                 withTimeoutOrNull(timeoutMillis) { transport.execute(request) }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: IOException) {
                 null
+            } catch (error: RuntimeException) {
+                // For example a header value the platform refuses. Its message can hold the value, so only the type is kept.
+                return BackendResult.Unreachable(error.javaClass.simpleName)
             }
             val retryable = response == null || response.status in RETRIED_STATUSES
             if (retryable && attempt < retryDelays.size) {

@@ -97,6 +97,16 @@ internal class BackendClientTest {
     }
 
     @Test
+    fun aTransportErrorOtherThanTheNetworkIsUnreachableAndCarriesNoValue() = runTest {
+        // The platform refuses a header value with a newline, naming the value in its message.
+        val transport = HttpTransport { throw IllegalArgumentException("Unexpected char in header value: secret-token") }
+
+        val result = client(transport).send(request, Budget.REGISTRATION)
+
+        assertEquals("IllegalArgumentException", assertIs<BackendResult.Unreachable>(result).reason)
+    }
+
+    @Test
     fun anOverflowingRetryAfterIsReadAsAnHourOrTheDefault() {
         assertEquals(3_600_000, BackendClient.retryAfterMillis("9223372036854775807"))
         assertEquals(60_000, BackendClient.retryAfterMillis("99999999999999999999"))

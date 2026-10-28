@@ -3,6 +3,8 @@ package dk.zaur.plingbuddy.sdk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -82,6 +84,9 @@ internal class SyncEngine(
 
     // Guarded by lock, and in memory only.
     private var stop: Stop? = null
+
+    // Counts initialize and login calls, so an answer to a request sent before one of them can't stop the sync after it.
+    private var generation = 0L
     private var newInstallationAllowed = false
     private var checkInDue = false
     private var checkedIn = false
@@ -99,6 +104,7 @@ internal class SyncEngine(
         synchronized(lock) {
             newInstallationAllowed = true
             stop = null
+            generation++
         }
         requestSync()
     }
@@ -108,6 +114,7 @@ internal class SyncEngine(
         synchronized(lock) {
             if (stop == Stop.UNTIL_LOGIN) stop = null
             if (identityToken != null) identityTokens[externalId] = identityToken
+            generation++
         }
         requestSync()
     }
@@ -140,7 +147,8 @@ internal class SyncEngine(
     suspend fun fetchToken(): String? = try {
         withTimeoutOrNull(TOKEN_TIMEOUT_MILLIS) { platform.pushToken() }
     } catch (error: CancellationException) {
-        throw error
+        if (!currentCoroutineContext().isActive) throw error
+        null
     } catch (error: Exception) {
         reporter.report(ErrorCode.PERMISSION_ERROR, "The push token couldn't be read: ${error.javaClass.simpleName}")
         null
@@ -155,12 +163,13 @@ internal class SyncEngine(
             val refused = synchronized(lock) { refusedDeviceFields.toSet() }
             val needed = store.read { state -> needsSending(state, facts, due, refused) } ?: return
             if (!needed) return
+            val startedIn = synchronized(lock) { generation }
             val snapshot = store.updateSaved { state -> takeSnapshot(state, facts, refused) }
             if (snapshot == null) {
                 scheduleCatchUp(null)
                 return
             }
-            if (!handle(snapshot, put(snapshot))) return
+            if (!handle(snapshot, put(snapshot, startedIn), startedIn)) return
         }
     }
 
@@ -285,7 +294,7 @@ internal class SyncEngine(
      * handles the identity refusals (`spec/api.md`, *Identity*). Answers null
      * when an identity refusal stopped the sync.
      */
-    private suspend fun put(snapshot: Snapshot): BackendResult? {
+    private suspend fun put(snapshot: Snapshot, startedIn: Long): BackendResult? {
         val externalId = snapshot.externalId
         var token = externalId?.let { synchronized(lock) { identityTokens[it] } ?: askProvider(it) }
         var askedAgain = false
@@ -295,14 +304,21 @@ internal class SyncEngine(
             val result = client.send(HttpRequest("PUT", url, snapshot.body.toString(), headers), Budget.REGISTRATION)
             val response = (result as? BackendResult.Answered)?.response
             if (response == null || (response.status != 401 && response.status != 403)) return result
+            val sentToken = token
+            // A login or initialize since the request started may have fixed what was refused; its own run sends again.
+            val superseded = synchronized(lock) {
+                if (externalId != null && identityTokens[externalId] == sentToken) identityTokens.remove(externalId)
+                generation != startedIn
+            }
             when (identityErrorCode(response.body)) {
                 "identity_mismatch" -> {
+                    if (superseded) return null
                     reporter.report(ErrorCode.IDENTITY_MISMATCH, "The identity token is for another user than the one signed in")
-                    stop(Stop.UNTIL_LOGIN)
+                    stop(Stop.UNTIL_LOGIN, startedIn)
                     return null
                 }
                 "identity_token_expired", "identity_token_required", "identity_token_invalid" -> {
-                    if (externalId != null) synchronized(lock) { identityTokens.remove(externalId) }
+                    if (superseded) return null
                     if (externalId == null || identityTokenProvider == null || askedAgain) {
                         val message = if (identityTokenProvider == null) {
                             "The application verifies identities, but no identity token provider was given"
@@ -310,7 +326,7 @@ internal class SyncEngine(
                             "The service keeps refusing the identity tokens the provider gives"
                         }
                         reporter.report(ErrorCode.IDENTITY_SETUP_ERROR, message)
-                        stop(Stop.UNTIL_LOGIN)
+                        stop(Stop.UNTIL_LOGIN, startedIn)
                         return null
                     }
                     askedAgain = true
@@ -323,12 +339,22 @@ internal class SyncEngine(
 
     private suspend fun askProvider(externalId: String): String? {
         val provider = identityTokenProvider ?: return null
-        val token = try {
+        val answer = try {
             withTimeoutOrNull(IDENTITY_TOKEN_TIMEOUT_MILLIS) { provider.identityToken(externalId) }
         } catch (error: CancellationException) {
-            throw error
+            // Only the SDK's own cancellation ends the run; a provider's own timeout counts as no token.
+            if (!currentCoroutineContext().isActive) throw error
+            null
         } catch (error: Exception) {
             null
+        }
+        val token = answer?.let {
+            try {
+                DataRules.identityToken(it)
+            } catch (invalid: InvalidArgument) {
+                reporter.report(invalid)
+                null
+            }
         }
         if (token != null) synchronized(lock) { identityTokens[externalId] = token }
         return token
@@ -341,7 +367,7 @@ internal class SyncEngine(
     }
 
     /** Handles the answer to [snapshot]; answers whether the loop goes on. */
-    private fun handle(snapshot: Snapshot, result: BackendResult?): Boolean {
+    private fun handle(snapshot: Snapshot, result: BackendResult?, startedIn: Long): Boolean {
         when (result) {
             null -> return false
             is BackendResult.Unreachable -> {
@@ -361,17 +387,18 @@ internal class SyncEngine(
         val response = result.response
         return when (response.status) {
             in 200..299 -> accepted(snapshot, response.status)
-            409 -> conflict(response)
-            400 -> refused(snapshot, response)
-            404 -> notFound(snapshot)
-            in 500..599 -> {
-                reporter.report(ErrorCode.SERVER_ERROR, "The service had an error; the SDK sends again later")
-                scheduleCatchUp(null)
+            409 -> conflict(response, startedIn)
+            400 -> refused(snapshot, response, startedIn)
+            404 -> notFound(snapshot, startedIn)
+            in 300..399 -> {
+                // A redirect is never followed, so the secret stays with the configured host.
+                reporter.report(ErrorCode.REQUEST_REFUSED, "The service redirected the request; check the base URL")
+                stop(Stop.UNTIL_INITIALIZE, startedIn)
                 false
             }
             else -> {
-                reporter.report(ErrorCode.REQUEST_REFUSED, "The service answered ${response.status}; the SDK stops until the next initialize")
-                stop(Stop.UNTIL_INITIALIZE)
+                reporter.report(ErrorCode.SERVER_ERROR, "The service answered ${response.status}; the SDK sends again later")
+                scheduleCatchUp(null)
                 false
             }
         }
@@ -399,12 +426,12 @@ internal class SyncEngine(
     }
 
     /** A 409: an older attempt than the stored one. The next snapshot takes the stored revision + 1. */
-    private fun conflict(response: HttpResponse): Boolean {
+    private fun conflict(response: HttpResponse, startedIn: Long): Boolean {
         val stored = try {
             JSONObject(response.body).getLong("revision")
         } catch (error: JSONException) {
             reporter.report(ErrorCode.REQUEST_REFUSED, "The service answered 409 without a revision")
-            stop(Stop.UNTIL_INITIALIZE)
+            stop(Stop.UNTIL_INITIALIZE, startedIn)
             return false
         }
         store.update { it.revision = maxOf(it.revision, stored) }
@@ -412,24 +439,24 @@ internal class SyncEngine(
     }
 
     /** A 400 (`spec/api.md`, *Refusals*): a refused field never blocks the token, permission and check-in for good. */
-    private fun refused(snapshot: Snapshot, response: HttpResponse): Boolean {
+    private fun refused(snapshot: Snapshot, response: HttpResponse, startedIn: Long): Boolean {
         val body = try {
             JSONObject(response.body)
         } catch (error: JSONException) {
             reporter.report(ErrorCode.REQUEST_REFUSED, "The service refused the request")
-            stop(Stop.UNTIL_INITIALIZE)
+            stop(Stop.UNTIL_INITIALIZE, startedIn)
             return false
         }
         val keys = body.keys().asSequence().toSet()
         if (APPLICATION_ID in keys) {
             reporter.report(ErrorCode.INVALID_APPLICATION, "The service doesn't know the application id", "applicationId")
-            stop(Stop.UNTIL_INITIALIZE)
+            stop(Stop.UNTIL_INITIALIZE, startedIn)
             return false
         }
         val unknown = keys - setOf(EXTERNAL_ID, RECIPIENT, DEVICE_PROPERTIES)
         if (unknown.isNotEmpty()) {
             reporter.report(ErrorCode.REQUEST_REFUSED, "The service refused the request's ${unknown.first()}", unknown.first())
-            stop(Stop.UNTIL_INITIALIZE)
+            stop(Stop.UNTIL_INITIALIZE, startedIn)
             return false
         }
         if (RECIPIENT in keys) {
@@ -440,36 +467,44 @@ internal class SyncEngine(
                     reporter.report(ErrorCode.FIELD_REFUSED, "The service refused the recipient data; the $field may be wrong", field)
                 }
                 reporter.report(ErrorCode.REQUEST_REFUSED, "The service refused the recipient data; the SDK stops until the next initialize")
-                stop(Stop.UNTIL_INITIALIZE)
+                stop(Stop.UNTIL_INITIALIZE, startedIn)
                 return false
             }
             store.update { state -> dropped.forEach { drop(state, snapshot, it) } }
             for (field in dropped) reporter.report(ErrorCode.FIELD_REFUSED, "The service refused the $field; it was dropped", field)
         }
         if (DEVICE_PROPERTIES in keys) {
-            store.update { it.deviceProperties = JSONObject() }
+            // Properties the app set while the request was in flight weren't refused.
+            store.update { if (it.deviceProperties.toString() == snapshot.accepted.deviceProperties) it.deviceProperties = JSONObject() }
             reporter.report(ErrorCode.FIELD_REFUSED, "The service refused the device properties; they were dropped", "deviceProperties")
         }
         if (EXTERNAL_ID in keys) {
-            // A user change like login's: what was set since belongs to the refused user.
-            store.update { state ->
+            // A user change like login's: what was set since belongs to the refused user. A later login wasn't refused.
+            val reverted = store.update { state ->
+                if (state.externalId != snapshot.externalId) return@update false
                 state.externalId = state.accepted?.externalId
                 state.record.clear()
+                true
             }
-            userChanged()
+            if (reverted == true) userChanged()
             reporter.report(ErrorCode.EXTERNAL_ID_REFUSED, "The service refused the external id; the previous user is kept", "externalId")
         }
         return true
     }
 
+    /** Drops what the refused snapshot carried for [field], but not what was set again since, by its mark. */
     private fun drop(state: State, snapshot: Snapshot, field: String) {
         when (field) {
             Record.METADATA, Record.TAGS -> {
                 val entries = if (field == Record.METADATA) state.record.metadata else state.record.tags
-                snapshot.carriedMarks.keys.filter { it.startsWith("$field.") }.forEach { entries.remove(it.removePrefix("$field.")) }
+                for ((key, mark) in snapshot.carriedMarks.filterKeys { it.startsWith("$field.") }) {
+                    val name = key.removePrefix("$field.")
+                    if (entries[name]?.mark == mark) entries.remove(name)
+                }
             }
             else -> {
-                if ("${Record.FIELDS}.$field" in snapshot.carriedMarks) state.record.fields.remove(field)
+                val mark = snapshot.carriedMarks["${Record.FIELDS}.$field"]
+                if (mark != null && state.record.fields[field]?.mark == mark) state.record.fields.remove(field)
                 if (field in snapshot.deviceFilledFields) synchronized(lock) { refusedDeviceFields.add(field) }
             }
         }
@@ -480,7 +515,7 @@ internal class SyncEngine(
      * someone who read the id in a log and created it first. One new
      * installation per `initialize`; a second 404 is a setup error.
      */
-    private fun notFound(snapshot: Snapshot): Boolean {
+    private fun notFound(snapshot: Snapshot, startedIn: Long): Boolean {
         val allowed = synchronized(lock) {
             val allowed = newInstallationAllowed
             newInstallationAllowed = false
@@ -488,7 +523,7 @@ internal class SyncEngine(
         }
         if (!allowed) {
             reporter.report(ErrorCode.SETUP_ERROR, "The service refused a new installation too; check the base URL")
-            stop(Stop.UNTIL_INITIALIZE)
+            stop(Stop.UNTIL_INITIALIZE, startedIn)
             return false
         }
         store.update { state -> if (state.installationId == snapshot.installationId) state.startNewInstallation() }
@@ -507,7 +542,9 @@ internal class SyncEngine(
         }
     }
 
-    private fun stop(reason: Stop) = synchronized(lock) {
+    /** Stops the sync, unless an initialize or login since [startedIn] restarted it already. */
+    private fun stop(reason: Stop, startedIn: Long? = null) = synchronized(lock) {
+        if (startedIn != null && startedIn != generation) return@synchronized
         stop = reason
         catchUpJob?.cancel()
         catchUpJob = null

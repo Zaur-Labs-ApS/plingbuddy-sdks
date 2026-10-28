@@ -397,6 +397,247 @@
           }
         ]
       }
+    },
+    {
+      "name": "a-refused-external-id-keeps-a-later-login",
+      "rule": "A refusal only undoes what it refused: a login made while the refused request was in flight is kept and sent.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-y",
+          "recipient": {
+            "email": "y@example.com",
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "backend": {
+            "answers": [
+              {
+                "request": "put",
+                "status": 400,
+                "body": {
+                  "external_id": [
+                    "Invalid."
+                  ]
+                },
+                "hold": true
+              }
+            ]
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-x"
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-z"
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        },
+        {
+          "release": true
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-y"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": "user-x"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 4,
+            "body": {
+              "external_id": "user-z",
+              "recipient": {
+                "tags": {
+                  "plan": "pro"
+                }
+              }
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "external_id_refused",
+            "field": "externalId"
+          }
+        ],
+        "state": {
+          "externalId": "user-z"
+        }
+      }
+    },
+    {
+      "name": "a-refused-field-keeps-a-value-set-again-since",
+      "rule": "A refused field is dropped only if the app didn't set it again while the request was in flight.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "backend": {
+            "answers": [
+              {
+                "request": "put",
+                "status": 400,
+                "body": {
+                  "recipient": {
+                    "email": [
+                      "Enter a valid email address."
+                    ]
+                  }
+                },
+                "hold": true
+              }
+            ]
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "email": "a@example.com"
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "email": "b@example.com"
+          }
+        },
+        {
+          "release": true
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "recipient": {
+                "email": "a@example.com"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 4,
+            "body": {
+              "recipient": {
+                "email": "b@example.com"
+              }
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "field_refused",
+            "field": "email"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an-unexpected-answer-is-caught-up",
+      "rule": "An answer the spec doesn't name, such as a proxy's 403 page, is sent again by the catch-up rather than stopping the sync.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 403,
+              "body": "<html>Forbidden</html>"
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 30000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2
+          }
+        ],
+        "errors": [
+          {
+            "code": "server_error"
+          }
+        ],
+        "state": {
+          "accepted": true
+        }
+      }
     }
   ]
 }

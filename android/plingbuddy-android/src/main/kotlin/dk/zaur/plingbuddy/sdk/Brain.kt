@@ -76,13 +76,14 @@ internal class Brain(
     fun login(externalId: String, identityToken: String?) {
         if (!isInitialized()) return
         val valid = checked { DataRules.externalId(externalId) } ?: return
+        val validToken = identityToken?.let { checked { DataRules.identityToken(it) } ?: return }
         val changed = store.update { state ->
             val before = state.externalId
             state.logIn(valid)
             before != valid
         } ?: return
         if (changed) engine.userChanged()
-        engine.loggedIn(valid, identityToken)
+        engine.loggedIn(valid, validToken)
     }
 
     fun logout() {

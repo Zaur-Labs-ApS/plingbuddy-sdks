@@ -102,6 +102,24 @@ internal class PlatformGlueTest {
     }
 
     @Test
+    fun anEarlierPromptsStartTimeoutDoesntAnswerALaterPrompt() {
+        shadowOf(notificationManager).setNotificationsEnabled(false)
+        val first = CoroutineScope(Dispatchers.Unconfined).async { PermissionPrompter.ask(application, null) }
+        idleMainLooper()
+        PermissionPrompter.activityStarted()
+        PermissionPrompter.finished()
+        assertEquals(PermissionStatus.NOT_DETERMINED, first.getCompleted())
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_900))
+
+        val second = CoroutineScope(Dispatchers.Unconfined).async { PermissionPrompter.ask(application, null) }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
+
+        assertFalse(second.isCompleted, "the first prompt's timeout fired while the second activity was starting")
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(3_000))
+        assertTrue(second.isCompleted, "the second prompt's own timeout answers it")
+    }
+
+    @Test
     fun concurrentTokenRequestsShareOneFetch() {
         val callbacks = mutableListOf<(String?) -> Unit>()
         val platform = AndroidPlatform(application) { callback -> callbacks.add(callback) }

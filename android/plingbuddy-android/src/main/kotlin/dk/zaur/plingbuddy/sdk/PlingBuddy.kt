@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,7 +33,14 @@ object PlingBuddy {
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val reporter by lazy { ErrorReporter { mainHandler.post(it) } }
-    internal val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
+    // The SDK must never crash the app: an unexpected error in its own work is logged, by its type only.
+    internal val scope by lazy {
+        CoroutineScope(
+            SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, error ->
+                Log.w(TAG, "Unexpected error in the SDK: ${error.javaClass.simpleName}")
+            },
+        )
+    }
 
     @Volatile
     private var brain: Brain? = null
