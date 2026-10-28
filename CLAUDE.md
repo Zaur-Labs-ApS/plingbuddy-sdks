@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Client SDKs for PlingBuddy, the notification service hosted by Zaur Labs, one directory per platform or framework. `README.md` is the overview and `LICENSE` is MIT (Zaur Labs ApS).
 
-The brain is moving into native SDKs (`docs/design/native-brain.md`): `spec/` holds the shared API, bridge and event queue specs and the conformance scenarios, and `android/` the Android SDK (its own `CLAUDE.md` and `README.md`). Until the Flutter plugin is wired to it, `flutter/` still runs on its own code. `flutter/` is the PlingBuddy Flutter SDK, the Flutter plugin `plingbuddy`:
+The brain is moving into native SDKs (`docs/design/native-brain.md`): `spec/` holds the shared API, bridge and event queue specs and the conformance scenarios, `android/` the Android SDK, and `ios/` the iOS SDK, whose Swift package manifest is the root `Package.swift` (each with its own `CLAUDE.md` and `README.md`). Until the Flutter plugin is wired to them, `flutter/` still runs on its own code. `flutter/` is the PlingBuddy Flutter SDK, the Flutter plugin `plingbuddy`:
 - Dart in `lib/` (public API in `plingbuddy.dart`, internals in `lib/src/`).
 - Android in `android/`.
 - iOS in `ios/`: a Swift package in `ios/plingbuddy/` (`Package.swift`, the plugin in `Sources/plingbuddy/`, the Notification Service Extension helper in `Sources/plingbuddy_extension/`), and `ios/plingbuddy.podspec` and `ios/plingbuddy_extension.podspec` building the same files.

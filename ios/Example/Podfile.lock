@@ -1,0 +1,22 @@
+PODS:
+  - PlingBuddyExtension (0.1.0)
+  - PlingBuddySDK (0.1.0):
+    - PlingBuddyExtension
+
+DEPENDENCIES:
+  - PlingBuddyExtension (from `..`)
+  - PlingBuddySDK (from `..`)
+
+EXTERNAL SOURCES:
+  PlingBuddyExtension:
+    :path: ".."
+  PlingBuddySDK:
+    :path: ".."
+
+SPEC CHECKSUMS:
+  PlingBuddyExtension: 9009dea6ca2aa3aa600cbc5f61d1201ca6609d05
+  PlingBuddySDK: 747ddf130d8933866b3234c1a80f61098f0e219e
+
+PODFILE CHECKSUM: d33f67ed9c89ceba68653d8160b850c6fb29a393
+
+COCOAPODS: 1.16.2
