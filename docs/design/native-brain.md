@@ -94,7 +94,7 @@ The current Flutter SDK keeps its ids in `shared_preferences` and App Group `Use
 **Loading:**
 - A missing file starts a new state.
 - A file that can't be read yet (no permission, or iOS protected data before the first unlock after a reboot) leaves the store unloaded. The brain sends nothing, never writes over it, and loads again on `protectedDataDidBecomeAvailableNotification` (iOS) or at the next `initialize`.
-- A file that was read but can't be decoded, or has an unknown version, is renamed `<name>.corrupt`, reported, and a new state starts.
+- A file that was read but can't be decoded, or has an unknown version, is renamed `<name>.corrupt`, reported, and a new state starts. The event queue is emptied first, stamped or not, as for another device's anchor (below): without a readable anchor, the device can't tell whether its unstamped events are its own.
 - **Device anchor.** The state records the device it was made on: iOS `identifierForVendor`, Android `Settings.Secure.ANDROID_ID`. Both stay on the device and are never sent.
   - A different anchor on load means the file came over in a device-to-device transfer, which can copy even files excluded from backup. The device then starts a new installation, never accepted, that keeps its desired state, user included, so the user's recipient gets two devices instead of two phones sharing one. The event queue is emptied first, stamped or not: events queued before the first accepted `PUT` carry no installation, and would otherwise go out under the new one.
   - An anchor that can't be read yet (`identifierForVendor` can be nil until the first unlock after a reboot) isn't a mismatch: loading waits, as for an unreadable file.
@@ -150,6 +150,7 @@ while desired state differs from what was accepted, or a check-in is due:
 - **404** means the installation exists but the secret doesn't match: damaged state, or someone who read the id in a log created the row first with their own secret, which can happen even before this device's first `PUT` was accepted.
   - The engine starts a new installation, at most once per `initialize`, accepted before or not: a new id, secret and revision, never accepted and with no last accepted values (so the event senders wait for its first accepted `PUT`); the desired state is kept, the whole record is marked dirty, and queued events of the old id are removed.
   - A second 404 before the next `initialize` is a setup error: a wrong `baseUrl`, or a backend without the endpoint. It's reported and the loop stops until the next `initialize`. A wrong URL creates nothing on any server, so the bound only stops a local loop.
+  - The bound lives in memory: every `initialize`, also a relaunch's, allows one new installation again, which removes the queued events of the one it replaces.
 - **Calls made together become one request.** The loop starts after the calling thread's current turn, posted to the end of the main queue or main looper.
   - `initialize` applies, in this order: its configuration (resetting the state on a scope change), then `externalId`, `recipientData` and `deviceProperties`.
   - So a launch that knows its user sends one `PUT`, not an anonymous one followed by a move.
@@ -320,7 +321,7 @@ events: (name, JSON payload)
   - The same `recipientData` again isn't sent; an explicit `setTags` with an unchanged value is; an app-set country beats the device's region.
   - A dropped field, a refused external id that keeps the user, and any other 400 stopping the loop.
   - A `409` resending with the answered revision + 1; a `201` for a known installation resending the record.
-  - A `404`, on an accepted installation and on a first `PUT`, starting one new installation; a second `404` before the next `initialize`, also in a later run, stopping the loop.
+  - A `404`, on an accepted installation and on a first `PUT`, starting one new installation; a second `404` before the next `initialize` stopping the loop; the next `initialize`, also in a later run, allowing one new installation again.
   - A background start sends no check-in.
   - Emoji in tags (counting code points).
   - No reported error contains the installation id or secret.
@@ -329,7 +330,7 @@ events: (name, JSON payload)
 - notification display, the delegate and the extension;
 - the permission activity, including that it isn't exported;
 - the secret's encoding over many secrets (`^[A-Za-z0-9_-]{43}$`);
-- the state file: the App Group move, an unreadable file that's left alone, a corrupt one set aside, and a file with another device's anchor starting a new installation that keeps the user and empties the queue (one stamped and one unstamped event);
+- the state file: the App Group move, an unreadable file that's left alone, a corrupt one set aside with the queue emptied, and a file with another device's anchor starting a new installation that keeps the user and empties the queue (both with one stamped and one unstamped event);
 - the event queue files, and that their directory is excluded from backup;
 - the main-process check.
 
