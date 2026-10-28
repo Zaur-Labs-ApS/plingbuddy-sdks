@@ -1,6 +1,6 @@
 # Design: the SDK brain moves to native code
 
-Status: **design decided (2026-10-27), not started.** The agent sets this line to **in progress** with the phase 0 tick, ticks **Progress** (section 12) as phases land, and sets it to **done** in the commit before the pull request is opened (9.2).
+Status: **in progress** (design decided 2026-10-27, started 2026-10-28). The agent sets this line to **in progress** with the phase 0 tick, ticks **Progress** (section 12) as phases land, and sets it to **done** in the commit before the pull request is opened (9.2).
 
 This doc is the **guideline** for the one agent that carries out the migration, and for the user who reviews it. It's a **living doc**: it changes as the work teaches us things (9.1). The backend's side is `docs/design/installations-api.md` in the backend repo ([on GitHub](https://github.com/Zaur-Labs-ApS/plingbuddy/blob/main/docs/design/installations-api.md)), which a separate backend session implemented on the backend's `main` on 2026-10-28; `installations-api.md` below means that file. The backend checkout is `../plingbuddy` next to the main checkout of this repo; from a worktree elsewhere (emdash puts them under `~/emdash/worktrees/`), use the main checkout's sibling by its absolute path. "The backend checkout" below means that folder. Sections 1 to 8 are the design, 9 how the work is done, 10 the agent's rules, 11 the trade-offs and risks, and 12 the progress list.
 
@@ -532,7 +532,7 @@ These come from the user's global instructions, and the agent follows them throu
 
 ## 12. Progress
 
-- [ ] Phase 0: preconditions and the user's go
+- [x] Phase 0: preconditions and the user's go (e9f874b)
 - [ ] Phase 1: `spec/` written
 - [ ] Phase 2a: Android SDK
 - [ ] Phase 2b: iOS SDK
