@@ -1,29 +1,25 @@
 name: Unittests
 
-# Only changes to the SDK code or this workflow run the tests; documentation
-# alone doesn't. If these jobs become required checks, note that a skipped
-# workflow never reports them.
+# Every change starts the workflow, because Flutter, Android and iOS are
+# required checks and a workflow skipped by a `paths` filter never reports
+# them. The changes job decides whether the tests are needed: only the SDK code
+# or this workflow can change their outcome. A skipped job counts as passed.
 on:
   pull_request:
     branches: [main]
-    paths:
-      - "flutter/**"
-      - "!flutter/**/*.md"
-      - ".github/workflows/unittests.yml"
   push:
     branches: [main]
-    paths:
-      - "flutter/**"
-      - "!flutter/**/*.md"
-      - ".github/workflows/unittests.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push to a PR replaces the run for the previous one; runs on main all finish.
+# A new push to a PR replaces the run for the previous one; runs on main all
+# finish. Each main run gets its own group: in a shared one, a newly queued run
+# cancels the pending one, and a docs push that skips the tests would then
+# leave a code push's run cancelled and its code untested.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -34,12 +30,64 @@ defaults:
     working-directory: flutter
 
 jobs:
+  changes:
+    name: Changes
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: .
+    outputs:
+      tests: ${{ steps.filter.outputs.tests }}
+    steps:
+      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1.8.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Without a base to compare with (workflow_dispatch, a new branch, a
+      # force push that dropped it, act) the tests run. git matches the paths
+      # itself, because --name-only quotes names with non-ASCII characters,
+      # and any git error (exit code above 1) runs the tests. --no-renames
+      # counts a file moved out of flutter/ under its old path too.
+      - name: Check whether the change can affect the tests
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          case "$EVENT_NAME" in
+            pull_request) diff_range="$PR_BASE...$PR_HEAD"; base="$PR_BASE" ;;
+            push) diff_range="$PUSH_BEFORE..$PUSH_AFTER"; base="$PUSH_BEFORE" ;;
+            *) base="" ;;
+          esac
+          if [ -z "$base" ] || [ -z "${base//0/}" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "No base to compare with, so the tests run."
+            echo "tests=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Changed files:"
+          git -c core.quotePath=false diff --name-only --no-renames "$diff_range" || true
+          if git diff --quiet --no-renames "$diff_range" -- flutter ':(exclude)flutter/*.md' .github/workflows/unittests.yml; then
+            echo "Nothing that can affect the tests changed, so they're skipped."
+            echo "tests=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "tests=true" >> "$GITHUB_OUTPUT"
+          fi
+
   flutter:
     name: Flutter
+    needs: changes
+    # Runs the tests when the changes job failed too, so a broken check never
+    # lets a change through as skipped.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.tests == 'true') }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 20
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1.8.1
         with:
           persist-credentials: false
 
@@ -68,10 +116,12 @@ jobs:
 
   android:
     name: Android
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.tests == 'true') }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 30
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1.8.1
         with:
           persist-credentials: false
 
@@ -110,6 +160,8 @@ jobs:
 
   ios:
     name: iOS
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.tests == 'true') }}
     runs-on: blacksmith-6vcpu-macos-26
     timeout-minutes: 45
     steps:
