@@ -123,6 +123,17 @@ All from this directory.
 
 Deliberate choices that reviews shouldn't raise again.
 
+- The design's own trade-offs (`../docs/design/native-brain.md` section 11):
+  - The identity token is in memory only, so a relaunch needs the provider.
+  - A field the backend refuses is dropped and only reported.
+  - The device can't check the tag limit across devices; the backend refuses a call past it.
+  - There's no rotation of the installation id and secret.
+  - A leaked installation id can confirm that the installation exists.
+  - The app is the authority on the user: an import that sets a user on an SDK device lasts until the device's next call, unless the app logs that user in.
+  - A push token names the device: any installation sending a known token takes it from the row holding it, a live installation included, and that device gets no campaigns until its next check-in takes it back.
+  - A push token claims an unclaimed import's device row and history once (first come, first served), never its user. An import is only claimed by an installation's first call.
+  - An app with imported devices that doesn't pass its user to `initialize` moves its claimed device through a new anonymous recipient once.
+  - The credentials are in the state file in `noBackupFilesDir`, which Auto Backup and device transfer leave out (design 4.1).
 - Each Kotlin file that logs declares its own private `TAG = "plingbuddy"` instead of sharing one constant.
 - The event queue has no lock, so two senders can send the same event, and two adds at the cap can each drop an old event. The backend accepts duplicates.
 - The event queue orders and expires events by the device clock at creation.

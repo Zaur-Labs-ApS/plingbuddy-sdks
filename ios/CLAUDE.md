@@ -106,6 +106,18 @@ The modules mirror the Android SDK's; `../android/CLAUDE.md` describes each.
 
 Deliberate choices that reviews shouldn't raise again.
 
+- The design's own trade-offs (`../docs/design/native-brain.md` section 11):
+  - The identity token is in memory only, so a relaunch needs the provider.
+  - A field the backend refuses is dropped and only reported.
+  - The device can't check the tag limit across devices; the backend refuses a call past it.
+  - There's no rotation of the installation id and secret.
+  - A leaked installation id can confirm that the installation exists.
+  - The app is the authority on the user: an import that sets a user on an SDK device lasts until the device's next call, unless the app logs that user in.
+  - A push token names the device: any installation sending a known token takes it from the row holding it, a live installation included, and that device gets no campaigns until its next check-in takes it back.
+  - A push token claims an unclaimed import's device row and history once (first come, first served), never its user. An import is only claimed by an installation's first call.
+  - An app with imported devices that doesn't pass its user to `initialize` moves its claimed device through a new anonymous recipient once.
+  - A removed App Group starts a new installation.
+  - The credentials are in the state file, excluded from backup, not in the Keychain the backend's changelog suggests (design 4.1): one file restores everything together or nothing, the extension reads it without Keychain sharing, and it never reaches another phone.
 - The event queue has no lock, so the app, its extension and the retrying sender can send the same event, and two adds at the cap can each drop an old event. The backend accepts duplicates, and a lock in the App Group risks `0xdead10cc`.
 - The event queue orders and expires events by the device clock at creation.
 - The one-shot reporters send an event once even if it couldn't be queued, and ignore `Retry-After`: at most one request per push.
