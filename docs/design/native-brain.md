@@ -537,6 +537,6 @@ These come from the user's global instructions, and the agent follows them throu
 - [x] Phase 2a: Android SDK (c8101f2)
 - [x] Phase 2b: iOS SDK (4e51d04)
 - [x] Phase 3: Flutter translation layer (8f10f1e)
-- [ ] Phase 4: CI and docs
+- [x] Phase 4: CI and docs (ca1caef)
 - [ ] Phase 5: review and end-to-end check
 - [ ] Phase 6: pull request to `main` opened
