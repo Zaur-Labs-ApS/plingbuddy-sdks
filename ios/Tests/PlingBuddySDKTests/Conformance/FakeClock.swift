@@ -38,11 +38,7 @@ final class FakeClock: Clock {
 
   @MainActor
   func sleep(milliseconds duration: Int64) async throws {
-    lock.lock()
-    nextId += 1
-    let id = nextId
-    let deadline = milliseconds + max(0, duration)
-    lock.unlock()
+    let (id, deadline) = register(duration)
     activity.bump()
     try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -63,6 +59,13 @@ final class FakeClock: Clock {
       lock.unlock()
       sleeper?.continuation.resume(throwing: CancellationError())
     }
+  }
+
+  private func register(_ duration: Int64) -> (Int, Int64) {
+    lock.lock()
+    defer { lock.unlock() }
+    nextId += 1
+    return (nextId, milliseconds + max(0, duration))
   }
 
   /// Wakes the earliest sleeper due at the current time; answers whether there was one.

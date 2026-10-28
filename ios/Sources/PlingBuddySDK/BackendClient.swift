@@ -21,8 +21,8 @@ enum BackendResult {
 /// idempotent, so a request that may have reached the backend can be sent again.
 @MainActor
 final class BackendClient {
-  static let defaultTimeoutMilliseconds: Int64 = 20_000
-  static let defaultRetryDelays: [Int64] = [500, 2_000]
+  nonisolated static let defaultTimeoutMilliseconds: Int64 = 20_000
+  nonisolated static let defaultRetryDelays: [Int64] = [500, 2_000]
   private static let retriedStatuses: Set<Int> = [502, 503, 504]
   private static let minimumWait: Int64 = 1_000
   private static let maximumWait: Int64 = 3_600_000
