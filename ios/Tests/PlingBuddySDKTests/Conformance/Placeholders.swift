@@ -1,6 +1,7 @@
 import Foundation
 
 @testable import PlingBuddyExtension
+@testable import PlingBuddySDK
 
 /// The scenarios' `<installation N>` and `<secret N>` placeholders
 /// (`spec/conformance/README.md`, *Placeholders*): fixed values in `given`,

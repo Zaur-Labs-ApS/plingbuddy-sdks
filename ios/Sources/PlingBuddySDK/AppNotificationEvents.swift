@@ -62,7 +62,7 @@ final class AppNotificationEvents {
     let location = StateLocation.current()
     self.init(
       queue: location.map(EventQueue.at),
-      readCredentials: { location.flatMap { EventCredentials.from(StateStore.peek($0.stateFile)) } })
+      readCredentials: { location.flatMap { EventCredentials.from(StateFile.read($0.stateFile)) } })
   }
 
   /// Creates the reporter on `queue`, stamping events with the accepted

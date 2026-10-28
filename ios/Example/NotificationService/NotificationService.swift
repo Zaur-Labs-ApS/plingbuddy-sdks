@@ -13,7 +13,7 @@ final class NotificationService: UNNotificationServiceExtension {
     // through the App Group. Never log the installation id or secret: device
     // logs are kept and can be read by anyone with the device.
     if let notificationId = PlingBuddyNotificationService.notificationId(from: request.content.userInfo) {
-      let accepted = StateLocation.current().flatMap { EventCredentials.from(StateStore.peek($0.stateFile)) } != nil
+      let accepted = StateLocation.current().flatMap { EventCredentials.from(StateFile.read($0.stateFile)) } != nil
       NSLog("plingbuddy example: received %@, %@", notificationId, accepted ? "installation found" : "no installation found (is the App Group set up?)")
     }
     if !plingBuddy.didReceive(request, withContentHandler: contentHandler) {

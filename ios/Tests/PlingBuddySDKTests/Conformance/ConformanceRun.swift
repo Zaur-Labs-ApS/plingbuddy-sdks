@@ -123,7 +123,7 @@ final class ConformanceRun {
       if !backend.release() { fail("step \(key): no request is held") }
       await settle()
     } else if let queued = step["queue"] as? [String: Any] {
-      let stamp = EventCredentials.from(StateStore.peek(file))?.installationId
+      let stamp = EventCredentials.from(StateFile.read(file))?.installationId
       queue.add(endpoint: endpoint(queued["endpoint"]), installationId: stamp, event: queued["event"] as? [String: Any] ?? [:])
     } else if let answers = (step["backend"] as? [String: Any])?["answers"] as? [[String: Any]] {
       backend.addAnswers(answers, placeholders: placeholders)
@@ -314,7 +314,7 @@ final class ConformanceRun {
   }
 
   private func checkState(_ expected: [String: Any], label: String) {
-    guard let state = StateStore.peek(file) else { return fail("\(label) no state was stored") }
+    guard let state = StateFile.read(file) else { return fail("\(label) no state was stored") }
     for (key, value) in expected {
       let ok: Bool
       switch key {

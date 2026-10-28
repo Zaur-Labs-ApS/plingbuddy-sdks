@@ -143,11 +143,11 @@ final class StateStoreTests: XCTestCase {
     let store = store()
     _ = store.load()
     store.updateInScope(applicationId: "application-id", baseUrl: "https://example.com/") { _ in }
-    XCTAssertNil(EventCredentials.from(StateStore.peek(file)))
+    XCTAssertNil(EventCredentials.from(StateFile.read(file)))
 
     store.update { $0.accepted = AcceptedValues(externalId: nil, providerToken: nil, appVersion: "1.0", operatingSystemVersion: "17.5", environment: nil, deviceProperties: "{}", locale: [:]) }
 
-    XCTAssertEqual(EventCredentials.from(StateStore.peek(file))?.applicationId, "application-id")
+    XCTAssertEqual(EventCredentials.from(StateFile.read(file))?.applicationId, "application-id")
   }
 
   func testCredentialsComeInTheBackendsFormat() {

@@ -104,7 +104,7 @@ public final class EventReporter {
   /// reports nothing.
   public static func forCurrentProcess() -> EventReporter {
     guard let location = StateLocation.current() else { return EventReporter(queue: nil, readCredentials: { nil }) }
-    return EventReporter(queue: .at(location), readCredentials: { EventCredentials.from(StateStore.peek(location.stateFile)) })
+    return EventReporter(queue: .at(location), readCredentials: { EventCredentials.from(StateFile.read(location.stateFile)) })
   }
 
   /// Queues `event` for `endpoint`, stamped with the accepted installation,
