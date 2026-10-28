@@ -214,7 +214,7 @@ A `400` blocks nothing for good. One `PUT` carries everything, so a refused fiel
 |---|---|
 | a field under `recipient` that the snapshot carried, or `device_properties` | Reported as `field_refused`, naming the field. That field's dirty entries (or the device properties) are removed from the desired state, and the loop sends again right away. |
 | `recipient`, naming no field the snapshot carried | Reported as `field_refused`, naming every recipient field the snapshot carried as possibly wrong. Then handled as *any other*. |
-| `external_id` | Reported as `external_id_refused`. The external id reverts to the last accepted one, so the login is refused and the device never falls back to anonymous. The loop sends again right away. |
+| `external_id` | Reported as `external_id_refused`. The external id reverts to the last accepted one, so the login is refused and the device never falls back to anonymous. The loop goes on with whatever else differs from what was accepted. |
 | `application_id` | Reported as `invalid_application`, a configuration error. The loop stops until the next `initialize`. |
 | anything else | Reported as `request_refused`, an SDK bug. The loop stops until the next `initialize`. |
 
@@ -245,7 +245,7 @@ The queue's format and its one-shot senders are in `spec/event-queue.md`. The br
 
 **Rounds:**
 - A round runs:
-  - after every `PUT` loop ends, also a failed one;
+  - after every run of the sync loop, also a failed one and one that had nothing to send;
   - after `askForPermission`;
   - after every foreground;
   - after the catch-up;
