@@ -39,21 +39,22 @@ internal fun interface EventTransport {
 }
 
 /**
- * Sends a batch of events to the backend once, without retrying: only Dart
- * retries, from what's left in the [EventQueue].
+ * Sends a batch of events to the backend once, without retrying: only the
+ * brain's retrying sender retries, from what's left in the [EventQueue].
  */
 internal class EventSender(private val transport: EventTransport = HttpEventTransport()) {
     /**
-     * Sends [events] for [endpoint] under the application and subscription in
-     * [state]. Blocks, so don't call it on the main thread.
+     * Sends [events] for [endpoint] under the application and installation in
+     * [credentials]. Blocks, so don't call it on the main thread.
      */
-    fun send(state: SharedState, endpoint: EventEndpoint, events: List<JSONObject>): SendOutcome {
+    fun send(credentials: EventCredentials, endpoint: EventEndpoint, events: List<JSONObject>): SendOutcome {
         val body = JSONObject()
-            .put("application_id", state.applicationId)
-            .put("subscription_id", state.subscriptionId)
+            .put("application_id", credentials.applicationId)
+            .put("installation_id", credentials.installationId)
+            .put("installation_secret", credentials.installationSecret)
             .put("events", JSONArray(events))
         val status = try {
-            transport.post(URL(URL(state.baseUrl), "sdk/v1/events/${endpoint.wireName}/"), body.toString())
+            transport.post(URL(URL(credentials.baseUrl), "sdk/v1/events/${endpoint.wireName}/"), body.toString())
         } catch (error: IOException) {
             // Info, not a warning: offline is normal. The reason shows what
             // else went wrong, e.g. a plain http backend the app's network
@@ -68,7 +69,7 @@ internal class EventSender(private val transport: EventTransport = HttpEventTran
             return SendOutcome.KEPT
         }
         return when (status) {
-            // The same successes Dart accepts, so both senders treat an answer alike.
+            // The same successes the retrying sender accepts, so both treat an answer alike.
             200, 201, 204 -> SendOutcome.SENT
             400 -> SendOutcome.REJECTED
             else -> SendOutcome.KEPT
@@ -82,7 +83,8 @@ internal class EventSender(private val transport: EventTransport = HttpEventTran
 
 /**
  * Sends with `HttpURLConnection`, which follows the app's network security
- * config: a plain `http` backend needs cleartext traffic allowed.
+ * config: a plain `http` backend needs cleartext traffic allowed. Redirects
+ * aren't followed, so the secret only goes to the configured host.
  */
 internal class HttpEventTransport(private val timeoutMillis: Int = DEFAULT_TIMEOUT_MILLIS) : EventTransport {
     override fun post(url: URL, body: String): Int {
@@ -92,6 +94,7 @@ internal class HttpEventTransport(private val timeoutMillis: Int = DEFAULT_TIMEO
             connection.connectTimeout = timeoutMillis
             connection.readTimeout = timeoutMillis
             connection.doOutput = true
+            connection.instanceFollowRedirects = false
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             connection.setRequestProperty("Accept", "application/json")
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
@@ -113,19 +116,22 @@ internal class HttpEventTransport(private val timeoutMillis: Int = DEFAULT_TIMEO
  * Each event is queued first, so it survives the process being killed, then
  * sent once right away, alone or with the events of the same [EventBatch]. It's
  * removed from the queue if the backend stored or refused it; otherwise it
- * waits for Dart, which sends what's left on the next launch or resume.
+ * waits for the brain's retrying sender, which sends what's left on the next
+ * launch or foreground.
+ *
+ * @param readCredentials Reads the state file's accepted installation.
  */
 internal class EventReporter(
     private val queue: EventQueue,
-    private val sharedStateStore: SharedStateStore,
+    private val readCredentials: () -> EventCredentials?,
     private val sender: EventSender = EventSender(),
 ) {
-    /** Creates a reporter on [context]'s queue and shared state. */
-    constructor(context: Context) : this(EventQueue(context), SharedStateStore(context))
+    /** Creates a reporter on [context]'s queue and state file. */
+    constructor(context: Context) : this(EventQueue(context), { EventCredentials.from(StateStore.peek(stateFile(context))) })
 
     /**
-     * Queues [event] for [endpoint], stamped with the shared subscription, and
-     * sends it once. Without a shared subscription it only queues it. Blocks
+     * Queues [event] for [endpoint], stamped with the accepted installation,
+     * and sends it once. Without one it only queues it. Blocks
      * while sending, so don't call it on the main thread.
      */
     fun report(endpoint: EventEndpoint, event: JSONObject) {
@@ -156,9 +162,9 @@ internal class EventReporter(
 
     /**
      * Starts a batch of events for [endpoint] that [EventBatch.send] sends in
-     * one request, under the shared subscription as it is now.
+     * one request, under the accepted installation as it is now.
      */
-    fun startBatch(endpoint: EventEndpoint): EventBatch = EventBatch(endpoint, sharedStateStore.read())
+    fun startBatch(endpoint: EventEndpoint): EventBatch = EventBatch(endpoint, readCredentials())
 
     /**
      * Events that are queued one by one as they happen and sent together.
@@ -166,30 +172,30 @@ internal class EventReporter(
      */
     inner class EventBatch internal constructor(
         private val endpoint: EventEndpoint,
-        private val state: SharedState?,
+        private val credentials: EventCredentials?,
     ) {
         private val events = mutableListOf<JSONObject>()
         private val names = mutableListOf<String>()
 
         /**
-         * Queues [event] right away, stamped with the batch's subscription, so
+         * Queues [event] right away, stamped with the batch's installation, so
          * it survives the process being killed before [send].
          */
         fun add(event: JSONObject) {
             events.add(event)
-            queue.add(endpoint, state?.subscriptionId, event)?.let(names::add)
+            queue.add(endpoint, credentials?.installationId, event)?.let(names::add)
         }
 
         /**
          * Sends the added events once and removes them from the queue if the
-         * backend stored or refused them. Without a shared subscription it
-         * sends nothing, and Dart sends them later. Blocks while sending, so
+         * backend stored or refused them. Without an accepted installation it
+         * sends nothing, and the brain sends them later. Blocks while sending, so
          * don't call it on the main thread.
          */
         fun send() {
-            if (state == null || events.isEmpty()) return
+            if (credentials == null || events.isEmpty()) return
             // Sent even if some couldn't be queued: one try is better than none.
-            val outcome = sender.send(state, endpoint, events)
+            val outcome = sender.send(credentials, endpoint, events)
             if (outcome != SendOutcome.KEPT && names.isNotEmpty()) queue.remove(names)
         }
 
@@ -216,9 +222,8 @@ internal class EventReporter(
 
 /**
  * One thread for the whole process on which native hooks report events when
- * they can't block their own thread, such as the main thread. Separate from the
- * plugin's event queue thread, so a slow backend never holds up Dart's queue
- * calls, and one thread, so reports don't pile up connections.
+ * they can't block their own thread, such as the main thread. One thread, so
+ * reports don't pile up connections.
  */
 internal val nativeReportExecutor: Executor by lazy {
     Executors.newSingleThreadExecutor { task -> Thread(task, "plingbuddy_reports").apply { isDaemon = true } }

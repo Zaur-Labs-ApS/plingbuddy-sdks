@@ -26,15 +26,15 @@ internal enum class EventEndpoint(val wireName: String) {
  * An event waiting in the [EventQueue].
  *
  * @property name The event's file name, which [EventQueue.remove] takes.
- * @property subscriptionId The subscription the event happened on, or null if
- *   the device had none yet.
+ * @property installationId The installation the event happened under, or null
+ *   if the device had no accepted installation yet.
  * @property event The event as the backend takes it, e.g. `event_type` and
  *   `occurred_at`.
  */
 internal data class QueuedEvent(
     val name: String,
     val endpoint: EventEndpoint,
-    val subscriptionId: String?,
+    val installationId: String?,
     val event: JSONObject,
 )
 
@@ -44,7 +44,7 @@ internal data class QueuedEvent(
  *
  * A file is written under a temporary name and then renamed, which is atomic,
  * so readers see a whole event or none. Adding never rewrites a shared file,
- * so threads (Dart's send and the messaging service) can add and remove at
+ * so threads (the brain's sender and the messaging service) can add and remove at
  * the same time without a lock and without losing each other's events. Two
  * senders may then send the same event, which the backend allows.
  *
@@ -65,14 +65,14 @@ internal class EventQueue(
     private val directory = File(context.noBackupFilesDir, DIRECTORY_NAME)
 
     /**
-     * Stores [event] for [endpoint], stamped with [subscriptionId], and drops
+     * Stores [event] for [endpoint], stamped with [installationId], and drops
      * the oldest events past the capacity. Returns the event's name, or null
      * if it couldn't be stored.
      */
-    fun add(endpoint: EventEndpoint, subscriptionId: String?, event: JSONObject): String? {
+    fun add(endpoint: EventEndpoint, installationId: String?, event: JSONObject): String? {
         val body = JSONObject()
             .put(ENDPOINT_KEY, endpoint.wireName)
-            .put(SUBSCRIPTION_ID_KEY, subscriptionId ?: JSONObject.NULL)
+            .put(INSTALLATION_ID_KEY, installationId ?: JSONObject.NULL)
             .put(EVENT_KEY, event)
         val name = String.format(Locale.ROOT, "%013d-%s%s", clock(), UUID.randomUUID(), EVENT_SUFFIX)
         val temporaryFile = File(directory, name + TEMPORARY_SUFFIX)
@@ -128,9 +128,17 @@ internal class EventQueue(
      * name that isn't an event's, or whose event is already gone, is ignored.
      */
     fun remove(names: Collection<String>) {
-        // The names come from Dart, so only plain event names may reach the
-        // file system, never a path such as `../shared_prefs/...`.
+        // The names come from the queue's own listing, but only plain event
+        // names may ever reach the file system, never a path such as `../shared_prefs/...`.
         names.filter { EVENT_NAME.matches(it) }.forEach { File(directory, it).delete() }
+    }
+
+    /**
+     * Deletes every queued event, stamped or not, for example when the state
+     * file came from another device and the device can't tell its own events.
+     */
+    fun clear() {
+        listFiles().forEach { it.delete() }
     }
 
     private fun dropOldestPastCapacity() {
@@ -155,8 +163,8 @@ internal class EventQueue(
             val body = JSONObject(text)
             val endpoint = EventEndpoint.fromWireName(body.getString(ENDPOINT_KEY))
                 ?: throw JSONException("Unknown endpoint")
-            val subscriptionId = if (body.isNull(SUBSCRIPTION_ID_KEY)) null else body.getString(SUBSCRIPTION_ID_KEY)
-            QueuedEvent(file.name, endpoint, subscriptionId, body.getJSONObject(EVENT_KEY))
+            val installationId = if (body.isNull(INSTALLATION_ID_KEY)) null else body.getString(INSTALLATION_ID_KEY)
+            QueuedEvent(file.name, endpoint, installationId, body.getJSONObject(EVENT_KEY))
         } catch (error: JSONException) {
             Log.w(TAG, "Discarding an unreadable queued event", error)
             file.delete()
@@ -177,7 +185,7 @@ internal class EventQueue(
         val EVENT_NAME = Regex("""\d{13}-[0-9a-f-]{36}\.json""")
 
         const val ENDPOINT_KEY = "endpoint"
-        const val SUBSCRIPTION_ID_KEY = "subscription_id"
+        const val INSTALLATION_ID_KEY = "installation_id"
         const val EVENT_KEY = "event"
     }
 }

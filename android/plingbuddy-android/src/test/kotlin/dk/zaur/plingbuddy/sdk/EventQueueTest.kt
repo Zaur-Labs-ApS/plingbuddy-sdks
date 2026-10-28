@@ -38,34 +38,34 @@ internal class EventQueueTest {
 
     @Test
     fun pending_returnsWhatAnEarlierInstanceAdded() {
-        queue().add(EventEndpoint.DEVICES, "subscription-id", deviceEvent("app_opened"))
+        queue().add(EventEndpoint.DEVICES, "installation-id", deviceEvent("app_opened"))
 
         val event = queue().pending().single()
 
         assertEquals(EventEndpoint.DEVICES, event.endpoint)
-        assertEquals("subscription-id", event.subscriptionId)
+        assertEquals("installation-id", event.installationId)
         assertEquals("app_opened", event.event.getString("event_type"))
         assertEquals("2026-10-07T11:30:00.000+02:00", event.event.getString("occurred_at"))
     }
 
     @Test
-    fun pending_keepsAMissingSubscription() {
+    fun pending_keepsAMissingInstallation() {
         queue().add(EventEndpoint.NOTIFICATIONS, null, deviceEvent("received"))
 
         val event = queue().pending().single()
 
         assertEquals(EventEndpoint.NOTIFICATIONS, event.endpoint)
-        assertEquals(null, event.subscriptionId)
+        assertEquals(null, event.installationId)
     }
 
     @Test
     fun pending_isOldestFirst() {
         val queue = queue()
-        queue.add(EventEndpoint.DEVICES, "subscription-id", deviceEvent("first"))
+        queue.add(EventEndpoint.DEVICES, "installation-id", deviceEvent("first"))
         now += 1
-        queue.add(EventEndpoint.DEVICES, "subscription-id", deviceEvent("second"))
+        queue.add(EventEndpoint.DEVICES, "installation-id", deviceEvent("second"))
         now += 1
-        queue.add(EventEndpoint.DEVICES, "subscription-id", deviceEvent("third"))
+        queue.add(EventEndpoint.DEVICES, "installation-id", deviceEvent("third"))
 
         assertEquals(listOf("first", "second", "third"), eventTypes(queue.pending()))
     }
@@ -74,7 +74,7 @@ internal class EventQueueTest {
     fun add_pastCapacity_dropsTheOldest() {
         val queue = queue(capacity = 2)
         for (eventType in listOf("first", "second", "third")) {
-            queue.add(EventEndpoint.DEVICES, "subscription-id", deviceEvent(eventType))
+            queue.add(EventEndpoint.DEVICES, "installation-id", deviceEvent(eventType))
             now += 1
         }
 
@@ -84,9 +84,9 @@ internal class EventQueueTest {
     @Test
     fun pending_dropsEventsOlderThan30Days() {
         val queue = queue()
-        queue.add(EventEndpoint.DEVICES, "subscription-id", deviceEvent("old"))
+        queue.add(EventEndpoint.DEVICES, "installation-id", deviceEvent("old"))
         now += TimeUnit.DAYS.toMillis(1)
-        queue.add(EventEndpoint.DEVICES, "subscription-id", deviceEvent("recent"))
+        queue.add(EventEndpoint.DEVICES, "installation-id", deviceEvent("recent"))
 
         now += TimeUnit.DAYS.toMillis(30) - 1
 
@@ -97,8 +97,8 @@ internal class EventQueueTest {
     @Test
     fun remove_deletesOnlyTheNamedEvents() {
         val queue = queue()
-        val sent = assertNotNull(queue.add(EventEndpoint.DEVICES, "subscription-id", deviceEvent("sent")))
-        queue.add(EventEndpoint.DEVICES, "subscription-id", deviceEvent("waiting"))
+        val sent = assertNotNull(queue.add(EventEndpoint.DEVICES, "installation-id", deviceEvent("sent")))
+        queue.add(EventEndpoint.DEVICES, "installation-id", deviceEvent("waiting"))
 
         queue.remove(listOf(sent))
 
@@ -108,7 +108,7 @@ internal class EventQueueTest {
     @Test
     fun remove_ignoresAnEventThatIsAlreadyGone() {
         val queue = queue()
-        val sent = assertNotNull(queue.add(EventEndpoint.DEVICES, "subscription-id", deviceEvent("sent")))
+        val sent = assertNotNull(queue.add(EventEndpoint.DEVICES, "installation-id", deviceEvent("sent")))
         queue.remove(listOf(sent))
 
         queue.remove(listOf(sent))
@@ -128,10 +128,10 @@ internal class EventQueueTest {
     @Test
     fun pending_deletesUnreadableFiles() {
         val queue = queue()
-        queue.add(EventEndpoint.DEVICES, "subscription-id", deviceEvent("readable"))
+        queue.add(EventEndpoint.DEVICES, "installation-id", deviceEvent("readable"))
         val notJson = File(directory, "1760000000000-00000000-0000-0000-0000-000000000001.json").apply { writeText("not json") }
         val unknownEndpoint = File(directory, "1760000000000-00000000-0000-0000-0000-000000000002.json")
-            .apply { writeText("""{"endpoint": "other", "subscription_id": null, "event": {}}""") }
+            .apply { writeText("""{"endpoint": "other", "installation_id": null, "event": {}}""") }
         val notAnEventName = File(directory, "notes.txt").apply { writeText("{}") }
 
         assertEquals(listOf("readable"), eventTypes(queue.pending()))
@@ -162,7 +162,7 @@ internal class EventQueueTest {
     fun add_returnsNullForAnEventJsonCantHold() {
         val queue = queue()
 
-        assertNull(queue.add(EventEndpoint.DEVICES, "subscription-id", JSONObject(mapOf("value" to Double.NaN))))
+        assertNull(queue.add(EventEndpoint.DEVICES, "installation-id", JSONObject(mapOf("value" to Double.NaN))))
         assertTrue(queue.pending().isEmpty())
         assertTrue(directory.listFiles().orEmpty().isEmpty())
     }
@@ -172,7 +172,7 @@ internal class EventQueueTest {
         directory.parentFile!!.mkdirs()
         directory.writeText("a file where the directory should be")
 
-        assertNull(queue().add(EventEndpoint.DEVICES, "subscription-id", deviceEvent("app_opened")))
+        assertNull(queue().add(EventEndpoint.DEVICES, "installation-id", deviceEvent("app_opened")))
     }
 
     @Test

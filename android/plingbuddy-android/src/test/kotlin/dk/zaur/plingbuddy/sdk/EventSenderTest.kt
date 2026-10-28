@@ -5,7 +5,6 @@ import android.util.Log
 import org.json.JSONObject
 import org.junit.Before
 import org.junit.Test
-import org.mockito.Mockito
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -23,10 +22,10 @@ internal class EventSenderTest {
     private lateinit var application: Application
     private lateinit var transport: FakeTransport
     private lateinit var queue: EventQueue
-    private lateinit var sharedStateStore: SharedStateStore
+    private var credentials: EventCredentials? = null
     private lateinit var reporter: EventReporter
 
-    private val state = SharedState("application-id", "https://example.com/push/", "subscription-id")
+    private val state = EventCredentials("application-id", "https://example.com/push/", "installation-id", "installation-secret")
     private val received = JSONObject()
         .put("notification_id", "notification-id")
         .put("event_type", "received")
@@ -37,8 +36,7 @@ internal class EventSenderTest {
         application = RuntimeEnvironment.getApplication()
         transport = FakeTransport()
         queue = EventQueue(application)
-        sharedStateStore = SharedStateStore(application)
-        reporter = EventReporter(queue, sharedStateStore, EventSender(transport))
+        reporter = EventReporter(queue, { credentials }, EventSender(transport))
     }
 
     // MARK: - EventSender
@@ -50,7 +48,8 @@ internal class EventSenderTest {
         val (url, body) = transport.requests.single()
         assertEquals("https://example.com/push/sdk/v1/events/notifications/", url.toString())
         assertEquals("application-id", body.getString("application_id"))
-        assertEquals("subscription-id", body.getString("subscription_id"))
+        assertEquals("installation-id", body.getString("installation_id"))
+        assertEquals("installation-secret", body.getString("installation_secret"))
         assertEquals("received", body.getJSONArray("events").getJSONObject(0).getString("event_type"))
     }
 
@@ -78,7 +77,7 @@ internal class EventSenderTest {
     }
 
     @Test
-    fun send_isKeptOn5xxAndOtherStatuses_likeDart() {
+    fun send_isKeptOn5xxAndOtherStatuses() {
         for (status in listOf(500, 502, 503, 404, 202)) {
             transport.status = status
 
@@ -107,7 +106,7 @@ internal class EventSenderTest {
 
     @Test
     fun report_sendsTheEventAndRemovesItWhenStored() {
-        sharedStateStore.write(state)
+        credentials = state
 
         reporter.report(EventEndpoint.NOTIFICATIONS, received)
 
@@ -117,7 +116,7 @@ internal class EventSenderTest {
 
     @Test
     fun report_removesTheEventWhenRefused() {
-        sharedStateStore.write(state)
+        credentials = state
         transport.status = 400
 
         reporter.report(EventEndpoint.NOTIFICATIONS, received)
@@ -126,28 +125,28 @@ internal class EventSenderTest {
     }
 
     @Test
-    fun report_keepsTheEventStampedWithTheSubscriptionWhenNotStored() {
-        sharedStateStore.write(state)
+    fun report_keepsTheEventStampedWithTheInstallationWhenNotStored() {
+        credentials = state
         transport.error = IOException("Connection refused")
 
         reporter.report(EventEndpoint.NOTIFICATIONS, received)
 
         val queued = queue.pending().single()
-        assertEquals("subscription-id", queued.subscriptionId)
+        assertEquals("installation-id", queued.installationId)
         assertEquals("received", queued.event.getString("event_type"))
     }
 
     @Test
-    fun report_withoutASharedSubscription_onlyQueuesTheEvent() {
+    fun report_withoutAnAcceptedInstallation_onlyQueuesTheEvent() {
         reporter.report(EventEndpoint.NOTIFICATIONS, received)
 
         assertTrue(transport.requests.isEmpty())
-        assertEquals(null, queue.pending().single().subscriptionId)
+        assertEquals(null, queue.pending().single().installationId)
     }
 
     @Test
     fun reportInBackground_reportsOnTheExecutorThenCallsDone() {
-        sharedStateStore.write(state)
+        credentials = state
         val tasks = mutableListOf<Runnable>()
         var done = false
 
@@ -163,11 +162,9 @@ internal class EventSenderTest {
     @Test
     fun reportInBackground_callsDoneAndDoesntThrowWhenReportingFails() {
         // The dismiss receiver finishes its broadcast in done, so it must run on every path.
-        val brokenStore = Mockito.mock(SharedStateStore::class.java)
-        Mockito.`when`(brokenStore.read()).thenThrow(IllegalStateException("broken"))
         var done = false
 
-        EventReporter(queue, brokenStore, EventSender(transport))
+        EventReporter(queue, { throw IllegalStateException("broken") }, EventSender(transport))
             .reportInBackground(EventEndpoint.NOTIFICATIONS, received, { task -> task.run() }) { done = true }
 
         assertTrue(done)
@@ -175,7 +172,7 @@ internal class EventSenderTest {
 
     @Test
     fun batch_sendInBackground_sendsOnTheExecutor() {
-        sharedStateStore.write(state)
+        credentials = state
         val tasks = mutableListOf<Runnable>()
         val batch = reporter.startBatch(EventEndpoint.NOTIFICATIONS).apply { add(received) }
 
@@ -191,7 +188,7 @@ internal class EventSenderTest {
 
     @Test
     fun batch_queuesEachEventWhenAddedAndSendsThemInOneRequest() {
-        sharedStateStore.write(state)
+        credentials = state
         val displayed = JSONObject(received.toString()).put("event_type", "displayed")
         val batch = reporter.startBatch(EventEndpoint.NOTIFICATIONS)
 
@@ -209,7 +206,7 @@ internal class EventSenderTest {
 
     @Test
     fun batch_keepsEveryEventWhenNotStored() {
-        sharedStateStore.write(state)
+        credentials = state
         transport.status = 503
         val batch = reporter.startBatch(EventEndpoint.NOTIFICATIONS)
         batch.add(received)
@@ -217,26 +214,26 @@ internal class EventSenderTest {
 
         batch.send()
 
-        assertEquals(listOf("subscription-id", "subscription-id"), queue.pending().map { it.subscriptionId })
+        assertEquals(listOf("installation-id", "installation-id"), queue.pending().map { it.installationId })
     }
 
     @Test
-    fun batch_usesTheSubscriptionSharedWhenItStarted() {
-        sharedStateStore.write(state)
+    fun batch_usesTheInstallationAcceptedWhenItStarted() {
+        credentials = state
         val batch = reporter.startBatch(EventEndpoint.NOTIFICATIONS)
-        sharedStateStore.write(state.copy(subscriptionId = "other-subscription-id"))
+        credentials = state.copy(installationId = "other-installation-id")
         transport.status = 503
 
         batch.add(received)
         batch.send()
 
-        assertEquals("subscription-id", transport.requests.single().second.getString("subscription_id"))
-        assertEquals("subscription-id", queue.pending().single().subscriptionId)
+        assertEquals("installation-id", transport.requests.single().second.getString("installation_id"))
+        assertEquals("installation-id", queue.pending().single().installationId)
     }
 
     @Test
     fun batch_withoutEvents_sendsNothing() {
-        sharedStateStore.write(state)
+        credentials = state
 
         reporter.startBatch(EventEndpoint.NOTIFICATIONS).send()
 

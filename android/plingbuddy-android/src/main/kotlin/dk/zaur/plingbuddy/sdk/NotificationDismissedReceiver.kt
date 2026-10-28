@@ -10,7 +10,7 @@ import org.json.JSONObject
  * notifications, by swiping it away or clearing all. Android sends the
  * notification's delete intent here; a tap, which also removes it, doesn't.
  *
- * Declared in the plugin's manifest, not exported, so only the SDK's own
+ * Declared in the SDK's manifest, not exported, so only the SDK's own
  * `PendingIntent` reaches it.
  */
 class NotificationDismissedReceiver : BroadcastReceiver() {

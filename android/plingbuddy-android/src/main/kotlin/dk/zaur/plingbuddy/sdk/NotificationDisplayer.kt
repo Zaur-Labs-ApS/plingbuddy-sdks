@@ -69,7 +69,7 @@ internal fun ensureNotificationChannel(context: Context) {
 }
 
 /**
- * Builds and posts notifications for push messages, without Flutter: it runs
+ * Builds and posts notifications for push messages, without the app: it runs
  * in the messaging service, also when the app was killed.
  *
  * @param context Any context; the application context is used.

@@ -35,12 +35,12 @@ internal class PlingBuddyMessagingTest {
     private lateinit var application: Application
     private lateinit var notificationManager: NotificationManager
     private lateinit var queue: EventQueue
-    private lateinit var sharedStateStore: SharedStateStore
+    private var credentials: EventCredentials? = null
     private lateinit var transport: FakeTransport
     private var imageLoader = ImageLoader { null }
 
     private val notificationId = "5f0c6f2e-8d0a-4f43-9a51-1c6f0e0a7b2d"
-    private val state = SharedState("application-id", "https://example.com/push/", "subscription-id")
+    private val state = EventCredentials("application-id", "https://example.com/push/", "installation-id", "installation-secret")
 
     @Before
     fun setUp() {
@@ -48,7 +48,6 @@ internal class PlingBuddyMessagingTest {
         notificationManager = application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         shadowOf(notificationManager).setNotificationsEnabled(true)
         queue = EventQueue(application)
-        sharedStateStore = SharedStateStore(application)
         transport = FakeTransport()
     }
 
@@ -135,7 +134,7 @@ internal class PlingBuddyMessagingTest {
 
     @Test
     fun handleMessage_reportsReceivedAndDisplayedInOneRequest() {
-        sharedStateStore.write(state)
+        credentials = state
 
         handle(message("notification_id" to notificationId, "body" to "World"))
 
@@ -150,7 +149,7 @@ internal class PlingBuddyMessagingTest {
 
     @Test
     fun handleMessage_reportsSuppressedWhenNotificationsAreOff() {
-        sharedStateStore.write(state)
+        credentials = state
         shadowOf(notificationManager).setNotificationsEnabled(false)
 
         handle(message("notification_id" to notificationId, "body" to "World"))
@@ -161,7 +160,7 @@ internal class PlingBuddyMessagingTest {
 
     @Test
     fun handleMessage_reportsSuppressedWhenTheChannelIsOff() {
-        sharedStateStore.write(state)
+        credentials = state
         ensureNotificationChannel(application)
         notificationManager.getNotificationChannel(NOTIFICATION_CHANNEL_ID).importance =
             NotificationManager.IMPORTANCE_NONE
@@ -174,7 +173,7 @@ internal class PlingBuddyMessagingTest {
 
     @Test
     fun handleMessage_reportsOnlyReceivedForADuplicate() {
-        sharedStateStore.write(state)
+        credentials = state
         handle(message("notification_id" to notificationId, "body" to "World"))
 
         handle(message("notification_id" to notificationId, "body" to "World"))
@@ -184,7 +183,7 @@ internal class PlingBuddyMessagingTest {
 
     @Test
     fun handleMessage_queuesReceivedBeforeTheNotificationIsShown() {
-        sharedStateStore.write(state)
+        credentials = state
         var queuedWhileLoading = emptyList<String>()
         imageLoader = ImageLoader {
             queuedWhileLoading = queue.pending().map { it.event.getString("event_type") }
@@ -199,7 +198,7 @@ internal class PlingBuddyMessagingTest {
 
     @Test
     fun handleMessage_sendsOffTheCallingThread_afterTheNotificationIsPosted() {
-        sharedStateStore.write(state)
+        credentials = state
         val sends = mutableListOf<Runnable>()
 
         handle(message("notification_id" to notificationId, "body" to "World")) { sends.add(it) }
@@ -213,28 +212,30 @@ internal class PlingBuddyMessagingTest {
 
     @Test
     fun handleMessage_keepsTheEventsWhenTheyCantBeSent() {
-        sharedStateStore.write(state)
+        credentials = state
         transport.error = IOException("Connection refused")
 
         handle(message("notification_id" to notificationId, "body" to "World"))
 
         // Sorted, not a set, so a duplicate still fails: events queued in the same millisecond have no order.
         assertEquals(listOf("displayed", "received"), queue.pending().map { it.event.getString("event_type") }.sorted())
-        assertEquals(listOf("subscription-id", "subscription-id"), queue.pending().map { it.subscriptionId })
+        assertEquals(listOf("installation-id", "installation-id"), queue.pending().map { it.installationId })
         assertEquals(1, notificationManager.activeNotifications.size)
     }
 
     @Test
-    fun handleMessage_withoutASharedSubscription_onlyQueuesTheEvents() {
+    fun handleMessage_withoutAnAcceptedInstallation_onlyQueuesTheEvents() {
         handle(message("notification_id" to notificationId, "body" to "World"))
 
         assertTrue(transport.requests.isEmpty())
-        assertEquals(listOf(null, null), queue.pending().map { it.subscriptionId })
+        assertEquals(listOf(null, null), queue.pending().map { it.installationId })
     }
 
     @Test
     fun handleMessage_hidesItInTheForegroundWhenTheAppChoseThat() {
-        NotificationSettingsStore(application).setShowInForeground(false)
+        val stored = State("application-id", "https://example.com/push/", "installation-id", "installation-secret", "device-a")
+        stored.showNotificationsInForeground = false
+        stateFile(application).writeText(StateCodec.encode(stored).toString())
         val activityManager = application.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val process = RunningAppProcessInfo().apply {
             pid = Process.myPid()
@@ -256,7 +257,7 @@ internal class PlingBuddyMessagingTest {
 
     @Test
     fun handleMessage_showsButDoesntReportAnIdThatIsntAUuid() {
-        sharedStateStore.write(state)
+        credentials = state
 
         val handled = handle(message("notification_id" to "id-1", "body" to "World"))
 
@@ -268,7 +269,7 @@ internal class PlingBuddyMessagingTest {
 
     @Test
     fun handleMessage_reportsNothingForAnotherSendersMessage() {
-        sharedStateStore.write(state)
+        credentials = state
 
         handle(message("title" to "Hello", "body" to "World"))
 
@@ -280,7 +281,7 @@ internal class PlingBuddyMessagingTest {
         PlingBuddyMessaging.handleMessage(
             message,
             NotificationDisplayer(application, SeenNotificationIds(application), imageLoader),
-            EventReporter(queue, sharedStateStore, EventSender(transport)),
+            EventReporter(queue, { credentials }, EventSender(transport)),
             sendExecutor,
         )
 

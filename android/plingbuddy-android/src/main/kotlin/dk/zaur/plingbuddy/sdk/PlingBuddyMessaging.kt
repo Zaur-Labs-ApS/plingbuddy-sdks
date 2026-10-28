@@ -8,11 +8,10 @@ import java.util.concurrent.Executor
 /**
  * Shows push messages from PlingBuddy as notifications.
  *
- * The plugin's [PlingBuddyMessagingService] calls it for every FCM
- * message. Android delivers FCM messages to only one messaging service per
- * app, so an app with its own (for example the `firebase_messaging` plugin's)
- * removes ours from its manifest and calls [handleMessage] from its own
- * `onMessageReceived` instead.
+ * The SDK's [PlingBuddyMessagingService] calls it for every FCM message.
+ * Android delivers FCM messages to only one messaging service per app, so an
+ * app with its own removes ours from its manifest and calls [handleMessage]
+ * from its own `onMessageReceived` instead.
  */
 object PlingBuddyMessaging {
     /**
@@ -21,7 +20,7 @@ object PlingBuddyMessaging {
      * Any other message is left alone. A notification id received before isn't
      * shown again, and nothing is shown while notifications or the SDK's
      * channel are turned off, or while the app is in the foreground if the app
-     * chose that in `init()`.
+     * chose that in its configuration.
      *
      * It also reports to the backend that the notification was received, and
      * whether it was displayed or suppressed. Those events are queued first,
@@ -46,7 +45,7 @@ object PlingBuddyMessaging {
             context,
             SeenNotificationIds(context),
             HttpsImageLoader(),
-            showInForeground = NotificationSettingsStore(context).showInForeground() ?: true,
+            showInForeground = StateStore.peek(stateFile(context))?.showNotificationsInForeground ?: true,
             isInForeground = { isAppInForeground(context) },
         ),
         EventReporter(context),
@@ -69,7 +68,7 @@ object PlingBuddyMessaging {
         // process is killed while the picture loads. Sent afterwards, together
         // with the outcome, off FCM's thread: FCM delivers one message at a
         // time, so a slow backend would hold up the next notification. If the
-        // process ends first, they stay queued for Dart.
+        // process ends first, they stay queued for the brain.
         notificationEvent(notificationId, NotificationEventType.RECEIVED, System.currentTimeMillis())?.let(events::add)
 
         val outcome = displayer.show(pushMessage)
@@ -89,9 +88,9 @@ object PlingBuddyMessaging {
 
 /**
  * Receives FCM messages and shows them as notifications, also while the app
- * isn't running. The plugin's manifest declares it, so apps need no setup.
+ * isn't running. The SDK's manifest declares it, so apps need no setup.
  *
- * It doesn't override `onNewToken`: the Dart side picks up a new token when the
+ * It doesn't override `onNewToken`: the brain reads the token again when the
  * app starts or comes back to the foreground.
  */
 class PlingBuddyMessagingService : FirebaseMessagingService() {
