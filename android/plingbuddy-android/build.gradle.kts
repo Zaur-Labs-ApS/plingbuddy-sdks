@@ -57,6 +57,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("com.google.firebase:firebase-messaging:25.0.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("androidx.lifecycle:lifecycle-process:2.8.7")
 
     testImplementation("org.jetbrains.kotlin:kotlin-test")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")

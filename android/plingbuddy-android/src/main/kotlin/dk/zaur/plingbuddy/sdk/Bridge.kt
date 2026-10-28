@@ -1,5 +1,6 @@
 package dk.zaur.plingbuddy.sdk
 
+import android.content.Context
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -253,12 +254,21 @@ class Bridge internal constructor(
 
     private class MalformedArgument(message: String) : Exception(message)
 
-    internal companion object {
-        const val ERROR_EVENT = "error"
-        const val IDENTITY_TOKEN_REQUESTED = "identityTokenRequested"
-        const val NOT_IMPLEMENTED = "not_implemented"
-        const val MALFORMED_ARGUMENTS = "malformed_arguments"
-        const val MAX_BUFFERED_EVENTS = 50
-        const val IDENTITY_TOKEN_TIMEOUT_MILLIS = 10_000L
+    companion object {
+        @Volatile
+        private var shared: Bridge? = null
+
+        /** The process-wide bridge, made on first use; only framework wrappers use it. */
+        @JvmStatic
+        fun shared(context: Context): Bridge = shared ?: synchronized(this) {
+            shared ?: Bridge(PlingBuddyBridgeTarget(context.applicationContext), PlingBuddy.scope).also { shared = it }
+        }
+
+        internal const val ERROR_EVENT = "error"
+        internal const val IDENTITY_TOKEN_REQUESTED = "identityTokenRequested"
+        internal const val NOT_IMPLEMENTED = "not_implemented"
+        internal const val MALFORMED_ARGUMENTS = "malformed_arguments"
+        internal const val MAX_BUFFERED_EVENTS = 50
+        internal const val IDENTITY_TOKEN_TIMEOUT_MILLIS = 10_000L
     }
 }
