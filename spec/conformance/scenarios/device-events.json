@@ -1,0 +1,501 @@
+{
+  "scenarios": [
+    {
+      "name": "the-app-opening-is-reported-at-each-foreground",
+      "rule": "app_opened is queued at each foreground start of the app.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "lifecycle": "background"
+        },
+        {
+          "lifecycle": "foreground"
+        }
+      ],
+      "then": {
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_opened"
+            ]
+          },
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_opened"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-background-launch-is-not-an-opening",
+      "rule": "A process started in the background reports no app_opened.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        },
+        "platform": {
+          "inForeground": false
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "events": [],
+        "queue": []
+      }
+    },
+    {
+      "name": "the-first-permission-reading-is-reported",
+      "rule": "The first permission reading counts as a change.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        },
+        "platform": {
+          "permission": "granted"
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_opened",
+              "permission_granted"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "only-permission-changes-are-reported",
+      "rule": "A permission is reported only when it differs from the last one stored.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null,
+          "lastPermission": "granted",
+          "lastAcceptedToken": "push-token-1"
+        },
+        "platform": {
+          "permission": "granted"
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "lifecycle": "background"
+        },
+        {
+          "platform": {
+            "permission": "denied"
+          }
+        },
+        {
+          "lifecycle": "foreground"
+        }
+      ],
+      "then": {
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_opened"
+            ]
+          },
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_opened",
+              "permission_denied"
+            ]
+          }
+        ],
+        "state": {
+          "lastPermission": "denied"
+        }
+      }
+    },
+    {
+      "name": "not-determined-is-remembered-but-never-reported",
+      "rule": "notDetermined is stored but never reported, so granting afterwards is reported again.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null,
+          "lastPermission": "granted"
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "lifecycle": "background"
+        },
+        {
+          "platform": {
+            "permission": "granted"
+          }
+        },
+        {
+          "lifecycle": "foreground"
+        }
+      ],
+      "then": {
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_opened"
+            ]
+          },
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_opened",
+              "permission_granted"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-new-token-reports-token-refreshed",
+      "rule": "An accepted PUT whose token differs from the non-null token sent before it reports token_refreshed.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null,
+          "lastAcceptedToken": "push-token-0",
+          "lastPermission": "granted"
+        },
+        "platform": {
+          "permission": "granted"
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "provider_token": "push-token-1"
+            }
+          }
+        ],
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_opened",
+              "token_refreshed"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-first-token-is-not-a-refresh",
+      "rule": "The first token a device sends isn't a refresh.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null,
+          "lastPermission": "granted"
+        },
+        "platform": {
+          "permission": "granted"
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_opened"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-refresh-whose-put-failed-is-reported-once-it-is-accepted",
+      "rule": "token_refreshed is reported once, when the PUT carrying the new token is accepted.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null,
+          "lastAcceptedToken": "push-token-0",
+          "lastPermission": "granted"
+        },
+        "platform": {
+          "permission": "granted"
+        },
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 500
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 30000
+        }
+      ],
+      "then": {
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_opened"
+            ]
+          },
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "token_refreshed"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ask-for-permission-reports-the-answer-and-sends-the-token",
+      "rule": "askForPermission answers whether notifications are allowed, sends the token with the next PUT and reports the permission.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "askForPermission"
+        }
+      ],
+      "then": {
+        "results": {
+          "1": true
+        },
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "provider_token": null
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "provider_token": "push-token-1",
+              "is_subscribed": true
+            }
+          }
+        ],
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_opened"
+            ]
+          },
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "permission_granted"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-denied-prompt-answers-false",
+      "rule": "askForPermission answers false when the user denies, and the device stays unsubscribed.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        },
+        "platform": {
+          "promptAnswer": "denied"
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "askForPermission"
+        }
+      ],
+      "then": {
+        "results": {
+          "1": false
+        },
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "provider_token": null
+            }
+          }
+        ],
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_opened"
+            ]
+          },
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "permission_denied"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

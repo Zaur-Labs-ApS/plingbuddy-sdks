@@ -1,0 +1,231 @@
+{
+  "scenarios": [
+    {
+      "name": "a-conflict-resends-above-the-stored-revision",
+      "rule": "A 409 takes the revision the backend answered, and the next PUT sends that revision + 1.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 5,
+          "accepted": true,
+          "externalId": null
+        },
+        "backend": {
+          "installations": [
+            {
+              "id": "<installation 1>",
+              "secret": "<secret 1>",
+              "revision": 9,
+              "createdRevision": 1
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 6
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 10
+          }
+        ],
+        "state": {
+          "revision": 10
+        }
+      }
+    },
+    {
+      "name": "a-recreated-installation-gets-the-record-again",
+      "rule": "A 201 for an installation accepted before means the backend recreated it, so the whole record is sent again.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null,
+          "recipient": {
+            "tags": {
+              "plan": "pro",
+              "beta": "true"
+            },
+            "email": "a@example.com"
+          }
+        },
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 201
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "absent": [
+              "recipient"
+            ]
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "recipient": {
+                "email": "a@example.com",
+                "tags": {
+                  "plan": "pro",
+                  "beta": "true"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-transient-failure-is-retried-with-the-same-revision",
+      "rule": "A transient failure is retried in the call with the same revision, after 0.5 s and then 2 s.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 503,
+              "times": 2
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "advance": 499
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "advance": 1
+        },
+        {
+          "expect": {
+            "putCount": 2
+          }
+        },
+        {
+          "advance": 2000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          }
+        ],
+        "state": {
+          "accepted": true
+        }
+      }
+    },
+    {
+      "name": "a-request-that-never-answers-times-out-after-20-seconds",
+      "rule": "Each attempt gives up after 20 s and is retried like a network error.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "error": "timeout"
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 19999
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "advance": 1
+        },
+        {
+          "advance": 500
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          }
+        ],
+        "state": {
+          "accepted": true
+        }
+      }
+    }
+  ]
+}

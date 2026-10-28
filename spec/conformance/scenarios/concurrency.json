@@ -1,0 +1,109 @@
+{
+  "scenarios": [
+    {
+      "name": "a-login-during-a-slow-put-waits-for-it",
+      "rule": "One PUT at a time: a login while a PUT is in flight is sent after it, with the next revision.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "hold": true
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-1"
+          }
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "release": true
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "external_id": null
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-1"
+            }
+          }
+        ],
+        "state": {
+          "externalId": "user-1",
+          "revision": 2
+        }
+      }
+    },
+    {
+      "name": "calls-made-together-become-one-put",
+      "rule": "Calls made in one turn of the main thread become one PUT, so a launch that knows its user sends no anonymous PUT first.",
+      "given": {},
+      "when": [
+        {
+          "together": [
+            {
+              "call": "initialize",
+              "arguments": {
+                "applicationId": "app-1"
+              }
+            },
+            {
+              "call": "login",
+              "arguments": {
+                "externalId": "user-1"
+              }
+            },
+            {
+              "call": "setTags",
+              "arguments": {
+                "tags": {
+                  "plan": "pro"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "external_id": "user-1",
+              "recipient": {
+                "tags": {
+                  "plan": "pro"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

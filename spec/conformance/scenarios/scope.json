@@ -1,0 +1,143 @@
+{
+  "scenarios": [
+    {
+      "name": "another-application-starts-a-new-installation",
+      "rule": "Another application id is a new scope: a new installation, a reset desired state and an emptied event queue.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-y",
+          "recipient": {
+            "email": "y@example.com"
+          }
+        },
+        "queue": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "event": {
+              "event_type": "permission_granted",
+              "occurred_at": "2026-10-01T09:00:00.000Z"
+            }
+          },
+          {
+            "endpoint": "devices",
+            "installation": null,
+            "event": {
+              "event_type": "permission_denied",
+              "occurred_at": "2026-10-01T09:00:00.000Z"
+            }
+          }
+        ]
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-2"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 2>",
+            "revision": 1,
+            "body": {
+              "application_id": "app-2",
+              "external_id": null
+            },
+            "absent": [
+              "recipient"
+            ]
+          }
+        ],
+        "state": {
+          "applicationId": "app-2",
+          "installationId": "<installation 2>",
+          "externalId": null
+        },
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 2>",
+            "types": [
+              "app_opened"
+            ]
+          }
+        ],
+        "queue": []
+      }
+    },
+    {
+      "name": "another-base-url-starts-a-new-installation",
+      "rule": "Another base URL is a new scope with a new installation.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "baseUrl": "https://staging.plingbuddy.com/"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 2>",
+            "revision": 1,
+            "url": "https://staging.plingbuddy.com/sdk/v1/installations/<installation 2>/"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-trailing-slash-is-the-same-scope",
+      "rule": "A base URL with or without its trailing slash is the same scope.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://example.com/push/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "baseUrl": "https://example.com/push"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2
+          }
+        ]
+      }
+    }
+  ]
+}

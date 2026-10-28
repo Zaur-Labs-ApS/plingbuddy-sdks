@@ -1,0 +1,261 @@
+{
+  "scenarios": [
+    {
+      "name": "not-found-on-an-accepted-installation-starts-a-new-one",
+      "rule": "A 404 starts a new installation that keeps the desired state, sends the whole record, and removes the old installation's queued events.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 3,
+          "accepted": true,
+          "externalId": "user-y",
+          "recipient": {
+            "email": "y@example.com",
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        },
+        "backend": {
+          "installations": [
+            {
+              "id": "<installation 1>",
+              "secret": "<secret 9>",
+              "revision": 3,
+              "createdRevision": 1
+            }
+          ]
+        },
+        "queue": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "event": {
+              "event_type": "permission_denied",
+              "occurred_at": "2026-10-01T09:00:00.000Z"
+            }
+          },
+          {
+            "endpoint": "devices",
+            "installation": null,
+            "event": {
+              "event_type": "permission_granted",
+              "occurred_at": "2026-10-01T09:00:00.000Z"
+            }
+          }
+        ]
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 4
+          },
+          {
+            "installation": "<installation 2>",
+            "revision": 1,
+            "body": {
+              "installation_secret": "<secret 2>",
+              "external_id": "user-y",
+              "recipient": {
+                "email": "y@example.com",
+                "tags": {
+                  "plan": "pro"
+                }
+              }
+            }
+          }
+        ],
+        "state": {
+          "installationId": "<installation 2>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-y"
+        },
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 2>",
+            "types": [
+              "permission_granted",
+              "app_opened"
+            ]
+          }
+        ],
+        "queue": []
+      }
+    },
+    {
+      "name": "not-found-on-a-first-put-starts-a-new-one",
+      "rule": "A 404 on the very first PUT also starts a new installation, because someone may have created the id first.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 404
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 2>",
+            "revision": 1
+          }
+        ],
+        "state": {
+          "installationId": "<installation 2>",
+          "accepted": true
+        }
+      }
+    },
+    {
+      "name": "a-second-not-found-stops-until-initialize",
+      "rule": "A second 404 before the next initialize is a setup error: reported, and the sync stops until the next initialize allows one new installation again.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 404,
+              "times": 2
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 3600000
+        },
+        {
+          "expect": {
+            "putCount": 2
+          }
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 2>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 2>",
+            "revision": 2
+          }
+        ],
+        "errors": [
+          {
+            "code": "setup_error"
+          }
+        ],
+        "state": {
+          "installationId": "<installation 2>",
+          "accepted": true
+        }
+      }
+    },
+    {
+      "name": "a-relaunch-allows-one-new-installation-again",
+      "rule": "The bound on new installations lives in memory, so a relaunch's initialize allows one new installation again.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 404,
+              "times": 3
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "lifecycle": "relaunch"
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 2>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 2>",
+            "revision": 2
+          },
+          {
+            "installation": "<installation 3>",
+            "revision": 1
+          }
+        ],
+        "errors": [
+          {
+            "code": "setup_error"
+          }
+        ],
+        "state": {
+          "installationId": "<installation 3>",
+          "accepted": true
+        }
+      }
+    }
+  ]
+}
