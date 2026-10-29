@@ -328,7 +328,7 @@ final allowed = await plingBuddy.askForPermission(
 
 - `permissionStatus()` reads the permission without prompting: `granted`, `provisional` (iOS), `denied` or `notDetermined`.
 - `pushToken()` answers the push token while notifications are allowed, otherwise null.
-- `initialize` can be called again to apply a new configuration.
+- `initialize` can be called again to apply a new configuration. Each call replaces the whole configuration, so pass every setting again, `baseUrl` included: a configuration without it goes to production, which starts a new installation there.
 
 ### Staging
 
@@ -383,7 +383,7 @@ await plingBuddy.removeTags(['beta']);
 await plingBuddy.setDeviceProperties({'model': 'Pixel 9'});
 ```
 
-- A field left null is unchanged, and `''` clears it.
+- A text field (`email`, `country`, `language`, `timezone`) left null is unchanged, and `''` clears it.
 - `metadata`, tags and device properties are merged into what the service has, so a key that's left out isn't removed; remove a tag with `removeTags`.
 - Data is checked when it's passed in: at most 100 tags, keys of 1 to 64 characters, text values of at most 255 characters, a valid email, a two-letter country. Invalid data is reported and not stored.
 - `initialize` also takes `recipientData` and `deviceProperties`, for data the app has at launch. Of the recipient data, only fields that changed since the last launch are sent.
@@ -477,7 +477,7 @@ All of it is linked to the recipient and never used for tracking. The events are
 
 **Provided by your app:** the external id, everything in `RecipientData` (email, country, language, time zone, metadata), tags and device properties. You decide whether to send these, so you declare them. With `fetchLocaleAndTimezone: true` the country, language and time zone count as collected by the SDK instead.
 
-**Kept on the device:** the SDK's state (the installation id and its secret, the configuration, the user and the data waiting to be sent) is one file, in Android's no-backup directory, and on iOS in the App Group (or else Application Support) in a directory excluded from backup, readable after the first unlock. It's never in `UserDefaults`, the keychain or a backup, so it never reaches another phone. Events wait in the same place until they're sent, for at most 30 days. On iOS the SDK also remembers which notifications it reported as shown. The installation's secret is a credential that only leaves the device in requests to the service. Neither it nor the device id the SDK keeps to notice a state file copied from another phone (`ANDROID_ID`, `identifierForVendor`) is sent or declared as collected data.
+**Kept on the device:** the SDK's state (the installation id and its secret, the configuration, the user and the data waiting to be sent) is one file, in Android's no-backup directory, and on iOS in the App Group (or else Application Support) in a directory excluded from backup, readable after the first unlock. It's never in `UserDefaults`, the keychain or a backup. A device-to-device transfer can still copy it, so the SDK notices a file made on another phone and starts a new installation, never using that phone's. Events wait in the same place until they're sent, for at most 30 days. On iOS the SDK also remembers which notifications it reported as shown. The installation's secret is a credential that only leaves the device in requests to the service, and isn't declared as collected data. The device id the SDK keeps to notice a state file copied from another phone (`ANDROID_ID`, `identifierForVendor`) is never sent, nor declared.
 
 ### App Store privacy label
 

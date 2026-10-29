@@ -3,7 +3,7 @@
 Unreleased.
 
 * A translation layer over the PlingBuddy SDKs for Android (`../android`) and iOS (`../ios`), which hold the state, the sync with PlingBuddy, the notification service hosted by Zaur Labs, and the events. The plugin keeps no state, does no HTTP and runs no timers.
-  * Each install is an *installation* on the service, with an id and a secret made on the device and kept in one state file that never reaches another phone.
+  * Each install is an *installation* on the service, with an id and a secret made on the device and kept in one state file that backups leave out; a copy that reaches another phone is noticed and never used.
   * APNs on iOS, FCM on Android.
   * Talks to the production service, `https://app.plingbuddy.com/`, unless the configuration names another `baseUrl`, such as `PlingBuddy.stagingUrl`. Plain `http` only for a local development backend.
 * API, with the names every PlingBuddy SDK uses:

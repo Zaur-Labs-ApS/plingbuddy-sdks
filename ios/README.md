@@ -158,10 +158,10 @@ The SDK uses no required-reason API. Add the data your app passes in (external i
 - **The state file:** one file in a directory of its own, in the App Group, or else in Application Support. It holds the installation id and its secret, the configuration, the user and the data waiting to be sent.
   - The directory is excluded from backup.
   - The file is readable after the first unlock.
-  - It's never in `UserDefaults` or the keychain, so it never reaches another phone.
+  - It's never in `UserDefaults` or the keychain. A device-to-device transfer can still copy it, so the SDK notices a file made on another phone and starts a new installation, never using that phone's.
 - **Events** wait in the same container until they're sent, for at most 30 days.
 
-The secret is a credential that only leaves the device in requests to the service. Neither it nor `identifierForVendor`, which the SDK keeps to notice a state file copied from another phone, is declared as collected data.
+The secret is a credential that only leaves the device in requests to the service, and isn't declared as collected data. `identifierForVendor`, which the SDK keeps to notice a state file copied from another phone, is never sent, nor declared.
 
 ## License
 

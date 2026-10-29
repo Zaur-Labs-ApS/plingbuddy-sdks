@@ -173,7 +173,7 @@ All of it is linked to the recipient and never used for tracking.
 
 **Provided by your app:** the external id, everything in `RecipientData`, tags and device properties. You decide whether to send these, so you declare them.
 
-**Kept on the device:** the SDK's state (the installation id and its secret, the configuration, the user and the data waiting to be sent) is in one file in the app's no-backup directory, which cloud backup and device transfer leave out. Events wait in the same directory until they're sent. The installation's secret is a credential that never leaves the device except in requests to the service. Neither it nor the device's `ANDROID_ID`, which the SDK keeps to notice a state file copied from another phone, is declared as collected data.
+**Kept on the device:** the SDK's state (the installation id and its secret, the configuration, the user and the data waiting to be sent) is in one file in the app's no-backup directory, which cloud backup and device transfer leave out. Events wait in the same directory until they're sent. The installation's secret is a credential that never leaves the device except in requests to the service, and isn't declared as collected data. The device's `ANDROID_ID`, which the SDK keeps to notice a state file copied from another phone, is never sent, nor declared.
 
 ### Google Play Data safety
 
