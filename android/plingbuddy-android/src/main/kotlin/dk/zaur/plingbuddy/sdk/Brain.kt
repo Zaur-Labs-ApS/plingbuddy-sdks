@@ -5,6 +5,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * The SDK's brain behind [PlingBuddy]: the operations of `spec/api.md` on the
@@ -31,16 +33,20 @@ internal class Brain(
     private var initialized = false
 
     /**
-     * The calls waiting for an `initialize` that is running or met an
-     * unreadable state, that `initialize` first, each with the values it
-     * validated: replayed in order once the state can be read, null while
-     * nothing waits. Each answers false when the state still can't be read.
-     * Guarded by [deferredLock], as are [replaying] and [drainAgain].
+     * Every change to the state runs while holding it, one at a time, so the
+     * replay below never races a call from another thread: a call made during
+     * the replay waits for it, then queues or runs. Held only for local work
+     * (the state file), never across the network.
+     */
+    private val operationLock = ReentrantLock()
+
+    /**
+     * The calls waiting for an `initialize` that met an unreadable state, that
+     * `initialize` first, each with the values it validated: replayed in order
+     * once the state can be read, null while nothing waits. Each answers false
+     * when the state still can't be read. Guarded by [operationLock].
      */
     private var deferredCalls: MutableList<() -> Boolean>? = null
-    private var replaying = false
-    private var drainAgain = false
-    private val deferredLock = Any()
 
     /**
      * Applies, in this order, [configuration] (a new scope resets the state),
@@ -67,10 +73,12 @@ internal class Brain(
         val validProperties = deviceProperties?.let { checked { DataRules.jsonObject("deviceProperties", it) } }
         initialized = true
         val initializeCall = { applyInitialize(configuration, applicationId, baseUrl, validExternalId, validRecipientData, validProperties) }
-        // Queued even when the state can be read, so calls made earlier come first, and calls made from other
-        // threads while it loads queue behind it instead of meeting an unloaded state.
-        synchronized(deferredLock) { (deferredCalls ?: mutableListOf<() -> Boolean>().also { deferredCalls = it }).add(initializeCall) }
-        replayDeferredCalls()
+        operationLock.withLock {
+            // Behind the calls that are already waiting, which were made before it.
+            val calls = deferredCalls ?: mutableListOf<() -> Boolean>().also { deferredCalls = it }
+            calls += initializeCall
+            replayDeferredCalls()
+        }
     }
 
     /** Answers false, changing nothing, when the state can't be read yet. */
@@ -109,60 +117,33 @@ internal class Brain(
      */
     fun storageBecameAvailable() {
         if (!initialized) return
-        if (!replayDeferredCalls() && store.load() == StateStore.LoadResult.LOADED) engine.requestSync()
+        operationLock.withLock {
+            if (deferredCalls != null) {
+                replayDeferredCalls()
+            } else if (store.load() == StateStore.LoadResult.LOADED) {
+                engine.requestSync()
+            }
+        }
     }
 
     /**
-     * Runs the deferred calls in order, and answers whether there were any. A
-     * call is taken off the list only once it ran, so calls made meanwhile,
-     * from any thread, queue behind it; one that still can't read the state
-     * keeps itself and the rest for later. Only one thread drains at a time.
+     * Runs the deferred calls in order, with [operationLock] held. One that
+     * still can't read the state stops the replay and keeps itself and the
+     * rest for later; when all have run, nothing waits any more.
      */
-    private fun replayDeferredCalls(): Boolean {
-        synchronized(deferredLock) {
-            if (deferredCalls == null) return false
-            if (replaying) {
-                // The draining thread goes once more, so a state that became readable meanwhile isn't missed.
-                drainAgain = true
-                return true
-            }
-            replaying = true
-            drainAgain = false
+    private fun replayDeferredCalls() {
+        val calls = deferredCalls ?: return
+        while (calls.isNotEmpty()) {
+            if (!calls.first()()) return
+            calls.removeAt(0)
         }
-        try {
-            while (true) {
-                // Stopping and clearing replaying happen in one step, so a call queued after it drains itself.
-                val next = synchronized(deferredLock) {
-                    deferredCalls?.firstOrNull() ?: run {
-                        deferredCalls = null
-                        replaying = false
-                        null
-                    }
-                } ?: return true
-                val applied = next()
-                val stop = synchronized(deferredLock) {
-                    when {
-                        applied -> deferredCalls?.removeAt(0).let { false }
-                        drainAgain -> false.also { drainAgain = false }
-                        else -> true.also { replaying = false }
-                    }
-                }
-                if (stop) return true
-            }
-        } catch (error: Throwable) {
-            synchronized(deferredLock) { replaying = false }
-            throw error
-        }
-    }
-
-    /** Keeps [call] for the replay while an `initialize` waits for the state; answers whether it did. */
-    private fun deferred(call: () -> Boolean): Boolean = synchronized(deferredLock) {
-        deferredCalls?.add(call) != null
+        deferredCalls = null
     }
 
     /** Runs [change] now, or after the deferred calls while there are any. */
-    private fun runOrDefer(change: () -> Unit) {
-        if (!deferred { change(); true }) change()
+    private fun runOrDefer(change: () -> Unit) = operationLock.withLock {
+        val calls = deferredCalls
+        if (calls != null) calls += { change(); true } else change()
     }
 
     fun login(externalId: String, identityToken: String?) {

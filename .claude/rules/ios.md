@@ -67,6 +67,7 @@ The modules mirror the Android SDK's; `.claude/rules/android.md` describes each.
 
 - **Concurrency.**
   - **The loop:** the brain's async work runs on the main actor. `SyncEngine.requestSync()` replaces the tail of a `Task` chain under an `NSLock`. Each run awaits the previous run's task, so writes go one at a time, in order, across the HTTP call. An actor alone wouldn't do: actors are reentrant at every `await`.
+  - **Operations:** `Brain`'s changes to the state run one at a time under `operationLock` (an `NSRecursiveLock` that callers wait on), which also guards `deferredCalls`, so a call from another thread never overtakes their replay.
   - **State:** `StateStore`'s `NSLock` (`OSAllocatedUnfairLock` needs iOS 16) guards every read and change of the state and the file write, and is never held across an `await`. The engine's flags have their own lock, so API calls from any thread are safe.
   - **Timeouts:** `withTimeout` races the operation against `Clock.sleep` with unstructured main-actor tasks. Unlike a task group, it never waits for a slow callback, such as the app's identity token provider, to notice its cancellation.
 - **State file:**

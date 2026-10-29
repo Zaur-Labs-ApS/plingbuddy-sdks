@@ -43,7 +43,7 @@ All from `android/`.
 
 **Public API** (`PlingBuddy.kt`): a process-wide object. `initialize(context, configuration, ...)` creates the `Brain` on first use, only in the app's main process (`isMainProcess`: `Application.getProcessName()` on API 28+, `runningAppProcesses` by pid before), and registers the tap callbacks. Every other operation reports `not_initialized` before it. Suspend functions have callback overloads. `PlingBuddyBridgeTarget` forwards the bridge's commands to it.
 
-**Brain** (`Brain.kt`): the operations of `spec/api.md` on the desired state. Each validates with `DataRules` (throws `InvalidArgument`, reported, nothing stored), changes the `State` through the `StateStore`, and asks the `SyncEngine` to sync. None waits on the network.
+**Brain** (`Brain.kt`): the operations of `spec/api.md` on the desired state. Each validates with `DataRules` (throws `InvalidArgument`, reported, nothing stored), changes the `State` through the `StateStore`, and asks the `SyncEngine` to sync. None waits on the network. The changes run one at a time under `operationLock` (a `ReentrantLock` that callers wait on), which also guards `deferredCalls`, so a call from another thread never overtakes their replay.
 
 **State** (`State.kt`, `StateStore.kt`):
 - One JSON file, `noBackupFilesDir/plingbuddy_state.json`, written atomically (`.tmp`, `fd.sync()`, rename) under one `ReentrantLock` that never waits on the network.
