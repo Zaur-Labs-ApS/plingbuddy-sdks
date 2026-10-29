@@ -19,6 +19,8 @@ android {
 
     defaultConfig {
         minSdk = 24
+        // The device tests in src/androidTest: what Robolectric can't show, run with connectedDebugAndroidTest.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     compileOptions {
@@ -60,4 +62,9 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")
     testRuntimeOnly("org.junit.vintage:junit-vintage-engine:5.13.4")
+
+    androidTestImplementation("org.jetbrains.kotlin:kotlin-test")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
