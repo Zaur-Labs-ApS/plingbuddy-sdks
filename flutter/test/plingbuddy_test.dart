@@ -295,16 +295,22 @@ void main() {
     expect(bridge.received.last.arguments, {'requestId': 'r1', 'token': 'jwt-for-user-1'});
   });
 
-  test('a provider that fails is reported and answers no token', () async {
+  test('a provider that fails is reported by its type only, and answers no token', () async {
     await plingBuddy.initialize(
-      Configuration(applicationId: 'app', identityTokenProvider: (_) => Future.error(StateError('signed out'))),
+      Configuration(
+        applicationId: 'app',
+        identityTokenProvider: (_) => Future.error(StateError('Authorization: Bearer app-session-secret')),
+      ),
     );
 
     final reported = await _reported(() async {
       bridge.emit('identityTokenRequested', {'requestId': 'r1', 'externalId': 'user-1'});
     });
 
-    expect(reported.single.exception, isA<StateError>());
+    final error = reported.single.exception as PlingBuddyError;
+    expect(error.code, 'identity_setup_error');
+    expect(error.message, contains('StateError'));
+    expect(reported.single.toString(), isNot(contains('app-session-secret')));
     expect(bridge.received.last.command, 'provideIdentityToken');
     expect(bridge.received.last.arguments, {'requestId': 'r1'});
   });

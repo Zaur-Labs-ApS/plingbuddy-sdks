@@ -73,6 +73,8 @@ final class SyncEngine {
   private var catchUpTask: Task<Void, Never>?
   private var failedCatchUps = 0
   private var identityTokens: [String: String] = [:]
+  /// Counts the times `identityTokens` was cleared, so a provider's late answer isn't stored after a clear.
+  private var tokenGeneration = 0
   private var refusedDeviceFields: Set<String> = []
   private var provider: IdentityTokenProvider?
 
@@ -128,14 +130,21 @@ final class SyncEngine {
   func loggedOut() {
     locked {
       if stop == .untilLogin { stop = nil }
-      identityTokens.removeAll()
+      clearIdentityTokens()
       generation += 1
     }
     requestSync()
   }
 
-  /// The user changed, so the identity tokens, which belong to the previous one, are forgotten.
-  func userChanged() { locked { identityTokens.removeAll() } }
+  /// The user or the scope changed, so the identity tokens, which belong to
+  /// the previous user or application, are forgotten.
+  func userChanged() { locked { clearIdentityTokens() } }
+
+  /// Call with `lock` held.
+  private func clearIdentityTokens() {
+    identityTokens.removeAll()
+    tokenGeneration += 1
+  }
 
   /// The app came to the foreground; the first time in the process, a check-in is due.
   func foreground() {
@@ -354,12 +363,15 @@ final class SyncEngine {
   @MainActor
   private func askProvider(_ externalId: String) async -> String? {
     guard let provider = identityTokenProvider else { return nil }
+    let askedIn = locked { tokenGeneration }
     guard let answer = await withTimeout(milliseconds: Self.identityTokenTimeout, clock: clock, { await provider(externalId) }) ?? nil else {
       return nil
     }
     do {
       let token = try DataRules.identityToken(answer)
-      locked { identityTokens[externalId] = token }
+      // A token asked for before a user or scope change belongs to what was left: it may go with the request
+      // it was asked for, but it's never kept for the next one, which can go to another backend.
+      locked { if tokenGeneration == askedIn { identityTokens[externalId] = token } }
       return token
     } catch let invalid as InvalidArgument {
       reporter.report(invalid)

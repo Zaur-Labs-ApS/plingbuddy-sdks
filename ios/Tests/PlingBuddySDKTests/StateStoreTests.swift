@@ -137,6 +137,20 @@ final class StateStoreTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: support.path))
   }
 
+  func testEventsQueuedBeforeTheAppGroupMoveIntoItsQueue() throws {
+    let supportEvents = directory.appendingPathComponent("support", isDirectory: true).appendingPathComponent("plingbuddy_events", isDirectory: true)
+    let old = EventQueue(directory: supportEvents)
+    old.add(endpoint: .devices, installationId: "installation-1", event: ["event_type": "app_opened"])
+    old.add(endpoint: .notifications, installationId: "installation-1", event: ["event_type": "received"])
+
+    let moved = StateStore(
+      file: file, eventDirectoryToMove: supportEvents, queue: queue, readAnchor: { "device-a" }, reportStorageError: { _ in })
+    _ = moved.load()
+
+    XCTAssertEqual(queue.pending().map { $0.event["event_type"] as? String }.compactMap { $0 }.sorted(), ["app_opened", "received"])
+    XCTAssertTrue(old.pending().isEmpty, "nothing is left where nothing reads it")
+  }
+
   func testAnotherScopeStartsOverAndEmptiesTheQueue() {
     let stored = storedUserWithQueuedEvents()
     let store = store()

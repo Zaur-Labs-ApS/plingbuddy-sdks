@@ -16,6 +16,8 @@ public struct StateLocation {
   public let eventDirectory: URL
   /// The state file in Application Support, which moves into the App Group once the app has one.
   public let fileToMove: URL?
+  /// The event queue in Application Support, whose events move into the App Group with the state file.
+  public let eventDirectoryToMove: URL?
 
   private static let logLock = NSLock()
   static var loggedUnavailableContainer = false
@@ -54,7 +56,8 @@ public struct StateLocation {
           stateFile: container.appendingPathComponent(stateDirectoryName, isDirectory: true).appendingPathComponent(fileName),
           eventDirectory: container.appendingPathComponent(eventDirectoryName, isDirectory: true)
             .appendingPathComponent(hostBundleId, isDirectory: true),
-          fileToMove: isExtension ? nil : supportFile)
+          fileToMove: isExtension ? nil : supportFile,
+          eventDirectoryToMove: isExtension ? nil : applicationSupport?.appendingPathComponent(eventDirectoryName, isDirectory: true))
       }
       // UserDefaults(suiteName:) would succeed without the entitlement too; the container tells.
       logLock.lock()
@@ -68,7 +71,8 @@ public struct StateLocation {
     return StateLocation(
       stateFile: supportFile,
       eventDirectory: applicationSupport.appendingPathComponent(eventDirectoryName, isDirectory: true),
-      fileToMove: nil)
+      fileToMove: nil,
+      eventDirectoryToMove: nil)
   }
 }
 

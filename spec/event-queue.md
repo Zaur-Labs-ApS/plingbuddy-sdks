@@ -5,7 +5,7 @@ The on-device queue of notification and device events waiting to be sent to `POS
 ## Where it lives
 
 - **Android**: `noBackupFilesDir/plingbuddy_events/`, which Auto Backup and device transfer leave out.
-- **iOS**: `plingbuddy_events/<host app bundle id>/` in the App Group container when the app has one, so the app and its extension share it, otherwise `plingbuddy_events/` in the app's Application Support directory.
+- **iOS**: `plingbuddy_events/<host app bundle id>/` in the App Group container when the app has one, so the app and its extension share it, otherwise `plingbuddy_events/` in the app's Application Support directory. When an App Group is added, the events waiting in Application Support move into the group's queue with the state file, keeping their names.
   - The extension reads the host's bundle id from its containing app's bundle, as the state store does (`docs/design/native-brain.md` 4.1).
   - `isExcludedFromBackup` is set on the directory.
   - Files are written with `.completeUntilFirstUserAuthentication`, so the extension can write while the phone is locked after its first unlock.

@@ -72,7 +72,7 @@ The modules mirror the Android SDK's; `.claude/rules/android.md` describes each.
 - **State file:**
   - **Location:** `StateLocation.current()` puts it in `plingbuddy_state/plingbuddy_state-<host bundle id>.json` and the queue in `plingbuddy_events/<host bundle id>/`, both in the App Group container (`PlingBuddyAppGroup` in each target's `Info.plist`), or else in Application Support.
   - **Extension:** it reads the host's bundle id from its containing app's bundle. It has no location without a usable App Group.
-  - **Move:** a file only in Application Support moves into the group once there is one.
+  - **Move:** a file only in Application Support moves into the group once there is one, and the events waiting in Application Support's queue move into the group's (`EventQueue.takeEvents`), at every load, since nothing else reads the old queue.
   - **Anchor:** `identifierForVendor`. `PlingBuddy` reads it on the main thread and caches it in `BrainHolder`, because the store reads it under its own lock from any thread.
   - **Before the first unlock** the anchor can be nil and the file unreadable. The store leaves the file alone, and `Brain` keeps the `initialize` it couldn't run, and the calls that change the state after it (`deferredCalls`), and replays them in order on `protectedDataDidBecomeAvailable` or the next `initialize`.
 - **Lifecycle:**

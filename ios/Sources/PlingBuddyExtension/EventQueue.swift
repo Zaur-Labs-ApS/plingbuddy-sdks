@@ -78,6 +78,30 @@ public final class EventQueue {
     for url in listFiles() { try? fileManager.removeItem(at: url) }
   }
 
+  /// Moves the events queued in `otherDirectory` into this queue, keeping
+  /// their names, so their order and age stay: the queue in Application
+  /// Support moves into the App Group the app now has. The oldest events past
+  /// the capacity are dropped, as for an add.
+  public func takeEvents(from otherDirectory: URL) {
+    let names = ((try? fileManager.contentsOfDirectory(at: otherDirectory, includingPropertiesForKeys: nil)) ?? [])
+      .map(\.lastPathComponent).filter(Self.isEventName)
+    guard !names.isEmpty else { return }
+    do {
+      try createDirectory()
+    } catch {
+      NSLog("plingbuddy: could not move the queued events into the App Group")
+      return
+    }
+    for name in names {
+      let source = otherDirectory.appendingPathComponent(name)
+      if (try? fileManager.moveItem(at: source, to: directory.appendingPathComponent(name))) == nil {
+        // Already here, which can only be the same event.
+        try? fileManager.removeItem(at: source)
+      }
+    }
+    dropOldestPastCapacity()
+  }
+
   /// Stores `event` for `endpoint`, stamped with `installationId`, and drops
   /// the oldest events past the capacity. Returns the event's name, or nil if
   /// it couldn't be stored.

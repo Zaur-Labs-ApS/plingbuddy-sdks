@@ -3,6 +3,7 @@ package dk.zaur.plingbuddy.sdk
 import android.app.Application
 import dk.zaur.plingbuddy.sdk.conformance.FakeBackend
 import dk.zaur.plingbuddy.sdk.conformance.FakePlatform
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -73,5 +74,33 @@ internal class BrainTest {
 
         // The messaging service reads the foreground choice from the stored state.
         assertEquals(false, store.read { it.showNotificationsInForeground }, "the ignored call changes nothing")
+    }
+
+    @Test
+    fun aTokenAskedForBeforeTheScopeChangesIsNeverSentToTheNewScope() {
+        val application: Application = RuntimeEnvironment.getApplication()
+        val scheduler = TestCoroutineScheduler()
+        val clock = { scheduler.currentTime }
+        val queue = EventQueue(application, clock = clock)
+        val reporter = ErrorReporter { it.run() }
+        val store = StateStore(stateFile(application), queue, { "device-a" }, reporter)
+        val backend = FakeBackend()
+        val scope = CoroutineScope(StandardTestDispatcher(scheduler) + SupervisorJob())
+        val brain = Brain(store, queue, FakePlatform(null), BackendClient(backend, clock), reporter, scope, clock)
+        val lateToken = CompletableDeferred<String?>()
+
+        brain.initialize(Configuration(applicationId = "app-1", identityTokenProvider = IdentityTokenProvider { lateToken.await() }), "user-1", null, null)
+        scheduler.runCurrent()
+        // The provider is still getting app-1's token when the app moves to app-2, with the same user.
+        brain.initialize(Configuration(applicationId = "app-2", identityTokenProvider = IdentityTokenProvider { null }), "user-1", null, null)
+        lateToken.complete("token-for-app-1")
+        scheduler.runCurrent()
+
+        val newScopePuts = backend.requests.filter { it.kind == "put" && it.body.getString("application_id") == "app-2" }
+        assertTrue(newScopePuts.isNotEmpty(), "the new scope was synced")
+        assertTrue(
+            newScopePuts.none { request -> request.headers.values.any { "token-for-app-1" in it } },
+            "app-1's token never goes to app-2",
+        )
     }
 }

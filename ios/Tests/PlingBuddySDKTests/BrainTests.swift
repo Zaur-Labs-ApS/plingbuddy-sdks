@@ -57,6 +57,37 @@ final class BrainTests: XCTestCase {
     XCTAssertEqual(store.read { $0.showNotificationsInForeground }, true, "the ignored call changes nothing")
   }
 
+  func testATokenAskedForBeforeTheScopeChangesIsNeverSentToTheNewScope() async {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("plingbuddy_tests.\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let activity = Activity()
+    let clock = FakeClock(start: Date(), activity: activity)
+    let backend = FakeBackend(activity: activity)
+    let queue = EventQueue(directory: directory.appendingPathComponent("events", isDirectory: true), clock: { clock.now })
+    let store = StateStore(
+      file: directory.appendingPathComponent("state.json"), queue: queue, readAnchor: { "device-a" }, reportStorageError: { _ in })
+    let brain = Brain(
+      store: store, queue: queue, platform: FakePlatform(given: nil, clock: clock, activity: activity),
+      client: BackendClient(transport: backend, clock: clock), reporter: ErrorReporter(post: { $0() }), clock: clock)
+    let lateToken = PendingToken()
+
+    brain.initialize(
+      Configuration(applicationId: "app-1", identityTokenProvider: { _ in await lateToken.wait() }), externalId: "user-1",
+      recipientData: nil, deviceProperties: nil)
+    await settle(activity, clock)
+    // The provider is still getting app-1's token when the app moves to app-2, with the same user.
+    brain.initialize(
+      Configuration(applicationId: "app-2", identityTokenProvider: { _ in nil }), externalId: "user-1", recipientData: nil,
+      deviceProperties: nil)
+    lateToken.answer("token-for-app-1")
+    await settle(activity, clock)
+
+    let newScopePuts = backend.requests.filter { $0.kind == "put" && $0.body["application_id"] as? String == "app-2" }
+    XCTAssertFalse(newScopePuts.isEmpty, "the new scope was synced")
+    XCTAssertFalse(
+      newScopePuts.contains { $0.headers.values.contains { $0.contains("token-for-app-1") } }, "app-1's token never goes to app-2")
+  }
+
   private func settle(_ activity: Activity, _ clock: FakeClock) async {
     var quiet = 0
     while quiet < 60 {
@@ -65,5 +96,23 @@ final class BrainTests: XCTestCase {
       await Task.yield()
       quiet = activity.count == before ? quiet + 1 : 0
     }
+  }
+}
+
+/// A provider answer the test gives when it wants to.
+@MainActor
+private final class PendingToken {
+  private var continuation: CheckedContinuation<String?, Never>?
+  private var answered: String??
+
+  func wait() async -> String? {
+    if let answered { return answered }
+    return await withCheckedContinuation { continuation = $0 }
+  }
+
+  func answer(_ token: String?) {
+    answered = .some(token)
+    continuation?.resume(returning: token)
+    continuation = nil
   }
 }

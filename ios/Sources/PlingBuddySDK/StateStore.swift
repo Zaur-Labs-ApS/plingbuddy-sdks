@@ -27,6 +27,7 @@ final class StateStore {
 
   private let file: URL
   private let fileToMove: URL?
+  private let eventDirectoryToMove: URL?
   private let queue: EventQueue?
   private let readAnchor: () -> String?
   private let reportStorageError: (String) -> Void
@@ -38,11 +39,12 @@ final class StateStore {
   ///   - readAnchor: The device anchor (`identifierForVendor`), or nil if it can't be read yet. It stays on the device.
   ///   - reportStorageError: Reports a file that couldn't be written or was set aside.
   init(
-    file: URL, fileToMove: URL? = nil, queue: EventQueue?, readAnchor: @escaping () -> String?,
+    file: URL, fileToMove: URL? = nil, eventDirectoryToMove: URL? = nil, queue: EventQueue?, readAnchor: @escaping () -> String?,
     reportStorageError: @escaping (String) -> Void
   ) {
     self.file = file
     self.fileToMove = fileToMove
+    self.eventDirectoryToMove = eventDirectoryToMove
     self.queue = queue
     self.readAnchor = readAnchor
     self.reportStorageError = reportStorageError
@@ -175,6 +177,8 @@ final class StateStore {
   }
 
   private func moveIntoAppGroupIfNeeded() {
+    // Events queued before the App Group was added would otherwise never be sent: nothing reads the old queue.
+    if let eventDirectoryToMove { queue?.takeEvents(from: eventDirectoryToMove) }
     guard let fileToMove, fileManager.fileExists(atPath: fileToMove.path), !fileManager.fileExists(atPath: file.path) else { return }
     do {
       try prepareDirectory()

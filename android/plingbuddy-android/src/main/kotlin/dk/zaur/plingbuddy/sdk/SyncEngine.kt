@@ -93,6 +93,9 @@ internal class SyncEngine(
     private var catchUpJob: Job? = null
     private var failedCatchUps = 0
     private val identityTokens = HashMap<String, String>()
+
+    /** Counts the times [identityTokens] was cleared, so a provider's late answer isn't stored after a clear. */
+    private var tokenGeneration = 0L
     private val refusedDeviceFields = HashSet<String>()
 
     /** The app's identity token provider; a callback, so never persisted. */
@@ -127,14 +130,23 @@ internal class SyncEngine(
     fun loggedOut() {
         synchronized(lock) {
             if (stop == Stop.UNTIL_LOGIN) stop = null
-            identityTokens.clear()
+            clearIdentityTokens()
             generation++
         }
         requestSync()
     }
 
-    /** The user changed, so the identity tokens, which belong to the previous one, are forgotten. */
-    fun userChanged() = synchronized(lock) { identityTokens.clear() }
+    /**
+     * The user or the scope changed, so the identity tokens, which belong to
+     * the previous user or application, are forgotten.
+     */
+    fun userChanged() = synchronized(lock) { clearIdentityTokens() }
+
+    /** Call with [lock] held. */
+    private fun clearIdentityTokens() {
+        identityTokens.clear()
+        tokenGeneration++
+    }
 
     /** The app came to the foreground; the first time in the process, a check-in is due. */
     fun foreground() {
@@ -353,6 +365,7 @@ internal class SyncEngine(
 
     private suspend fun askProvider(externalId: String): String? {
         val provider = identityTokenProvider ?: return null
+        val askedIn = synchronized(lock) { tokenGeneration }
         val answer = try {
             withTimeoutOrNull(IDENTITY_TOKEN_TIMEOUT_MILLIS) { provider.identityToken(externalId) }
         } catch (error: CancellationException) {
@@ -370,7 +383,9 @@ internal class SyncEngine(
                 null
             }
         }
-        if (token != null) synchronized(lock) { identityTokens[externalId] = token }
+        // A token asked for before a user or scope change belongs to what was left: it may go with the request
+        // it was asked for, but it's never kept for the next one, which can go to another backend.
+        if (token != null) synchronized(lock) { if (tokenGeneration == askedIn) identityTokens[externalId] = token }
         return token
     }
 

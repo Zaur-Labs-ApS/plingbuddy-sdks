@@ -169,7 +169,7 @@ public enum PlingBuddy {
     let reporter = reporter
     let platform = IOSPlatform(reportPermissionError: { reporter.report(.permissionError, $0) })
     let store = StateStore(
-      file: location.stateFile, fileToMove: location.fileToMove, queue: queue,
+      file: location.stateFile, fileToMove: location.fileToMove, eventDirectoryToMove: location.eventDirectoryToMove, queue: queue,
       readAnchor: { holder.anchor }, reportStorageError: { reporter.report(.storageError, $0) })
     let brain = Brain(
       store: store, queue: queue, platform: platform, client: BackendClient(transport: URLSessionTransport(), clock: SystemClock()),

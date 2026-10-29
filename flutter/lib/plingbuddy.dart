@@ -180,8 +180,14 @@ class PlingBuddy {
     String? token;
     try {
       token = await _identityTokenProvider?.call(externalId);
-    } catch (error, stackTrace) {
-      _report(error, stackTrace);
+    } catch (error) {
+      // Only the type: the provider's own error can hold its credentials, such as a request's Authorization header.
+      _report(
+        PlingBuddyError(
+          code: 'identity_setup_error',
+          message: 'The identity token provider failed with ${error.runtimeType}; the request goes without a token',
+        ),
+      );
     }
     await _send('provideIdentityToken', {'requestId': requestId, 'token': token});
   }
