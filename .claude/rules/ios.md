@@ -113,6 +113,7 @@ The modules mirror the Android SDK's; `.claude/rules/android.md` describes each.
   - The extension tests use `StubURLProtocol` for the one-shot sender and throwaway directories for the queue.
 - **The entry point:** tests build `Brain` with fakes (`BrainTests`, the conformance runner) rather than calling `PlingBuddy`, whose `initialize` touches `UNUserNotificationCenter.current()`; the test runner has no app bundle, so that crashes it. `PlingBuddy` is a thin forwarder; its hooks are covered through `NotificationCenterDelegate` and `IOSPlatform`.
 - **Async tests:** XCTest assertions can't contain `await`; assign the result first.
+- **Real devices:** the tests fake APNs, the notification delegate and the extension. Before a release, and after changing the notification delegate, the extension or the state file, run `docs/real-push-checklist.md` on an iPhone.
 
 ## Accepted trade-offs
 

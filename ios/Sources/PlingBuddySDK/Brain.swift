@@ -55,9 +55,6 @@ final class Brain {
     let validExternalId = externalId.flatMap { id in checked { try DataRules.externalId(id) } }
     let validRecipientData = recipientData.flatMap { data in checked { try Self.validate(data) } }
     let validProperties = deviceProperties.flatMap { properties in checked { try DataRules.jsonObject("deviceProperties", properties) } }
-    lock.lock()
-    initialized = true
-    lock.unlock()
     let initializeCall = { [self] in
       applyInitialize(
         configuration, applicationId: applicationId, baseUrl: baseUrl, externalId: validExternalId,
@@ -67,6 +64,11 @@ final class Brain {
     defer { operationLock.unlock() }
     // Behind the calls that are already waiting, which were made before it.
     deferredCalls = (deferredCalls ?? []) + [initializeCall]
+    // Only now, inside the lock: a call that sees it initialized waits for this initialize instead of running
+    // on a state that isn't loaded yet.
+    lock.lock()
+    initialized = true
+    lock.unlock()
     replayDeferredCalls()
   }
 

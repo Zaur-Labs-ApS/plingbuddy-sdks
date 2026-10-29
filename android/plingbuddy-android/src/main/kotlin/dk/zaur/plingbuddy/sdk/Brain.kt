@@ -71,12 +71,14 @@ internal class Brain(
         val validExternalId = externalId?.let { checked { DataRules.externalId(it) } }
         val validRecipientData = recipientData?.let { checked { ValidRecipientData.from(it) } }
         val validProperties = deviceProperties?.let { checked { DataRules.jsonObject("deviceProperties", it) } }
-        initialized = true
         val initializeCall = { applyInitialize(configuration, applicationId, baseUrl, validExternalId, validRecipientData, validProperties) }
         operationLock.withLock {
             // Behind the calls that are already waiting, which were made before it.
             val calls = deferredCalls ?: mutableListOf<() -> Boolean>().also { deferredCalls = it }
             calls += initializeCall
+            // Only now, inside the lock: a call that sees it initialized waits for this initialize instead of
+            // running on a state that isn't loaded yet.
+            initialized = true
             replayDeferredCalls()
         }
     }

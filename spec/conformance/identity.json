@@ -293,6 +293,120 @@
       }
     },
     {
+      "name": "a-forbidden-answer-from-a-proxy-keeps-the-identity-token",
+      "rule": "A 401 or 403 without an identity error_code isn't an identity refusal: the user's token is kept, so the catch-up's resend carries it.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 403,
+              "body": "<html>Forbidden</html>"
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "together": [
+            {
+              "call": "initialize",
+              "arguments": {
+                "applicationId": "app-1"
+              }
+            },
+            {
+              "call": "login",
+              "arguments": {
+                "externalId": "user-1",
+                "identityToken": "token-a"
+              }
+            }
+          ]
+        },
+        {
+          "advance": 30000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "external_id": "user-1"
+            },
+            "authorization": "token-a"
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-1"
+            },
+            "authorization": "token-a"
+          }
+        ],
+        "errors": [
+          {
+            "code": "access_denied"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-provider-with-no-token-after-a-refusal-is-a-setup-error",
+      "rule": "When the provider has no token after an identity refusal, sending again without one would be refused too: it's a setup error at once, and the sync stops until the next login.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 401,
+              "body": {
+                "error": "Identity refused.",
+                "error_code": "identity_token_expired"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-1",
+            "identityTokenProvider": [
+              "token-a",
+              null
+            ]
+          }
+        },
+        {
+          "advance": 3600000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "authorization": "token-a"
+          }
+        ],
+        "errors": [
+          {
+            "code": "identity_setup_error"
+          }
+        ],
+        "identityTokenRequests": [
+          "user-1",
+          "user-1"
+        ]
+      }
+    },
+    {
       "name": "an-identity-mismatch-is-not-retried",
       "rule": "identity_mismatch is the app's error: reported and not retried.",
       "given": {

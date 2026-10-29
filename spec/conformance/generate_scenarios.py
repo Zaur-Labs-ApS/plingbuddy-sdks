@@ -23,6 +23,7 @@ LOCALE = {"language": "da-DK", "region": "DK", "timezone": "Europe/Copenhagen"}
 
 
 def accepted_state(**fields):
+    """A `given.state` for an installation the backend accepted: app-1 in production, revision 1, anonymous. `fields` override or add keys."""
     state = {
         "applicationId": APP,
         "baseUrl": PRODUCTION,
@@ -37,6 +38,7 @@ def accepted_state(**fields):
 
 
 def call(operation, **arguments):
+    """A `when` step that calls the public API `operation` with the bridge's `arguments`; `initialize` gets app-1 unless one is given."""
     step = {"call": operation}
     if operation == "initialize":
         arguments = {"applicationId": APP, **arguments}
@@ -46,6 +48,14 @@ def call(operation, **arguments):
 
 
 def put(revision=None, installation=1, absent=None, authorization="unchecked", url=None, **body):
+    """An expected `PUT` in `then.puts`.
+
+    installation: N for the `<installation N>` placeholder it must go to. revision: the expected revision, unchecked when None.
+    body: top-level keys the body must have, each equal (a nested object such as recipient as a whole); other keys aren't checked.
+    absent: top-level keys that must be missing.
+    authorization: the expected identity token, None for no header; the default "unchecked" leaves the header unchecked.
+    url: the full URL it must go to, unchecked when None.
+    """
     entry = {"installation": f"<installation {installation}>"}
     if revision is not None:
         entry["revision"] = revision
@@ -61,6 +71,11 @@ def put(revision=None, installation=1, absent=None, authorization="unchecked", u
 
 
 def answer(request, status=None, times=None, body=None, headers=None, error=None, hold=None):
+    """A scripted backend answer in `given.backend.answers` or a `backend` step, for the next `times` (default 1) requests of kind `request` (`put`, `notifications`, `devices`).
+
+    status and body: the answer, or error: a transport failure such as "timeout" instead. headers: response headers, such as Retry-After.
+    hold: the request waits unanswered until a `release` step. Without status or error, the fake backend's model answers.
+    """
     entry = {"request": request}
     if status is not None:
         entry["status"] = status
@@ -78,14 +93,17 @@ def answer(request, status=None, times=None, body=None, headers=None, error=None
 
 
 def device_event(event_type):
+    """A device event body of `event_type`, as the SDK queues it, at a fixed earlier time."""
     return {"event_type": event_type, "occurred_at": EARLIER}
 
 
 def notification_event():
+    """A `received` notification event body for the fixed notification id, at a fixed earlier time."""
     return {"notification_id": NOTIFICATION_ID, "event_type": "received", "occurred_at": EARLIER}
 
 
 def queued(endpoint, installation, event, repeat=None):
+    """A `given.queue` entry: `event` waiting for `endpoint`, stamped with `installation` (a placeholder or None), `repeat` times."""
     entry = {"endpoint": endpoint, "installation": installation, "event": event}
     if repeat:
         entry["repeat"] = repeat
@@ -93,6 +111,7 @@ def queued(endpoint, installation, event, repeat=None):
 
 
 def events(endpoint, installation=1, types=None, count=None):
+    """An expected events request in `then.events` to `endpoint` for `<installation N>`: with these event `types` in order, or `count` events."""
     entry = {"endpoint": endpoint, "installation": f"<installation {installation}>"}
     if types is not None:
         entry["types"] = types
@@ -102,6 +121,7 @@ def events(endpoint, installation=1, types=None, count=None):
 
 
 def scenario(name, rule, when, then, given=None, platforms=None):
+    """One scenario: its unique `name`, the business `rule` it states, the `given` starting point, the `when` steps and the `then` expectations. `platforms` limits it to `android` or `ios`."""
     entry = {"name": name, "rule": rule}
     if platforms:
         entry["platforms"] = platforms
@@ -771,6 +791,7 @@ files["check-in"] = [
 
 
 def retry_after_scenario(name, header, wait_ms, rule):
+    """A scenario where a 429 with the `Retry-After` header value `header` (None for none) makes the catch-up wait `wait_ms`."""
     headers = {} if header is None else {"Retry-After": header}
     return scenario(
         name,
@@ -856,6 +877,7 @@ files["catch-up"] = [
 
 
 def identity_answer(status, code, times=None):
+    """A scripted identity refusal: a `PUT` answered `status` with the identity `error_code` `code`, `times` times."""
     return answer("put", status, times=times, body={"error": "Identity refused.", "error_code": code})
 
 
@@ -915,6 +937,30 @@ files["identity"] = [
             "errors": [{"code": "identity_setup_error"}],
         },
         given={"backend": {"answers": [identity_answer(401, "identity_token_invalid", times=2)]}},
+    ),
+    scenario(
+        "a-forbidden-answer-from-a-proxy-keeps-the-identity-token",
+        "A 401 or 403 without an identity error_code isn't an identity refusal: the user's token is kept, so the catch-up's resend carries it.",
+        [
+            {"together": [call("initialize"), call("login", externalId="user-1", identityToken="token-a")]},
+            {"advance": 30000},
+        ],
+        {
+            "puts": [put(1, external_id="user-1", authorization="token-a"), put(2, external_id="user-1", authorization="token-a")],
+            "errors": [{"code": "access_denied"}],
+        },
+        given={"backend": {"answers": [answer("put", 403, body="<html>Forbidden</html>")]}},
+    ),
+    scenario(
+        "a-provider-with-no-token-after-a-refusal-is-a-setup-error",
+        "When the provider has no token after an identity refusal, sending again without one would be refused too: it's a setup error at once, and the sync stops until the next login.",
+        [call("initialize", externalId="user-1", identityTokenProvider=["token-a", None]), {"advance": 3600000}],
+        {
+            "puts": [put(1, authorization="token-a")],
+            "errors": [{"code": "identity_setup_error"}],
+            "identityTokenRequests": ["user-1", "user-1"],
+        },
+        given={"backend": {"answers": [identity_answer(401, "identity_token_expired")]}},
     ),
     scenario(
         "an-identity-mismatch-is-not-retried",

@@ -90,6 +90,7 @@ The SDKs aren't published yet, and a podspec can't depend on a path nor a plugin
 ## Testing patterns
 
 - **Dart** (`test/plingbuddy_test.dart`): one parametrized test over the command table (each call's command and JSON arguments, and its decoded answer), plus refused commands, events, the identity token round trip and unsupported platforms. The native side is faked at the channels with `setMockMethodCallHandler` and `setMockStreamHandler`; `tearDown` disposes and pumps, so the event stream's cancel reaches the fake before the next test installs its own. `debugDefaultTargetPlatformOverride` sets the platform; reset it before asserting. The example's widget test fakes the same channels.
+- **Real devices:** before a release, and after changing the plugin's channels, the notification delegate wiring or the example, run `docs/real-push-checklist.md` with the Flutter example, its Flutter section included.
 - **Kotlin** (`flutter/android/src/test`) and **Swift** (`example/ios/RunnerTests`) run the real native SDK behind the plugin, never initialized, and check what comes out of the channels: a command's JSON answer or error code, an `error` event as `[name, payload]`, and the platform hooks (Android taps; iOS which plugin answers passed-on delegate calls). Robolectric runs at `sdk = [33]`; Mockito mocks only Flutter's bindings.
 
 ## Accepted trade-offs
