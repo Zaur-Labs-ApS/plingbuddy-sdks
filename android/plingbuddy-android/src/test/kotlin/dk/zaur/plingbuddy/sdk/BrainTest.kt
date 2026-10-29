@@ -40,7 +40,10 @@ internal class BrainTest {
 
         brain.initialize(Configuration(applicationId = "app-1"), "user-1", null, null)
         brain.login("user-2", null)
-        brain.setTags(mapOf("plan" to "pro"))
+        // An app that reuses its map: what it passed is what's replayed.
+        val tags = mutableMapOf<String, Any?>("plan" to "pro")
+        brain.setTags(tags)
+        tags.clear()
         scheduler.runCurrent()
         assertTrue(backend.requests.isEmpty(), "nothing is sent while the state can't be read")
 

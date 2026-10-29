@@ -94,7 +94,7 @@ The modules mirror the Android SDK's; `../android/CLAUDE.md` describes each.
 
 ## Testing patterns
 
-- **Conformance:** `ConformanceTests` runs every scenario in `../spec/conformance/*.json` (found from `#filePath`) in one test method, failing per scenario with its name. It fails when it finds no scenario files.
+- **Conformance:** `ConformanceTests` runs every scenario in `../spec/conformance/*.json` (found from `#filePath`) in one test method, failing per scenario with its name. It fails when it finds no scenario files, or a file without scenarios.
   - `ConformanceRun` drives the real `Brain` on the main actor, with `FakeBackend`, `FakePlatform` and `FakeClock`, all isolated to the main actor.
   - **Settling:** the runner yields on the main actor and wakes due sleepers until 60 yields in a row see no `Activity`. Every fake counts what it does, so a fake that does work off the main actor would end the settling too early.
   - **Relaunch:** it drops the ended process's sleepers and held requests unwoken.

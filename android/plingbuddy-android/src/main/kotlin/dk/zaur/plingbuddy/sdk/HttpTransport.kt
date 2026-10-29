@@ -1,5 +1,6 @@
 package dk.zaur.plingbuddy.sdk
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
@@ -45,7 +46,8 @@ internal class UrlConnectionTransport(private val timeoutMillis: Int) : HttpTran
         val connection = URL(request.url).openConnection() as HttpURLConnection
         // Interrupting the thread doesn't end a blocked socket read, so a timeout would wait for it; closing the
         // connection does end it, so cancellation closes it.
-        val closeOnCancel = launch {
+        // Undispatched, so it reaches its finally even when cancelled before an IO thread is free.
+        val closeOnCancel = launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 awaitCancellation()
             } finally {

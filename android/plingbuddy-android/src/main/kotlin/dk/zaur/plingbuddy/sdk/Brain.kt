@@ -3,6 +3,7 @@ package dk.zaur.plingbuddy.sdk
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -30,11 +31,15 @@ internal class Brain(
     private var initialized = false
 
     /**
-     * The calls made since an `initialize` met an unreadable state, that
-     * `initialize` first, replayed in order once the state can be read; null
-     * while it can be read. Guarded by [deferredLock].
+     * The calls waiting for an `initialize` that is running or met an
+     * unreadable state, that `initialize` first, each with the values it
+     * validated: replayed in order once the state can be read, null while
+     * nothing waits. Each answers false when the state still can't be read.
+     * Guarded by [deferredLock], as are [replaying] and [drainAgain].
      */
-    private var deferredCalls: MutableList<() -> Unit>? = null
+    private var deferredCalls: MutableList<() -> Boolean>? = null
+    private var replaying = false
+    private var drainAgain = false
     private val deferredLock = Any()
 
     /**
@@ -61,17 +66,27 @@ internal class Brain(
         val validRecipientData = recipientData?.let { checked { ValidRecipientData.from(it) } }
         val validProperties = deviceProperties?.let { checked { DataRules.jsonObject("deviceProperties", it) } }
         initialized = true
+        val initializeCall = { applyInitialize(configuration, applicationId, baseUrl, validExternalId, validRecipientData, validProperties) }
+        // Queued even when the state can be read, so calls made earlier come first, and calls made from other
+        // threads while it loads queue behind it instead of meeting an unloaded state.
+        synchronized(deferredLock) { (deferredCalls ?: mutableListOf<() -> Boolean>().also { deferredCalls = it }).add(initializeCall) }
+        replayDeferredCalls()
+    }
+
+    /** Answers false, changing nothing, when the state can't be read yet. */
+    private fun applyInitialize(
+        configuration: Configuration,
+        applicationId: String,
+        baseUrl: String,
+        validExternalId: String?,
+        validRecipientData: ValidRecipientData?,
+        validProperties: JSONObject?,
+    ): Boolean {
         if (store.load() == StateStore.LoadResult.UNAVAILABLE) {
             // Never written over: the user's unlock, or the next initialize, loads it again.
             Log.i(TAG, "The SDK's state can't be read yet; nothing is sent until it can")
-            synchronized(deferredLock) {
-                val calls = deferredCalls ?: mutableListOf<() -> Unit>().also { deferredCalls = it }
-                calls += { initialize(configuration, externalId, recipientData, deviceProperties) }
-            }
-            return
+            return false
         }
-        // Calls made before this one, while the state couldn't be read, come first.
-        replayDeferredCalls()
         engine.identityTokenProvider = configuration.identityTokenProvider
         val before = store.read { listOf(it.applicationId, it.baseUrl, it.externalId) }
         val after = store.updateInScope(applicationId, baseUrl) { state ->
@@ -81,10 +96,11 @@ internal class Brain(
             validRecipientData?.let { state.setRecipientData(it, onlyChanged = true) }
             validProperties?.let { state.deviceProperties = it }
             listOf(state.applicationId, state.baseUrl, state.externalId)
-        } ?: return
+        } ?: return true
         if (before != after) engine.userChanged()
         engine.initialized()
         if (lifecycleStarted.compareAndSet(false, true)) platform.startLifecycle(::onForeground, ::onBackground)
+        return true
     }
 
     /**
@@ -97,71 +113,113 @@ internal class Brain(
     }
 
     /**
-     * Runs the deferred calls in order and answers whether there were any. An
-     * `initialize` among them that still can't read the state defers itself
-     * and the calls after it again.
+     * Runs the deferred calls in order, and answers whether there were any. A
+     * call is taken off the list only once it ran, so calls made meanwhile,
+     * from any thread, queue behind it; one that still can't read the state
+     * keeps itself and the rest for later. Only one thread drains at a time.
      */
     private fun replayDeferredCalls(): Boolean {
-        val calls = synchronized(deferredLock) { deferredCalls.also { deferredCalls = null } } ?: return false
-        calls.forEach { it() }
-        return true
+        synchronized(deferredLock) {
+            if (deferredCalls == null) return false
+            if (replaying) {
+                // The draining thread goes once more, so a state that became readable meanwhile isn't missed.
+                drainAgain = true
+                return true
+            }
+            replaying = true
+            drainAgain = false
+        }
+        try {
+            while (true) {
+                // Stopping and clearing replaying happen in one step, so a call queued after it drains itself.
+                val next = synchronized(deferredLock) {
+                    deferredCalls?.firstOrNull() ?: run {
+                        deferredCalls = null
+                        replaying = false
+                        null
+                    }
+                } ?: return true
+                val applied = next()
+                val stop = synchronized(deferredLock) {
+                    when {
+                        applied -> deferredCalls?.removeAt(0).let { false }
+                        drainAgain -> false.also { drainAgain = false }
+                        else -> true.also { replaying = false }
+                    }
+                }
+                if (stop) return true
+            }
+        } catch (error: Throwable) {
+            synchronized(deferredLock) { replaying = false }
+            throw error
+        }
     }
 
     /** Keeps [call] for the replay while an `initialize` waits for the state; answers whether it did. */
-    private fun deferred(call: () -> Unit): Boolean = synchronized(deferredLock) {
+    private fun deferred(call: () -> Boolean): Boolean = synchronized(deferredLock) {
         deferredCalls?.add(call) != null
+    }
+
+    /** Runs [change] now, or after the deferred calls while there are any. */
+    private fun runOrDefer(change: () -> Unit) {
+        if (!deferred { change(); true }) change()
     }
 
     fun login(externalId: String, identityToken: String?) {
         if (!isInitialized()) return
         val valid = checked { DataRules.externalId(externalId) } ?: return
         val validToken = identityToken?.let { checked { DataRules.identityToken(it) } ?: return }
-        if (deferred { login(externalId, identityToken) }) return
-        val changed = store.update { state ->
-            val before = state.externalId
-            state.logIn(valid)
-            before != valid
-        } ?: return
-        if (changed) engine.userChanged()
-        engine.loggedIn(valid, validToken)
+        runOrDefer {
+            val changed = store.update { state ->
+                val before = state.externalId
+                state.logIn(valid)
+                before != valid
+            }
+            if (changed != null) {
+                if (changed) engine.userChanged()
+                engine.loggedIn(valid, validToken)
+            }
+        }
     }
 
     fun logout() {
-        if (!isInitialized() || deferred { logout() }) return
-        if (store.update { it.logOut() } != true) return
-        engine.loggedOut()
+        if (!isInitialized()) return
+        runOrDefer { if (store.update { it.logOut() } == true) engine.loggedOut() }
     }
 
     fun setRecipientData(recipientData: RecipientData) {
         if (!isInitialized()) return
         val valid = checked { ValidRecipientData.from(recipientData) } ?: return
-        if (deferred { setRecipientData(recipientData) }) return
-        store.update { it.setRecipientData(valid, onlyChanged = false) }
-        engine.requestSync()
+        runOrDefer {
+            store.update { it.setRecipientData(valid, onlyChanged = false) }
+            engine.requestSync()
+        }
     }
 
     fun setTags(tags: Map<String, Any?>) {
         if (!isInitialized()) return
         val valid = checked { DataRules.tags(tags) } ?: return
-        if (deferred { setTags(tags) }) return
-        checked { store.update { it.setTags(valid) } ?: Unit } ?: return
-        engine.requestSync()
+        runOrDefer {
+            if (checked { store.update { it.setTags(valid) } ?: Unit } != null) engine.requestSync()
+        }
     }
 
     fun removeTags(keys: Collection<String>) {
         if (!isInitialized()) return
         val valid = checked { DataRules.tagKeys(keys) } ?: return
-        if (deferred { removeTags(keys) }) return
-        store.update { it.removeTags(valid) }
-        engine.requestSync()
+        runOrDefer {
+            store.update { it.removeTags(valid) }
+            engine.requestSync()
+        }
     }
 
     fun setDeviceProperties(properties: Map<String, Any?>) {
         if (!isInitialized()) return
         val valid = checked { DataRules.jsonObject("deviceProperties", properties) } ?: return
-        if (deferred { setDeviceProperties(properties) }) return
-        store.update { it.deviceProperties = valid }
-        engine.requestSync()
+        runOrDefer {
+            store.update { it.deviceProperties = valid }
+            engine.requestSync()
+        }
     }
 
     /** Prompts, or offers the system Settings; answers whether notifications are allowed afterwards. */

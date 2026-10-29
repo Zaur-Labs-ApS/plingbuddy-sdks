@@ -59,7 +59,7 @@ All from this directory.
 - **Refusals** undo only what's unchanged since the snapshot: entries by their mark, the user only if it's still the refused one, and the device properties only if they're still the refused ones. A refusal that leaves the next request the same (the accepted user refused, or empty device properties) stops the loop, which would otherwise send it again right away.
 - **Never throws:** `BackendClient` turns any transport exception into `Unreachable`, keeping only its type, since a platform message can hold a header value. `PlingBuddy.scope` has a `CoroutineExceptionHandler` that logs the type of anything unexpected. A provider's or token source's own `CancellationException` counts as no answer; only the SDK's own cancellation ends a run.
 
-**Backend client** (`BackendClient.kt`, `HttpTransport.kt`): a 20 s timeout per attempt; a network error, timeout, 502, 503 or 504 is retried after 0.5 s and 2 s. A 429 pauses its `Budget` (`REGISTRATION` or `EVENTS`) until `Retry-After` (whole seconds, default 60 s, kept within 1 s to 1 h); a pause ends at its deadline, and a shorter wait never cuts a longer one short. `UrlConnectionTransport` never follows redirects.
+**Backend client** (`BackendClient.kt`, `HttpTransport.kt`): a 20 s timeout per attempt; a network error, timeout, 502, 503 or 504 is retried after 0.5 s and 2 s. A 429 pauses its `Budget` (`REGISTRATION` or `EVENTS`) until `Retry-After` (whole seconds, default 60 s, kept within 1 s to 1 h); a pause ends at its deadline, and a shorter wait never cuts a longer one short. `UrlConnectionTransport` never follows redirects, and a timeout or cancellation closes the connection, because interrupting the thread doesn't end a blocked `HttpURLConnection` read.
 
 **Events:** the queue's format is in `../spec/event-queue.md`, and only there.
 - `EventQueue` keeps one file per event in `noBackupFilesDir/plingbuddy_events/`.
@@ -105,7 +105,7 @@ All from this directory.
 
 - Tests run under Robolectric at `sdk = [33]` (JUnit 4 through the vintage engine), with hand-written fakes at the boundaries (`FakeTransport`, `FakeBackend`, `FakePlatform`), no mocking library.
 - **Conformance** (`conformance/`): `ConformanceTest` is a `ParameterizedRobolectricTestRunner` over every scenario in `../spec/conformance/*.json`. Gradle passes the directory as the `plingbuddy.conformance.dir` system property, with `inputs.dir`, so a changed scenario reruns.
-  - Scenario names are found by regex, because org.json only works inside the sandbox. Each run checks that its scenario has that name, so a `"name"` key elsewhere in a file fails loudly instead of shifting the scenarios.
+  - Scenario names are found by regex, because org.json only works inside the sandbox. Each run checks that its scenario has that name, so a `"name"` key elsewhere in a file fails loudly instead of shifting the scenarios, and a file where none are found fails too.
   - `ConformanceRun` drives the real `Brain` on a `StandardTestDispatcher`: `runCurrent()` settles and `advanceTimeBy` moves the clock.
   - It uses `FakeBackend`, a model of the installations API with scripted and held answers, and `FakePlatform`.
   - A scenario that fails here and passes on iOS is a bug in one SDK, never a reason to fork the scenario.

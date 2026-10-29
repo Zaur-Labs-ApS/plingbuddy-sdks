@@ -134,9 +134,9 @@ The brain doesn't think in requests. It keeps one record of what the backend sho
 Invalid data is reported and never stored.
 
 **A refused field never blocks the sync.** The backend checks the 100-tag limit after merging, and two devices of one user can each add 60, so not every 400 can be caught on the device. One `PUT` carries everything, so a refused field would otherwise block the token, permission and check-in for good.
-- A 400 keyed by a field under `recipient` that the refused snapshot carried, or by `device_properties`: reported as the app's error naming the field. That field (or the device properties) is removed, and the engine sends again right away.
+- A 400 keyed by a field under `recipient` that the refused snapshot carried, or by `device_properties`: reported as the app's error naming the field. That field (or the device properties) is removed, and the engine sends again right away. Device properties that were already `{}` can't be removed, so when nothing else in the refusal changes the next request, the loop stops until the next `initialize`.
 - A 400 under `recipient` that doesn't name a field the snapshot carried: reported naming every recipient field the snapshot carried as possibly wrong, then handled like any other 400 (below).
-- A 400 keyed `external_id`: the external id reverts to the last accepted one. The login is refused, and the device never falls back to anonymous.
+- A 400 keyed `external_id`: the external id reverts to the last accepted one. The login is refused, and the device never falls back to anonymous. When the refused user is the last accepted one, there's nothing to revert to, so when nothing else in the refusal changes the next request, the loop stops until the next `login`, `logout` or `initialize`.
 - Any other 400 (`application_id` is a configuration error, everything else an SDK bug): reported, and the loop stops until the next `initialize`.
 
 ### 4.3 Sync engine
@@ -316,7 +316,7 @@ events: (name, JSON payload)
 
 **Conformance suite** (`spec/conformance/*.json`):
 - **Format**: `given` (stored state, configuration, platform facts, scripted backend answers), `when` (API calls, lifecycle events, clock advances) and `then` (the requests in order with their bodies, the stored state, the reported errors).
-- **Runners**: each SDK's test target runs the files against its real brain with fakes for the backend, the clock and the platform. The build passes the directory: on Android a `systemProperty` plus `inputs.dir`, so a changed scenario reruns; on iOS via `#filePath`. Both fail when they find no scenario files.
+- **Runners**: each SDK's test target runs the files against its real brain with fakes for the backend, the clock and the platform. The build passes the directory: on Android a `systemProperty` plus `inputs.dir`, so a changed scenario reruns; on iOS via `#filePath`. Both fail when they find no scenario files, or a file without scenarios.
 - A scenario that passes on one platform and fails on the other is a bug, never a reason to fork it.
 - **Scenarios to include:**
   - **The anonymous path**: one `PUT` with `external_id` null; `setTags` then `logout()` still sends the tags; `login` from anonymous resends the record; a relaunch keeps the installation.
