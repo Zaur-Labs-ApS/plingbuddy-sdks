@@ -112,6 +112,8 @@ The Flutter and Android jobs can run locally with [act](https://github.com/nekto
 
 Each SDK's guidance (commands, architecture, testing patterns, accepted trade-offs) is a rule in `.claude/rules/`, loaded when Claude Code works on matching files through its `paths` frontmatter: `android.md` for `android/**` and `spec/**`, `ios.md` for `ios/**`, `Package.swift` and `spec/**`, `flutter.md` for `flutter/**`. Keep each rule current as its SDK changes, and widen its `paths` when files elsewhere start belonging to it. A path in a rule is relative to its SDK's directory unless it starts with a top-level folder of the repository.
 
+`AGENTS.md` at the root is for other coding agents, such as Codex, which don't read these files by themselves: it points to this file and to each rule with its paths and a one-line summary. Update its table when a rule is added, renamed or gets other paths.
+
 ## Kept out of git
 
 `.gitignore` excludes:
