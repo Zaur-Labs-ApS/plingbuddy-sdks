@@ -28,3 +28,4 @@ A path in a rule is relative to its SDK's folder (`android/`, `ios/` or `flutter
 - What the SDKs do is specified in `spec/` (`api.md`, `bridge.md`, `event-queue.md`, `conformance/`), and the design is `docs/design/native-brain.md`. A behaviour change updates the spec and, where it's brain behaviour, a conformance scenario that both SDKs run.
 - The Android and iOS SDKs have the same modules under the same names: a change to one usually needs the same change in the other.
 - Each rule's **Accepted trade-offs** section lists deliberate choices; don't report or "fix" them.
+- The tests fake the backend, FCM and APNs. `docs/real-push-checklist.md` is the manual check on real devices before a release.

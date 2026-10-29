@@ -88,6 +88,52 @@ final class BrainTests: XCTestCase {
       newScopePuts.contains { $0.headers.values.contains { $0.contains("token-for-app-1") } }, "app-1's token never goes to app-2")
   }
 
+  func testALoginFromAnotherThreadWhileInitializeLoadsTheStateWaitsForItAndIsApplied() {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("plingbuddy_tests.\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let activity = Activity()
+    let clock = FakeClock(start: Date(), activity: activity)
+    let queue = EventQueue(directory: directory.appendingPathComponent("events", isDirectory: true), clock: { clock.now })
+    let loading = DispatchSemaphore(value: 0)
+    let release = DispatchSemaphore(value: 0)
+    let firstLoad = FirstTime()
+    // The first load stops in the middle, as a slow disk would, until the other thread lets it go on.
+    let store = StateStore(
+      file: directory.appendingPathComponent("state.json"), queue: queue,
+      readAnchor: {
+        if firstLoad.take() {
+          loading.signal()
+          _ = release.wait(timeout: .now() + 5)
+        }
+        return "device-a"
+      }, reportStorageError: { _ in })
+    let brain = Brain(
+      store: store, queue: queue, platform: FakePlatform(given: nil, clock: clock, activity: activity),
+      client: BackendClient(transport: FakeBackend(activity: activity), clock: clock), reporter: ErrorReporter(post: { $0() }),
+      clock: clock)
+    let loginStarted = DispatchSemaphore(value: 0)
+    let loggedIn = DispatchSemaphore(value: 0)
+    let loginWaited = Flag()
+
+    DispatchQueue.global().async {
+      _ = loading.wait(timeout: .now() + 5)
+      DispatchQueue.global().async {
+        loginStarted.signal()
+        brain.login("user-2", identityToken: nil)
+        loggedIn.signal()
+      }
+      // The window starts when the login does, so a slow thread start can't pass for a wait on the lock.
+      _ = loginStarted.wait(timeout: .now() + 5)
+      if loggedIn.wait(timeout: .now() + 0.3) == .timedOut { loginWaited.set() } else { loggedIn.signal() }
+      release.signal()
+    }
+    brain.initialize(Configuration(applicationId: "app-1"), externalId: nil, recipientData: nil, deviceProperties: nil)
+    XCTAssertEqual(loggedIn.wait(timeout: .now() + 5), .success)
+
+    XCTAssertTrue(loginWaited.isSet, "the login waits while initialize is still loading the state")
+    XCTAssertEqual(store.read { $0.externalId }, "user-2", "and is applied once it's loaded, not lost")
+  }
+
   private func settle(_ activity: Activity, _ clock: FakeClock) async {
     var quiet = 0
     while quiet < 60 {
@@ -114,5 +160,37 @@ private final class PendingToken {
     answered = .some(token)
     continuation?.resume(returning: token)
     continuation = nil
+  }
+}
+
+/// Answers true the first time it's asked, from any thread.
+private final class FirstTime: @unchecked Sendable {
+  private let lock = NSLock()
+  private var taken = false
+
+  func take() -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    if taken { return false }
+    taken = true
+    return true
+  }
+}
+
+/// A flag one thread sets and another reads.
+private final class Flag: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value = false
+
+  var isSet: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return value
+  }
+
+  func set() {
+    lock.lock()
+    value = true
+    lock.unlock()
   }
 }

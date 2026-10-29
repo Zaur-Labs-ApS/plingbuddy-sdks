@@ -14,7 +14,7 @@ So:
 3. **The SDK API becomes the installations API** (`installations-api.md`): a device-made id and secret, and one idempotent `PUT` of the device's whole desired state.
 4. **A shared conformance suite** (`spec/conformance/`) runs the same scenarios against both brains, so the two copies can't drift apart.
 
-Why native-first rather than a shared engine (KMP, Rust, C++): every commercial push SDK checked (OneSignal, Airship, Braze, Customer.io) writes the brain in Swift and Kotlin and wraps it per framework. A ~1500-line core is cheaper to write twice than a cross-language toolchain is to run; Dropbox abandoned shared C++ in 2019 for that reason. Revisit KMP only if the core grows a lot.
+Why native-first rather than a shared engine (KMP, Rust, C++): every commercial push SDK checked (OneSignal, Airship, Braze, Customer.io) writes the brain in Swift and Kotlin and wraps it per framework. A ~1500-line core is cheaper to write twice than a cross-language toolchain is to run; Dropbox abandoned shared C++ in 2019 for that reason. Revisit KMP only if the core grows a lot. (Measured when the migration was done, 2026-10-29: the SDKs' sources are 4,363 lines of Kotlin and 4,029 of Swift, notifications and platform glue included, so the doubled code is well past that estimate. The conformance scenarios are what keeps the two in step; weigh a shared engine again before the next large feature.)
 
 ## 2. Goals and non-goals
 
@@ -151,6 +151,8 @@ while desired state differs from what was accepted, or a check-in is due:
     409  → take the answered revision, continue (the next snapshot is + 1)
     400  → as in 4.2
     404  → as below
+    401/403 with an identity error_code → Identity, below
+    401/403 without one (a proxy or firewall) → access_denied, keep the token, catch up
     else → schedule the catch-up and stop
 ```
 
@@ -174,7 +176,7 @@ while desired state differs from what was accepted, or a check-in is due:
   - the timers live in memory.
 - **Identity**:
   - A `PUT` for a signed-in user uses the token from `login`, or asks the app's `identityTokenProvider`.
-  - `identity_token_expired` or `_required` asks the provider once and retries.
+  - `identity_token_expired` or `_required` asks the provider once and retries. A provider that then has no token is a setup error at once, since sending without one would be refused again; one that fails (a throw or a timeout) is asked again by the catch-up.
   - A second refusal, or `identity_token_invalid` twice, is a setup error until the next `login`, `logout` or `initialize`. `identity_mismatch` is the app's error and isn't retried.
   - A switch from `Y` to `X` needs only `X`'s token, and a logout needs none.
   - The token lives in memory only and is never logged: it's a short-lived bearer credential for the user.
@@ -188,6 +190,7 @@ The Dart brain relied on one event loop; native code has threads.
   - Kotlin: writes run under one `Mutex` (`mutex.withLock`). It stays held across suspension points, so the second write waits for the first one's HTTP call, and it's fair, so writes run in call order. It isn't reentrant: code holding it never calls another locked operation. `limitedParallelism(1)` is not enough, because a coroutine suspended on the network frees the thread.
   - Swift: not an actor alone (actors are reentrant at every `await`), and not a serial `DispatchQueue` with completion handlers (the block ends before the request does). Each operation awaits the previous one's `Task<Void, Never>`, and the chain's tail is replaced under a lock. It's the same idea as Dart's `_queue` future chain.
 - **State has its own short lock.** Record changes, snapshots and every state-file write run under one lock that never waits on the network (Kotlin `ReentrantLock` or `synchronized`, Swift `NSLock`, since `OSAllocatedUnfairLock` needs iOS 16 and the SDK supports iOS 15). The file is serialized and renamed while the lock is held, so two writes can't land out of order, which would lose dirty marks or roll the revision back. The write `Mutex`/task chain covers only the sync loop, so `login` or `setTags` never wait for an HTTP call.
+- **The brain's operations take turns.** Every change to the state (`login`, `setTags` and the rest) and the replay of calls deferred before the first unlock run under one `operationLock` in `Brain` (Kotlin `ReentrantLock`, Swift `NSRecursiveLock`) that callers wait on. It's held only for local work, never across the network, and `initialize` marks the SDK initialized inside it, so a call from another thread either waits for the replay or queues behind it.
 - **Readers in other components** (the iOS extension, the Android messaging service) see the old file or the new one, never a mix, because of the atomic rename. The file carries the installation for event sending only once it has been accepted.
 - **One brain per app on Android.** `Application.onCreate` runs in every process of the app, so `initialize` is a no-op, logged once, unless the process name equals `context.applicationInfo.processName`. Use `Application.getProcessName()` on API 28+ and `ActivityManager.runningAppProcesses` by pid before.
 - **The event queue** stays lock-free (one file per event, atomic rename), as documented in `spec/event-queue.md`.

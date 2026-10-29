@@ -27,6 +27,7 @@ internal enum class ErrorCode(val wireName: String, val transient: Boolean = fal
     INVALID_ARGUMENT("invalid_argument"),
     UNREACHABLE("unreachable", transient = true),
     SERVER_ERROR("server_error", transient = true),
+    ACCESS_DENIED("access_denied", transient = true),
     RATE_LIMITED("rate_limited", transient = true),
     INVALID_APPLICATION("invalid_application"),
     FIELD_REFUSED("field_refused"),

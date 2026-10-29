@@ -45,6 +45,9 @@ final class SyncEngine {
   private enum Stop { case untilInitialize, untilLogin }
 
   private static let tokenTimeout: Int64 = 15_000
+  private static let identityErrorCodes: Set<String> = [
+    "identity_mismatch", "identity_token_expired", "identity_token_required", "identity_token_invalid",
+  ]
   private static let identityTokenTimeout: Int64 = 10_000
   private static let catchUpBase: Int64 = 30_000
   private static let catchUpMaximum: Int64 = 900_000
@@ -321,7 +324,11 @@ final class SyncEngine {
     let externalId = snapshot.externalId
     var token: String?
     if let externalId {
-      if let held = locked({ identityTokens[externalId] }) { token = held } else { token = await askProvider(externalId) }
+      if let held = locked({ identityTokens[externalId] }) {
+        token = held
+      } else if case .token(let answer) = await askProvider(externalId) {
+        token = answer
+      }
     }
     var askedAgain = false
     let url = snapshot.baseUrl + "sdk/v1/installations/\(snapshot.installationId)/"
@@ -330,13 +337,17 @@ final class SyncEngine {
       let headers = token.map { ["Authorization": "Bearer \($0)"] } ?? [:]
       let result = await client.send(HttpRequest(method: "PUT", url: url, body: body, headers: headers), budget: .registration)
       guard case .answered(let response) = result, response.status == 401 || response.status == 403 else { return result }
+      let code = Json.object(from: response.body)?["error_code"] as? String
+      // Without an identity error_code, the refusal came from something in between, such as a proxy: the token
+      // stays for the catch-up's resend, and handle() reports access_denied.
+      guard let code, Self.identityErrorCodes.contains(code) else { return result }
       let sentToken = token
       // A login or initialize since the request started may have fixed what was refused; its own run sends again.
       let superseded = locked { () -> Bool in
         if let externalId, identityTokens[externalId] == sentToken { identityTokens[externalId] = nil }
         return generation != startedIn
       }
-      switch Json.object(from: response.body)?["error_code"] as? String {
+      switch code {
       case "identity_mismatch":
         if superseded { return nil }
         reporter.report(.identityMismatch, "The identity token is for another user than the one signed in")
@@ -353,31 +364,55 @@ final class SyncEngine {
           return nil
         }
         askedAgain = true
-        token = await askProvider(externalId)
+        // Sending without a token would only be refused again, so only a token sends it.
+        switch await askProvider(externalId) {
+        case .token(let answer):
+          token = answer
+        case .failed:
+          // It may have one later, e.g. once the app's backend is reachable: the catch-up asks again.
+          scheduleCatchUp(nil)
+          return nil
+        case .noToken:
+          if locked({ generation != startedIn }) { return nil }
+          reporter.report(.identitySetupError, "The identity token provider gave no token for the signed-in user")
+          stopSync(.untilLogin, startedIn: startedIn)
+          return nil
+        }
       default:
         return result
       }
     }
   }
 
+  /// What the identity token provider gave when asked.
+  private enum ProviderAnswer {
+    case token(String)
+    /// No provider, an answer of nil, or a token that breaks the data rules (reported).
+    case noToken
+    /// It didn't answer in time: it may have one when asked later.
+    case failed
+  }
+
   @MainActor
-  private func askProvider(_ externalId: String) async -> String? {
-    guard let provider = identityTokenProvider else { return nil }
+  private func askProvider(_ externalId: String) async -> ProviderAnswer {
+    guard let provider = identityTokenProvider else { return .noToken }
     let askedIn = locked { tokenGeneration }
-    guard let answer = await withTimeout(milliseconds: Self.identityTokenTimeout, clock: clock, { await provider(externalId) }) ?? nil else {
-      return nil
+    // withTimeout answers nil for a timeout, and .some(nil) for a provider that answers nil.
+    guard let answered = await withTimeout(milliseconds: Self.identityTokenTimeout, clock: clock, { await provider(externalId) }) else {
+      return .failed
     }
+    guard let answer = answered else { return .noToken }
     do {
       let token = try DataRules.identityToken(answer)
       // A token asked for before a user or scope change belongs to what was left: it may go with the request
       // it was asked for, but it's never kept for the next one, which can go to another backend.
       locked { if tokenGeneration == askedIn { identityTokens[externalId] = token } }
-      return token
+      return .token(token)
     } catch let invalid as InvalidArgument {
       reporter.report(invalid)
-      return nil
+      return .noToken
     } catch {
-      return nil
+      return .noToken
     }
   }
 
@@ -413,6 +448,12 @@ final class SyncEngine {
       // A redirect is never followed, so the secret stays with the configured host.
       reporter.report(.requestRefused, "The service redirected the request; check the base URL")
       stopSync(.untilInitialize, startedIn: startedIn)
+      return false
+    case 401, 403:
+      // Identity refusals were handled in put(), so this one came from something in between, such as a proxy or firewall.
+      reporter.report(
+        .accessDenied, "The service answered \(response.status) without an identity error; check for a proxy or firewall in between. The SDK sends again later")
+      scheduleCatchUp(nil)
       return false
     default:
       reporter.report(.serverError, "The service answered \(response.status); the SDK sends again later")

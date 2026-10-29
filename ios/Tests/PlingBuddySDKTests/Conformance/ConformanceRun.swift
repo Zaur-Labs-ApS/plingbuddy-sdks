@@ -271,6 +271,7 @@ final class ConformanceRun {
         for (index, (entry, error)) in zip(expectedErrors, errors).enumerated() {
           if entry["code"] as? String != error.code { fail("\(label) error \(index): \(error.code)") }
           if entry.keys.contains("field"), entry["field"] as? String != error.field { fail("\(label) error \(index) field: \(error.field ?? "nil")") }
+          if let transient = entry["transient"] as? Bool, transient != error.transient { fail("\(label) error \(index) transient: \(error.transient)") }
         }
       }
     }

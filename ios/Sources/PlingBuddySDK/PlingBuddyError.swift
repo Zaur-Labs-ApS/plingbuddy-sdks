@@ -22,6 +22,7 @@ enum ErrorCode: String {
   case invalidArgument = "invalid_argument"
   case unreachable
   case serverError = "server_error"
+  case accessDenied = "access_denied"
   case rateLimited = "rate_limited"
   case invalidApplication = "invalid_application"
   case fieldRefused = "field_refused"
@@ -33,7 +34,7 @@ enum ErrorCode: String {
   case storageError = "storage_error"
   case permissionError = "permission_error"
 
-  var isTransient: Bool { self == .unreachable || self == .serverError || self == .rateLimited }
+  var isTransient: Bool { self == .unreachable || self == .serverError || self == .accessDenied || self == .rateLimited }
 }
 
 /// Data an app passed in that breaks a data rule; `field` is its API name.

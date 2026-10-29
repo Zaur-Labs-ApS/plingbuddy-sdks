@@ -67,6 +67,7 @@ The modules mirror the Android SDK's; `.claude/rules/android.md` describes each.
 
 - **Concurrency.**
   - **The loop:** the brain's async work runs on the main actor. `SyncEngine.requestSync()` replaces the tail of a `Task` chain under an `NSLock`. Each run awaits the previous run's task, so writes go one at a time, in order, across the HTTP call. An actor alone wouldn't do: actors are reentrant at every `await`.
+  - **Operations:** `Brain`'s changes to the state run one at a time under `operationLock` (an `NSRecursiveLock` that callers wait on), which also guards `deferredCalls`, so a call from another thread never overtakes their replay.
   - **State:** `StateStore`'s `NSLock` (`OSAllocatedUnfairLock` needs iOS 16) guards every read and change of the state and the file write, and is never held across an `await`. The engine's flags have their own lock, so API calls from any thread are safe.
   - **Timeouts:** `withTimeout` races the operation against `Clock.sleep` with unstructured main-actor tasks. Unlike a task group, it never waits for a slow callback, such as the app's identity token provider, to notice its cancellation.
 - **State file:**
@@ -105,12 +106,14 @@ The modules mirror the Android SDK's; `.claude/rules/android.md` describes each.
   - `ConformanceRun` drives the real `Brain` on the main actor, with `FakeBackend`, `FakePlatform` and `FakeClock`, all isolated to the main actor.
   - **Settling:** the runner yields on the main actor and wakes due sleepers until 60 yields in a row see no `Activity`. Every fake counts what it does, so a fake that does work off the main actor would end the settling too early.
   - **Relaunch:** it drops the ended process's sleepers and held requests unwoken.
+  - **Generated:** the JSON comes from `spec/conformance/generate_scenarios.py`; change a scenario there and rerun it, never the JSON by hand (CI checks).
 - **Fakes:**
   - The platform tests pass `IOSPlatform` a `FakeNotificationCenter`. The test runner has no app bundle, so `UNUserNotificationCenter.current()` crashes it.
   - `BackendClientTests` uses `SteppedClock` for pause deadlines.
   - The extension tests use `StubURLProtocol` for the one-shot sender and throwaway directories for the queue.
 - **The entry point:** tests build `Brain` with fakes (`BrainTests`, the conformance runner) rather than calling `PlingBuddy`, whose `initialize` touches `UNUserNotificationCenter.current()`; the test runner has no app bundle, so that crashes it. `PlingBuddy` is a thin forwarder; its hooks are covered through `NotificationCenterDelegate` and `IOSPlatform`.
 - **Async tests:** XCTest assertions can't contain `await`; assign the result first.
+- **Real devices:** the tests fake APNs, the notification delegate and the extension. Before a release, and after changing the notification delegate, the extension or the state file, run `docs/real-push-checklist.md` on an iPhone.
 
 ## Accepted trade-offs
 

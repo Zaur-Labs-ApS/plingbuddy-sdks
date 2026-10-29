@@ -150,6 +150,12 @@ jobs:
           architecture: x64
           cache: true
 
+      # The scenarios are generated; a JSON file edited by hand, or a script change
+      # without its output, fails here.
+      - name: Check the conformance scenarios
+        working-directory: .
+        run: python3 spec/conformance/generate_scenarios.py --check
+
       # The SDK's unit tests, the conformance scenarios included, and its example app.
       - name: Test SDK
         working-directory: android

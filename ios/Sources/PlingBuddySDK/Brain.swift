@@ -15,13 +15,16 @@ final class Brain {
   private let lock = NSLock()
   private var initialized = false
   private var lifecycleStarted = false
-  /// The calls waiting for an `initialize` that is running or met a state it
-  /// couldn't read yet, that `initialize` first, each with the values it
-  /// validated: replayed in order once it can, nil while nothing waits. Each
-  /// answers false when the state still can't be read. Guarded by `lock`, as
-  /// is `replaying`.
+  /// Every change to the state runs while holding it, one at a time, so the
+  /// replay below never races a call from another thread: a call made during
+  /// the replay waits for it, then queues or runs. Held only for local work
+  /// (the state file), never across an `await`.
+  private let operationLock = NSRecursiveLock()
+  /// The calls waiting for an `initialize` that met a state it couldn't read
+  /// yet, that `initialize` first, each with the values it validated: replayed
+  /// in order once it can, nil while nothing waits. Each answers false when the
+  /// state still can't be read. Guarded by `operationLock`.
   private var deferredCalls: [@MainActor () -> Bool]?
-  private var replaying = false
 
   @MainActor
   init(store: StateStore, queue: EventQueue, platform: DevicePlatform, client: BackendClient, reporter: ErrorReporter, clock: Clock) {
@@ -52,18 +55,19 @@ final class Brain {
     let validExternalId = externalId.flatMap { id in checked { try DataRules.externalId(id) } }
     let validRecipientData = recipientData.flatMap { data in checked { try Self.validate(data) } }
     let validProperties = deviceProperties.flatMap { properties in checked { try DataRules.jsonObject("deviceProperties", properties) } }
-    lock.lock()
-    initialized = true
-    lock.unlock()
     let initializeCall = { [self] in
       applyInitialize(
         configuration, applicationId: applicationId, baseUrl: baseUrl, externalId: validExternalId,
         recipientData: validRecipientData, deviceProperties: validProperties)
     }
-    // Queued even when the state can be read, so calls made earlier come first, and calls made from other
-    // threads while it loads queue behind it instead of meeting an unloaded state.
-    lock.lock()
+    operationLock.lock()
+    defer { operationLock.unlock() }
+    // Behind the calls that are already waiting, which were made before it.
     deferredCalls = (deferredCalls ?? []) + [initializeCall]
+    // Only now, inside the lock: a call that sees it initialized waits for this initialize instead of running
+    // on a state that isn't loaded yet.
+    lock.lock()
+    initialized = true
     lock.unlock()
     replayDeferredCalls()
   }
@@ -196,62 +200,36 @@ final class Brain {
     let wasInitialized = initialized
     lock.unlock()
     guard wasInitialized else { return }
-    if !replayDeferredCalls(), store.load() == .loaded {
+    operationLock.lock()
+    defer { operationLock.unlock() }
+    if deferredCalls != nil {
+      replayDeferredCalls()
+    } else if store.load() == .loaded {
       engine.requestSync()
     }
   }
 
-  /// Runs the deferred calls in order, and answers whether there were any. A
-  /// call is taken off the list only once it ran, so calls made meanwhile,
-  /// from any thread, queue behind it; one that still can't read the state
-  /// keeps itself and the rest for later.
+  /// Runs the deferred calls in order, with `operationLock` held. One that
+  /// still can't read the state stops the replay and keeps itself and the
+  /// rest for later; when all have run, nothing waits any more.
   @MainActor
-  @discardableResult
-  private func replayDeferredCalls() -> Bool {
-    lock.lock()
-    guard deferredCalls != nil else {
-      lock.unlock()
-      return false
-    }
-    guard !replaying else {
-      lock.unlock()
-      return true
-    }
-    replaying = true
-    lock.unlock()
-    defer {
-      lock.lock()
-      replaying = false
-      lock.unlock()
-    }
-    while true {
-      lock.lock()
-      guard let next = deferredCalls?.first else {
-        deferredCalls = nil
-        lock.unlock()
-        break
-      }
-      lock.unlock()
-      guard next() else { break }
-      lock.lock()
+  private func replayDeferredCalls() {
+    while let next = deferredCalls?.first {
+      guard next() else { return }
       deferredCalls?.removeFirst()
-      lock.unlock()
     }
-    return true
-  }
-
-  /// Keeps `call` for the replay while an `initialize` waits for the state; answers whether it did.
-  private func deferred(_ call: @escaping @MainActor () -> Bool) -> Bool {
-    lock.lock()
-    defer { lock.unlock() }
-    guard deferredCalls != nil else { return false }
-    deferredCalls?.append(call)
-    return true
+    deferredCalls = nil
   }
 
   /// Runs `change` now, or after the deferred calls while there are any.
   private func runOrDefer(_ change: @escaping () -> Void) {
-    if !deferred({ change(); return true }) { change() }
+    operationLock.lock()
+    defer { operationLock.unlock() }
+    if deferredCalls != nil {
+      deferredCalls?.append({ change(); return true })
+    } else {
+      change()
+    }
   }
 
   private func onForeground() {

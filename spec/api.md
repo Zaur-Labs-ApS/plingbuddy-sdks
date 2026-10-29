@@ -160,7 +160,7 @@ while the desired state differs from what was accepted, or a check-in is due:
            (201 for an installation accepted before: mark the whole record dirty and continue)
     409  → take the answered revision, continue (the next snapshot is + 1)
     400  → Refusals
-    401/403 → Identity
+    401/403 → Identity; without an identity error_code, access_denied and the catch-up
     404  → as below
     3xx  → request_refused; stop until the next initialize
     else → schedule the catch-up and stop
@@ -235,11 +235,13 @@ Only applications with identity verification on refuse a call for identity; with
 
 | Answer | What happens |
 |---|---|
-| `401 identity_token_expired` or `identity_token_required` | The held token is dropped, the provider is asked once, and the same snapshot is sent again. A second refusal is a setup error (below). |
+| `401 identity_token_expired` or `identity_token_required` | The held token is dropped, the provider is asked once, and the same snapshot is sent again. A second refusal is a setup error (below), and so is a provider that has no token this time, since sending without one would be refused again. |
 | `401 identity_token_required` with no provider | Reported as `identity_setup_error`: the app turned on identity verification without giving a provider, which check-ins after a relaunch need. |
 | `401 identity_token_invalid` | The provider is asked once and the snapshot sent again. A second `identity_token_invalid` is a setup error. |
 | `403 identity_mismatch` | Reported as `identity_mismatch`, the app's error: the token is for another user. Not retried. |
 
+- A `401` or `403` without one of these `error_code`s comes from something in between, such as a proxy or firewall: reported as `access_denied`, never handled as identity (the held token is kept), and sent again by the catch-up.
+- A provider that fails, by throwing (Android) or not answering in time, isn't a setup error by itself: it may have a token later. A throw is reported as `identity_setup_error` naming only the error's type, since its message can hold the app's credentials. Before the first send, the request goes without a token; after an identity refusal, the catch-up asks the provider again later. Only a provider that answers with no token after a refusal stops the loop.
 - A setup error is reported as `identity_setup_error`, and the loop stops until the next `login`, `logout` or `initialize`. A logout needs no token, so it always restarts it.
 - A refusal of a request sent before a later `login`, `logout` or `initialize` neither reports nor stops anything (a `logout` while anonymous changes nothing, so it doesn't count): that call's own sync sends again, with its token. Every stop works this way.
 - A switch from `Y` to `X` needs only `X`'s token, and a logout needs none.
@@ -290,6 +292,7 @@ A reported error never carries a credential: no URL, installation id, secret, pu
 | `unsupported_platform` | false | Framework SDKs only: a platform without a native SDK (web, desktop). |
 | `unreachable` | true | No network, or a timeout. |
 | `server_error` | true | A 5xx, or another answer the spec doesn't name. |
+| `access_denied` | true | A `401` or `403` without an identity `error_code`, which comes from something between the device and the service, such as a proxy or firewall. The catch-up sends again. Transient because the app can't fix the user's network, and each catch-up would report it again. |
 | `rate_limited` | true | A 429. |
 | `invalid_application` | false | The backend doesn't know the application id. |
 | `field_refused` | false | The backend refused a field. When the refusal named a field the `PUT` carried, it was dropped; otherwise it's only named as possibly wrong (*Refusals*). |

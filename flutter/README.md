@@ -411,7 +411,7 @@ await plingBuddy.initialize(const Configuration(
 
 Nothing throws, so the SDK can't crash your app. Every call returns, and every error goes to `FlutterError.onError` with `library == 'plingbuddy'`, as a `PlingBuddyError` with a `code`, a `message`, the `field` it concerns if any, and `transient`:
 
-- Errors that pass by themselves (`transient`: `unreachable`, `rate_limited`, `server_error`) are reported as `silent`, so by default they're only printed in debug builds. The SDK sends again by itself: after the wait the service asked for, or after 30 seconds, doubling up to 15 minutes.
+- Errors that pass by themselves (`transient`: `unreachable`, `rate_limited`, `server_error`, and `access_denied`, a `401` or `403` from something between the app and the service, such as a proxy or firewall) are reported as `silent`, so by default they're only printed in debug builds. The SDK sends again by itself: after the wait the service asked for, or after 30 seconds, doubling up to 15 minutes.
 - Everything else is reported normally, and is usually a mistake to fix in the app: `invalid_argument` (data the app passed in breaks a rule; `field` names it), `not_initialized` (a call before `initialize`), `invalid_application` (a wrong application id), `field_refused` and `external_id_refused` (the service refused a value), `request_refused`, `setup_error`, `identity_setup_error` and `identity_mismatch` (identity verification), `storage_error` and `permission_error`. On web and desktop, the plugin itself reports `unsupported_platform`.
 - Errors never contain the device's credentials, push token or identity token.
 

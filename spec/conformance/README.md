@@ -3,6 +3,7 @@
 The shared behaviour tests of the two native brains. Each SDK's test target runs every scenario in this directory's `*.json` files against its real brain, with fakes for the backend, the clock and the platform, and both run the same files.
 
 - A scenario that passes on one platform and fails on the other is a bug in that SDK, never a reason to fork the scenario.
+- **The JSON is generated.** `generate_scenarios.py` is the source: add or change a scenario there, run `python3 spec/conformance/generate_scenarios.py`, and commit the script and the JSON together. The Android CI job runs it with `--check`, which fails when a JSON file differs from what the script writes, so a hand edit fails the build.
 - A scenario that turns out wrong is fixed here, in its own commit. When the fix changes behaviour that `docs/design/native-brain.md` or `spec/api.md` describes, those change first.
 - The runners fail when they find no scenario files, or a file without scenarios.
   - Android passes the directory as a Gradle `systemProperty`, declared with `inputs.dir` so a changed scenario reruns.
@@ -161,7 +162,7 @@ Every key is optional, and a missing key isn't checked. The keys are checked in 
 | `events` | **Every** event request, in order. Each is `{"endpoint", "installation", "types"}`: `types` lists the batch's `event_type`s, compared as a multiset, because events queued in the same millisecond have no order. Or `"count"` instead of `types` for big batches. |
 | `state` | Some logical fields of `given.state`: `applicationId`, `baseUrl`, `installationId`, `revision`, `accepted`, `externalId`, `lastPermission` and `lastAcceptedToken`. Both runners fail on any other, so add a field to both before a scenario uses it. |
 | `queue` | The events left in the queue, as `{"endpoint", "installation", "type"}`, compared as a multiset. `[]` means empty. |
-| `errors` | **Every** reported error, in order, as `{"code", "field"}`. `field` is checked only when given. |
+| `errors` | **Every** reported error, in order, as `{"code", "field", "transient"}`. `field` and `transient` are checked only when given. |
 | `errorTextExcludes` | Strings that no reported error's code, message or field may contain. |
 | `results` | The answers of operations, keyed by the 0-based index of their step in `when` (`"3"`), or for a call inside `together` by both indexes (`"3.1"`). |
 | `identityTokenRequests` | The external ids the identity token provider was asked for, in order. |

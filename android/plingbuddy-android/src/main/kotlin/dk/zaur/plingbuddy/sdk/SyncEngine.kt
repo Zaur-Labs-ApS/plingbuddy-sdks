@@ -322,7 +322,7 @@ internal class SyncEngine(
      */
     private suspend fun put(snapshot: Snapshot, startedIn: Long): BackendResult? {
         val externalId = snapshot.externalId
-        var token = externalId?.let { synchronized(lock) { identityTokens[it] } ?: askProvider(it) }
+        var token = externalId?.let { synchronized(lock) { identityTokens[it] } ?: (askProvider(it) as? ProviderAnswer.Token)?.value }
         var askedAgain = false
         while (true) {
             val headers = if (token != null) mapOf("Authorization" to "Bearer $token") else emptyMap()
@@ -330,13 +330,17 @@ internal class SyncEngine(
             val result = client.send(HttpRequest("PUT", url, snapshot.body.toString(), headers), Budget.REGISTRATION)
             val response = (result as? BackendResult.Answered)?.response
             if (response == null || (response.status != 401 && response.status != 403)) return result
+            val code = identityErrorCode(response.body)
+            // Without an identity error_code, the refusal came from something in between, such as a proxy: the
+            // token stays for the catch-up's resend, and handle() reports access_denied.
+            if (code !in IDENTITY_ERROR_CODES) return result
             val sentToken = token
             // A login or initialize since the request started may have fixed what was refused; its own run sends again.
             val superseded = synchronized(lock) {
                 if (externalId != null && identityTokens[externalId] == sentToken) identityTokens.remove(externalId)
                 generation != startedIn
             }
-            when (identityErrorCode(response.body)) {
+            when (code) {
                 "identity_mismatch" -> {
                     if (superseded) return null
                     reporter.report(ErrorCode.IDENTITY_MISMATCH, "The identity token is for another user than the one signed in")
@@ -356,37 +360,62 @@ internal class SyncEngine(
                         return null
                     }
                     askedAgain = true
-                    token = askProvider(externalId)
+                    // Sending without a token would only be refused again, so only a token sends it.
+                    when (val answer = askProvider(externalId)) {
+                        is ProviderAnswer.Token -> token = answer.value
+                        ProviderAnswer.Failed -> {
+                            // It may have one later, e.g. once the app's backend is reachable: the catch-up asks again.
+                            scheduleCatchUp(null)
+                            return null
+                        }
+                        ProviderAnswer.NoToken -> {
+                            if (synchronized(lock) { generation != startedIn }) return null
+                            reporter.report(ErrorCode.IDENTITY_SETUP_ERROR, "The identity token provider gave no token for the signed-in user")
+                            stop(Stop.UNTIL_LOGIN, startedIn)
+                            return null
+                        }
+                    }
                 }
-                else -> return result
             }
         }
     }
 
-    private suspend fun askProvider(externalId: String): String? {
-        val provider = identityTokenProvider ?: return null
+    /** What the identity token provider gave when asked. */
+    private sealed interface ProviderAnswer {
+        class Token(val value: String) : ProviderAnswer
+
+        /** No provider, an answer of null, or a token that breaks the data rules (reported). */
+        data object NoToken : ProviderAnswer
+
+        /** It threw (reported by type) or didn't answer in time: it may have one when asked later. */
+        data object Failed : ProviderAnswer
+    }
+
+    private suspend fun askProvider(externalId: String): ProviderAnswer {
+        val provider = identityTokenProvider ?: return ProviderAnswer.NoToken
         val askedIn = synchronized(lock) { tokenGeneration }
         val answer = try {
-            withTimeoutOrNull(IDENTITY_TOKEN_TIMEOUT_MILLIS) { provider.identityToken(externalId) }
+            // Wrapped, so a timeout (null) differs from a provider that answers null.
+            withTimeoutOrNull(IDENTITY_TOKEN_TIMEOUT_MILLIS) { Result.success(provider.identityToken(externalId)) } ?: return ProviderAnswer.Failed
         } catch (error: CancellationException) {
-            // Only the SDK's own cancellation ends the run; a provider's own timeout counts as no token.
+            // Only the SDK's own cancellation ends the run; a provider's own cancellation counts as a failure.
             if (!currentCoroutineContext().isActive) throw error
-            null
+            return ProviderAnswer.Failed
         } catch (error: Exception) {
-            null
-        }
-        val token = answer?.let {
-            try {
-                DataRules.identityToken(it)
-            } catch (invalid: InvalidArgument) {
-                reporter.report(invalid)
-                null
-            }
+            // Only the type: the provider's own error can hold its credentials, such as a request's Authorization header.
+            reporter.report(ErrorCode.IDENTITY_SETUP_ERROR, "The identity token provider failed with ${error.javaClass.simpleName}")
+            return ProviderAnswer.Failed
+        }.getOrNull() ?: return ProviderAnswer.NoToken
+        val token = try {
+            DataRules.identityToken(answer)
+        } catch (invalid: InvalidArgument) {
+            reporter.report(invalid)
+            return ProviderAnswer.NoToken
         }
         // A token asked for before a user or scope change belongs to what was left: it may go with the request
         // it was asked for, but it's never kept for the next one, which can go to another backend.
-        if (token != null) synchronized(lock) { if (tokenGeneration == askedIn) identityTokens[externalId] = token }
-        return token
+        synchronized(lock) { if (tokenGeneration == askedIn) identityTokens[externalId] = token }
+        return ProviderAnswer.Token(token)
     }
 
     private fun identityErrorCode(body: String): String? = try {
@@ -423,6 +452,12 @@ internal class SyncEngine(
                 // A redirect is never followed, so the secret stays with the configured host.
                 reporter.report(ErrorCode.REQUEST_REFUSED, "The service redirected the request; check the base URL")
                 stop(Stop.UNTIL_INITIALIZE, startedIn)
+                false
+            }
+            // Identity refusals were handled in put(), so this one came from something in between, such as a proxy or firewall.
+            401, 403 -> {
+                reporter.report(ErrorCode.ACCESS_DENIED, "The service answered ${response.status} without an identity error; check for a proxy or firewall in between. The SDK sends again later")
+                scheduleCatchUp(null)
                 false
             }
             else -> {
@@ -613,5 +648,6 @@ internal class SyncEngine(
         const val RECIPIENT = "recipient"
         const val DEVICE_PROPERTIES = "device_properties"
         const val EMPTY_OBJECT = "{}"
+        val IDENTITY_ERROR_CODES = setOf("identity_mismatch", "identity_token_expired", "identity_token_required", "identity_token_invalid")
     }
 }
