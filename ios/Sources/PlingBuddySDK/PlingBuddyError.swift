@@ -34,7 +34,7 @@ enum ErrorCode: String {
   case storageError = "storage_error"
   case permissionError = "permission_error"
 
-  var isTransient: Bool { self == .unreachable || self == .serverError || self == .rateLimited }
+  var isTransient: Bool { self == .unreachable || self == .serverError || self == .accessDenied || self == .rateLimited }
 }
 
 /// Data an app passed in that breaks a data rule; `field` is its API name.

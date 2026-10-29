@@ -292,7 +292,7 @@ A reported error never carries a credential: no URL, installation id, secret, pu
 | `unsupported_platform` | false | Framework SDKs only: a platform without a native SDK (web, desktop). |
 | `unreachable` | true | No network, or a timeout. |
 | `server_error` | true | A 5xx, or another answer the spec doesn't name. |
-| `access_denied` | false | A `401` or `403` without an identity `error_code`, which comes from something between the device and the service, such as a proxy or firewall. The catch-up sends again. |
+| `access_denied` | true | A `401` or `403` without an identity `error_code`, which comes from something between the device and the service, such as a proxy or firewall. The catch-up sends again. Transient because the app can't fix the user's network, and each catch-up would report it again. |
 | `rate_limited` | true | A 429. |
 | `invalid_application` | false | The backend doesn't know the application id. |
 | `field_refused` | false | The backend refused a field. When the refusal named a field the `PUT` carried, it was dropped; otherwise it's only named as possibly wrong (*Refusals*). |

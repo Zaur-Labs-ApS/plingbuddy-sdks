@@ -111,15 +111,19 @@ final class BrainTests: XCTestCase {
       store: store, queue: queue, platform: FakePlatform(given: nil, clock: clock, activity: activity),
       client: BackendClient(transport: FakeBackend(activity: activity), clock: clock), reporter: ErrorReporter(post: { $0() }),
       clock: clock)
+    let loginStarted = DispatchSemaphore(value: 0)
     let loggedIn = DispatchSemaphore(value: 0)
     let loginWaited = Flag()
 
     DispatchQueue.global().async {
       _ = loading.wait(timeout: .now() + 5)
       DispatchQueue.global().async {
+        loginStarted.signal()
         brain.login("user-2", identityToken: nil)
         loggedIn.signal()
       }
+      // The window starts when the login does, so a slow thread start can't pass for a wait on the lock.
+      _ = loginStarted.wait(timeout: .now() + 5)
       if loggedIn.wait(timeout: .now() + 0.3) == .timedOut { loginWaited.set() } else { loggedIn.signal() }
       release.signal()
     }

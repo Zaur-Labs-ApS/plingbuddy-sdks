@@ -596,9 +596,9 @@ files["refusals"] += [
     ),
     scenario(
         "a-forbidden-answer-without-an-identity-error-is-access-denied",
-        "A 401 or 403 without an identity error_code, such as a proxy's 403 page, is reported as access_denied, not as a server error, and sent again by the catch-up.",
+        "A 401 or 403 without an identity error_code, such as a proxy's 403 page, is reported as a transient access_denied, not as a server error, and sent again by the catch-up.",
         [call("initialize"), {"advance": 30000}],
-        {"puts": [put(1), put(2)], "errors": [{"code": "access_denied"}], "state": {"accepted": True}},
+        {"puts": [put(1), put(2)], "errors": [{"code": "access_denied", "transient": True}], "state": {"accepted": True}},
         given={"backend": {"answers": [answer("put", 403, body="<html>Forbidden</html>")]}},
     ),
 ]

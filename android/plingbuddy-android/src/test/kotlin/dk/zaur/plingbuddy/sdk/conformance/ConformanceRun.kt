@@ -373,6 +373,7 @@ internal class ConformanceRun(private val context: Context, private val scenario
             val entry = expected.getJSONObject(index)
             assertEquals(entry.getString("code"), errors[index].code, "$name: error $index: ${errors[index]}")
             if (entry.has("field")) assertEquals(entry.optStringOrNull("field"), errors[index].field, "$name: error $index field")
+            if (entry.has("transient")) assertEquals(entry.getBoolean("transient"), errors[index].transient, "$name: error $index transient")
         }
     }
 

@@ -32,7 +32,8 @@ Send a test from the dashboard (*Send test now* to the device's test devices) fo
 
 ## State and edge cases
 
-- [ ] Restart the device and let a push arrive before the first unlock (Android direct boot, iOS protected data). After unlocking, the app's calls from that launch reach the service, and the installation is the same one.
+- [ ] iOS: restart the device and let a push arrive before the first unlock (protected data). After unlocking, the app's calls from that launch reach the service, and the installation is the same one.
+- [ ] Android: restart the device and send a push before the first unlock. The SDK's messaging service isn't direct boot aware, so nothing shows until the unlock; then it shows once, and the installation is the same one.
 - [ ] Airplane mode: events wait, and are sent when the network is back.
 - [ ] Android: a backup and restore, or a device-to-device transfer, to a second phone starts a new installation there, never a shared one.
 

@@ -158,7 +158,13 @@ internal class BrainTest {
 
         val initializing = thread { brain.initialize(Configuration(applicationId = "app-1"), null, null, null) }
         loading.await(5, TimeUnit.SECONDS)
-        val loggingIn = thread { brain.login("user-2", null) }
+        val loginStarted = CountDownLatch(1)
+        val loggingIn = thread {
+            loginStarted.countDown()
+            brain.login("user-2", null)
+        }
+        // The window starts when the login does, so a slow thread start can't pass for a wait on the lock.
+        loginStarted.await(5, TimeUnit.SECONDS)
         loggingIn.join(300)
         val loginWaited = loggingIn.isAlive
         release.countDown()
