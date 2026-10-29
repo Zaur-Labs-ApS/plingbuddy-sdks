@@ -1,14 +1,20 @@
-# CLAUDE.md
+---
+paths:
+  - "android/**"
+  - "spec/**"
+---
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this directory.
+# The Android SDK (`android/`)
 
-The PlingBuddy Android SDK: the Kotlin brain that registers a device with PlingBuddy (the notification service Zaur Labs hosts), keeps it in sync, sends its events, and shows the service's push notifications. Framework SDKs (Flutter in `../flutter`) are translation layers over its `Bridge`. The behaviour it implements is specified in `../spec/` (`api.md`, `bridge.md`, `event-queue.md`, the conformance scenarios), and the design in `../docs/design/native-brain.md`. The iOS SDK in `../ios` has the same modules under the same names; review the two side by side.
+Guidance for Claude Code when working on the Android SDK in `android/`, or on `spec/`, which it implements. Commands run from `android/`, and paths are relative to it, except those that start with a top-level folder of the repository (`spec/`, `docs/`, `android/`, `ios/`, `flutter/`).
+
+The PlingBuddy Android SDK: the Kotlin brain that registers a device with PlingBuddy (the notification service Zaur Labs hosts), keeps it in sync, sends its events, and shows the service's push notifications. Framework SDKs (Flutter in `flutter/`) are translation layers over its `Bridge`. The behaviour it implements is specified in `spec/` (`api.md`, `bridge.md`, `event-queue.md`, the conformance scenarios), and the design in `docs/design/native-brain.md`. The iOS SDK in `ios/` (guidance in `.claude/rules/ios.md`) has the same modules under the same names; review the two side by side.
 
 The code was copied from `flutter/android` when the brain moved to native code. Its history before that is found with `git log --follow -C --find-copies-harder -- <file>`.
 
 ## Commands
 
-All from this directory.
+All from `android/`.
 
 ```sh
 ./gradlew :plingbuddy-android:testDebugUnitTest                       # all unit tests, conformance included
@@ -22,7 +28,7 @@ All from this directory.
 - A build needs the Android SDK: `ANDROID_HOME`, or a gitignored `local.properties` with `sdk.dir=...`.
 - `./gradlew` writes to `~/.gradle`, which the Claude Code sandbox refuses, so it runs outside the sandbox.
 - The Gradle wrapper pins `distributionSha256Sum`. When bumping Gradle, take the new value from `https://services.gradle.org/distributions/gradle-<version>-all.zip.sha256` and run `./gradlew wrapper --gradle-version <version> --distribution-type all --gradle-distribution-sha256-sum <sum>`.
-- The Android Gradle Plugin and Kotlin versions in `build.gradle.kts` match the Flutter example's (`../flutter/example/android/settings.gradle.kts`), which includes this build; change them together.
+- The Android Gradle Plugin and Kotlin versions in `build.gradle.kts` match the Flutter example's (`flutter/example/android/settings.gradle.kts`), which includes this build; change them together.
 - The example's `applicationId` is the Flutter example's, `dk.zaur.notification_backend_example`, so the same local `google-services.json` (kept out of git) gives it real tokens. The two examples replace each other on a device.
 - The example applies the google-services plugin only when `example/google-services.json` exists, so CI and clones still build; the SDK then gets no FCM token.
 - **A local backend sees the emulator's requests with the host `10.0.2.2`.** Unless its `ALLOWED_HOSTS` has it, Django answers `400` (`DisallowedHost`), which the SDK reports as `request_refused` and stops until the next `initialize`. Either add it there, or run `adb reverse tcp:8000 tcp:8000` and use `-PbackendUrl=http://localhost:8000/`.
@@ -61,7 +67,7 @@ All from this directory.
 
 **Backend client** (`BackendClient.kt`, `HttpTransport.kt`): a 20 s timeout per attempt; a network error, timeout, 502, 503 or 504 is retried after 0.5 s and 2 s. A 429 pauses its `Budget` (`REGISTRATION` or `EVENTS`) until `Retry-After` (whole seconds, default 60 s, kept within 1 s to 1 h); a pause ends at its deadline, and a shorter wait never cuts a longer one short. `UrlConnectionTransport` never follows redirects, and a timeout or cancellation closes the connection, because interrupting the thread doesn't end a blocked `HttpURLConnection` read.
 
-**Events:** the queue's format is in `../spec/event-queue.md`, and only there.
+**Events:** the queue's format is in `spec/event-queue.md`, and only there.
 - `EventQueue` keeps one file per event in `noBackupFilesDir/plingbuddy_events/`.
 - `EventReporter` is the one-shot sender of the messaging service, the dismiss receiver and taps: it queues, then sends once on `nativeReportExecutor`.
 - `QueuedEventSender` is the brain's retrying sender. It runs after every run of the sync loop, one round at a time; a request during a round gives exactly one more.
@@ -104,7 +110,7 @@ All from this directory.
 ## Testing patterns
 
 - Tests run under Robolectric at `sdk = [33]` (JUnit 4 through the vintage engine), with hand-written fakes at the boundaries (`FakeTransport`, `FakeBackend`, `FakePlatform`), no mocking library.
-- **Conformance** (`conformance/`): `ConformanceTest` is a `ParameterizedRobolectricTestRunner` over every scenario in `../spec/conformance/*.json`. Gradle passes the directory as the `plingbuddy.conformance.dir` system property, with `inputs.dir`, so a changed scenario reruns.
+- **Conformance** (`conformance/`): `ConformanceTest` is a `ParameterizedRobolectricTestRunner` over every scenario in `spec/conformance/*.json`. Gradle passes the directory as the `plingbuddy.conformance.dir` system property, with `inputs.dir`, so a changed scenario reruns.
   - Scenario names are found by regex, because org.json only works inside the sandbox. Each run checks that its scenario has that name, so a `"name"` key elsewhere in a file fails loudly instead of shifting the scenarios, and a file where none are found fails too.
   - `ConformanceRun` drives the real `Brain` on a `StandardTestDispatcher`: `runCurrent()` settles and `advanceTimeBy` moves the clock.
   - It uses `FakeBackend`, a model of the installations API with scripted and held answers, and `FakePlatform`.
@@ -124,7 +130,7 @@ All from this directory.
 
 Deliberate choices that reviews shouldn't raise again.
 
-- The design's own trade-offs (`../docs/design/native-brain.md` section 11):
+- The design's own trade-offs (`docs/design/native-brain.md` section 11):
   - The identity token is in memory only, so a relaunch needs the provider.
   - A field the backend refuses is dropped and only reported.
   - The device can't check the tag limit across devices; the backend refuses a call past it.

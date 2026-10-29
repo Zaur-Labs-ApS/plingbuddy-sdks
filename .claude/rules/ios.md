@@ -1,15 +1,22 @@
-# CLAUDE.md
+---
+paths:
+  - "ios/**"
+  - "Package.swift"
+  - "spec/**"
+---
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this directory.
+# The iOS SDK (`ios/`)
 
-The PlingBuddy iOS SDK: the Swift brain that registers a device with PlingBuddy (the notification service Zaur Labs hosts), keeps it in sync and sends its events, plus the helper for the app's Notification Service Extension. Framework SDKs (Flutter in `../flutter`) are translation layers over its `Bridge`.
-- **What it implements** is specified in `../spec/` (`api.md`, `bridge.md`, `event-queue.md`, the conformance scenarios), and the design in `../docs/design/native-brain.md`.
-- **The Android SDK** in `../android` has the same modules under the same names; review the two side by side.
+Guidance for Claude Code when working on the iOS SDK in `ios/` and the root `Package.swift`, or on `spec/`, which it implements. Paths are relative to `ios/`, except those that start with a top-level folder or file of the repository (`spec/`, `docs/`, `android/`, `ios/`, `flutter/`, `Package.swift`).
+
+The PlingBuddy iOS SDK: the Swift brain that registers a device with PlingBuddy (the notification service Zaur Labs hosts), keeps it in sync and sends its events, plus the helper for the app's Notification Service Extension. Framework SDKs (Flutter in `flutter/`) are translation layers over its `Bridge`.
+- **What it implements** is specified in `spec/` (`api.md`, `bridge.md`, `event-queue.md`, the conformance scenarios), and the design in `docs/design/native-brain.md`.
+- **The Android SDK** in `android/` (guidance in `.claude/rules/android.md`) has the same modules under the same names; review the two side by side.
 - **History:** the code was copied from `flutter/ios` when the brain moved to native code. Its history before that is found with `git log --follow -C --find-copies-harder -- <file>`.
 
 ## Commands
 
-The Swift package's manifest is `../Package.swift` (Swift Package Manager reads one only at the repository root), with its targets in `Sources/` and `Tests/` here. From the repository root:
+The Swift package's manifest is the root `Package.swift` (Swift Package Manager reads one only at the repository root), with its targets in `ios/Sources/` and `ios/Tests/`. From the repository root:
 
 ```sh
 xcrun simctl bootstatus <simulator id> -b
@@ -20,7 +27,7 @@ xcodebuild build -scheme PlingBuddySDK -destination 'generic/platform=iOS Simula
 xcodebuild build -scheme PlingBuddyExtension -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/DerivedData APPLICATION_EXTENSION_API_ONLY=YES
 ```
 
-The example app builds with CocoaPods, from `example/`:
+The example app builds with CocoaPods, from `ios/example/`:
 
 ```sh
 pod install
@@ -54,7 +61,7 @@ xcodebuild build -workspace PlingBuddyExample.xcworkspace -scheme PlingBuddyExam
 
 ## Architecture
 
-The modules mirror the Android SDK's; `../android/CLAUDE.md` describes each.
+The modules mirror the Android SDK's; `.claude/rules/android.md` describes each.
 
 **Swift specifics:**
 
@@ -94,7 +101,7 @@ The modules mirror the Android SDK's; `../android/CLAUDE.md` describes each.
 
 ## Testing patterns
 
-- **Conformance:** `ConformanceTests` runs every scenario in `../spec/conformance/*.json` (found from `#filePath`) in one test method, failing per scenario with its name. It fails when it finds no scenario files, or a file without scenarios.
+- **Conformance:** `ConformanceTests` runs every scenario in `spec/conformance/*.json` (found from `#filePath`) in one test method, failing per scenario with its name. It fails when it finds no scenario files, or a file without scenarios.
   - `ConformanceRun` drives the real `Brain` on the main actor, with `FakeBackend`, `FakePlatform` and `FakeClock`, all isolated to the main actor.
   - **Settling:** the runner yields on the main actor and wakes due sleepers until 60 yields in a row see no `Activity`. Every fake counts what it does, so a fake that does work off the main actor would end the settling too early.
   - **Relaunch:** it drops the ended process's sleepers and held requests unwoken.
@@ -109,7 +116,7 @@ The modules mirror the Android SDK's; `../android/CLAUDE.md` describes each.
 
 Deliberate choices that reviews shouldn't raise again.
 
-- The design's own trade-offs (`../docs/design/native-brain.md` section 11):
+- The design's own trade-offs (`docs/design/native-brain.md` section 11):
   - The identity token is in memory only, so a relaunch needs the provider.
   - A field the backend refuses is dropped and only reported.
   - The device can't check the tag limit across devices; the backend refuses a call past it.

@@ -19,7 +19,7 @@ Pull requests to `main` run `.github/workflows/unittests.yml`:
 - **Android:** the Android SDK's tests and example, and the Flutter plugin's Android tests.
 - **iOS:** the Swift package's tests and builds, and the Flutter plugin's iOS tests on a simulator.
 
-Commands for running them locally are in each SDK's `CLAUDE.md`.
+Commands for running them locally are in each SDK's guide for Claude Code, in `.claude/rules/` (`android.md`, `ios.md`, `flutter.md`).
 
 ## License
 

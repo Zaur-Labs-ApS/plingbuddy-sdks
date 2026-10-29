@@ -6,12 +6,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Client SDKs for PlingBuddy, the notification service hosted by Zaur Labs, one directory per platform or framework. `README.md` is the overview and `LICENSE` is MIT (Zaur Labs ApS).
 
-The brain lives in the native SDKs (`docs/design/native-brain.md`): `spec/` holds the shared API, bridge and event queue specs and the conformance scenarios, `android/` the Android SDK, and `ios/` the iOS SDK, whose Swift package manifest is the root `Package.swift` (each with its own `CLAUDE.md` and `README.md`). `flutter/` is the PlingBuddy Flutter SDK, the Flutter plugin `plingbuddy`, a translation layer over them:
+The brain lives in the native SDKs (`docs/design/native-brain.md`): `spec/` holds the shared API, bridge and event queue specs and the conformance scenarios, `android/` the Android SDK, and `ios/` the iOS SDK, whose Swift package manifest is the root `Package.swift` (each with its own `README.md`, and its Claude Code guidance in `.claude/rules/android.md` and `.claude/rules/ios.md`). `flutter/` is the PlingBuddy Flutter SDK, the Flutter plugin `plingbuddy`, a translation layer over them:
 - Dart in `lib/` (public API in `plingbuddy.dart`, types in `lib/src/`), forwarding each call to the native `Bridge`.
 - The channel to the Android SDK in `android/`, and to the iOS SDK in `ios/` (CocoaPods only for now; the plugin's sources stay in SPM's layout, `ios/plingbuddy/Sources/plingbuddy/`).
 - The example app in `example/`, which wires the SDKs in from this repository.
 
-The plugin has its own `README.md` (user docs, including the privacy disclosures) and `CLAUDE.md` (commands and architecture).
+The plugin has its own `README.md` (user docs, including the privacy disclosures), and its commands and architecture are in `.claude/rules/flutter.md`.
 
 ## The backend
 
@@ -109,6 +109,8 @@ The Flutter and Android jobs can run locally with [act](https://github.com/nekto
 ## Claude Code settings
 
 `.claude/settings.json` enables the Bash sandbox and has no hooks. Its network proxy refuses SSH to GitHub, so `git push` has to run outside the sandbox.
+
+Each SDK's guidance (commands, architecture, testing patterns, accepted trade-offs) is a rule in `.claude/rules/`, loaded when Claude Code works on matching files through its `paths` frontmatter: `android.md` for `android/**` and `spec/**`, `ios.md` for `ios/**`, `Package.swift` and `spec/**`, `flutter.md` for `flutter/**`. Keep each rule current as its SDK changes, and widen its `paths` when files elsewhere start belonging to it. A path in a rule is relative to its SDK's directory unless it starts with a top-level folder of the repository.
 
 ## Kept out of git
 

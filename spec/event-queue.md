@@ -1,6 +1,6 @@
 # Event queue
 
-The on-device queue of notification and device events waiting to be sent to `POST sdk/v1/events/notifications/` and `POST sdk/v1/events/devices/`. Both native SDKs keep it in the same format, and on iOS the app and its Notification Service Extension share it. This file is the only description of the format; the SDKs' `CLAUDE.md` files point here.
+The on-device queue of notification and device events waiting to be sent to `POST sdk/v1/events/notifications/` and `POST sdk/v1/events/devices/`. Both native SDKs keep it in the same format, and on iOS the app and its Notification Service Extension share it. This file is the only description of the format; the SDKs' rules in `.claude/rules/` point here.
 
 ## Where it lives
 

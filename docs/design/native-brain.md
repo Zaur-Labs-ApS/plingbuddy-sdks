@@ -46,10 +46,11 @@ Repo layout:
 Package.swift      the iOS SDK's Swift package `PlingBuddySDK` (SwiftPM reads a manifest only at the repo
                    root); its targets, including the test target, point into ios/
 spec/              api.md, bridge.md, event-queue.md, conformance/*.json: the single source of truth
-android/           the Android SDK: library module :plingbuddy-android, example app, tests, CLAUDE.md, README
-ios/               the iOS SDK: Sources/, Tests/, two podspecs, example app, CLAUDE.md, README
+android/           the Android SDK: library module :plingbuddy-android, example app, tests, README
+ios/               the iOS SDK: Sources/, Tests/, two podspecs, example app, README
 flutter/           the Flutter plugin, as a translation layer
 docs/design/       this doc
+.claude/rules/     android.md, ios.md, flutter.md: each SDK's guidance for Claude Code, loaded by path
 ```
 
 **Names.** No native pod, SPM product, target or module may equal `plingbuddy` or `plingbuddy_extension` ignoring case. The Flutter plugin keeps the name `plingbuddy`, and macOS's default file system ignores case, so two such pods would share build directories.
@@ -432,7 +433,7 @@ The phases run one after the other.
 4. the platform glue;
 5. the example, README and CLAUDE.md.
 
-**Why copy, then delete in phase 3.** Until phase 3, Flutter keeps running on its own untouched native code, so it stays green without any effort. Wiring the plugin to the SDKs earlier would put two FCM services in one app, and the extension would read a state file the old plugin doesn't write. The history of the copied files is found with `git log --follow -C --find-copies-harder`, which the native CLAUDE.md files say.
+**Why copy, then delete in phase 3.** Until phase 3, Flutter keeps running on its own untouched native code, so it stays green without any effort. Wiring the plugin to the SDKs earlier would put two FCM services in one app, and the extension would read a state file the old plugin doesn't write. The history of the copied files is found with `git log --follow -C --find-copies-harder`, which the Android and iOS rules in `.claude/rules/` say.
 
 **A scenario that turns out wrong** is fixed in `spec/` in its own commit. If the fix changes behaviour this doc describes, it goes through the living-doc rule (9.1) first.
 

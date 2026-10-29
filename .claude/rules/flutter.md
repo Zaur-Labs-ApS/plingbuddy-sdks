@@ -1,12 +1,17 @@
-# CLAUDE.md
+---
+paths:
+  - "flutter/**"
+---
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+# The Flutter SDK (`flutter/`)
 
-The PlingBuddy Flutter SDK, plugin `plingbuddy`: a translation layer over the native SDKs in `../android` and `../ios`, which hold the brain (state, sync, events, notifications). Dart holds no state, does no HTTP and runs no timers; each call becomes a command of the native `Bridge` (`../spec/bridge.md`). What the SDK does is specified in `../spec/` and described in the native `CLAUDE.md` files; the design is `../docs/design/native-brain.md`. The README is the user-facing overview. See the repo-root `CLAUDE.md` for CI, Claude Code settings and the backend repo.
+Guidance for Claude Code when working on the Flutter plugin in `flutter/`. Commands run from `flutter/`, and paths are relative to it, except those that start with a top-level folder of the repository (`spec/`, `docs/`, `android/`, `ios/`, `flutter/`) and the relative paths inside quoted build settings.
+
+The PlingBuddy Flutter SDK, plugin `plingbuddy`: a translation layer over the native SDKs in `android/` and `ios/`, which hold the brain (state, sync, events, notifications). Dart holds no state, does no HTTP and runs no timers; each call becomes a command of the native `Bridge` (`spec/bridge.md`). What the SDK does is specified in `spec/` and described in `.claude/rules/android.md` and `.claude/rules/ios.md`; the design is `docs/design/native-brain.md`. The README is the user-facing overview. See the repo-root `CLAUDE.md` for CI, Claude Code settings and the backend repo.
 
 ## Commands
 
-All from this directory unless noted.
+All from `flutter/` unless noted.
 
 ```sh
 flutter pub get && (cd example && flutter pub get)
@@ -16,7 +21,7 @@ flutter test                                      # the translation tests
 (cd example && flutter test integration_test)     # needs a device/simulator
 ```
 
-Android plugin tests (Robolectric, JUnit 4 via the vintage engine), with the SDK built from `../android` through the example's composite build:
+Android plugin tests (Robolectric, JUnit 4 via the vintage engine), with the SDK built from `android/` through the example's composite build:
 
 ```sh
 (cd example && flutter build apk --config-only --debug)
@@ -24,7 +29,7 @@ Android plugin tests (Robolectric, JUnit 4 via the vintage engine), with the SDK
 ```
 
 - Gradle needs JDK 17 or 21 (CI uses 17); it fails on JDK 25 with only the version number as its error. Point `JAVA_HOME` at one, e.g. Android Studio's `/Applications/Android Studio.app/Contents/jbr/Contents/Home`.
-- The included SDK build needs `ANDROID_HOME` or a gitignored `../android/local.properties`.
+- The included SDK build needs `ANDROID_HOME` or a gitignored `android/local.properties`.
 
 iOS plugin tests (XCTest in `example/ios/RunnerTests`, which `@testable import`s the plugin):
 
@@ -64,7 +69,7 @@ cd example && flutter run \
 The SDKs aren't published yet, and a podspec can't depend on a path nor a plugin's Gradle file include a project, so the host app wires them in; the example does:
 - **Android:** the plugin depends on `dk.zaur:plingbuddy-android` (`api`, so apps can call `PlingBuddyMessaging.handleMessage`). `example/android/settings.gradle.kts` does `includeBuild("../../../android")`, which substitutes it by group and project name. The SDK's manifest brings the permissions, the messaging service, the permission activity and the dismiss receiver; the plugin's manifest is empty.
 - **iOS:** the plugin's podspec depends on `PlingBuddySDK`, and the example's Podfile adds `PlingBuddySDK` and `PlingBuddyExtension` with `:path => '../../../ios'`, the extension pod also in the `NotificationService` block, outside `Runner`, so the extension never links Flutter.
-- **CocoaPods only** until the release project: a local Swift package's identity is its folder name, which differs per worktree, and Flutter reaches plugins through symlinks. The release project brings SPM back with the root package by URL. The plugin's sources stay in SPM's layout (`ios/plingbuddy/Sources/plingbuddy/`) for that.
+- **CocoaPods only** until the release project: a local Swift package's identity is its folder name, which differs per worktree, and Flutter reaches plugins through symlinks. The release project brings SPM back with the root package by URL. The plugin's sources stay in SPM's layout (`flutter/ios/plingbuddy/Sources/plingbuddy/`) for that.
 - The SDK pods ship the privacy manifests; the plugin collects nothing itself and has none.
 
 ## Architecture
@@ -75,8 +80,8 @@ The SDKs aren't published yet, and a podspec can't depend on a path nor a plugin
   - The channel state is static: the SDK is one per process. `dispose()` cancels the event subscription; the bridge buffers events until the next call listens again.
   - On web and desktop every call reports `unsupported_platform` and answers its default, without touching the channel.
 - **One listener, many engines.** The bridge has one event listener per process, but each Flutter engine (a background isolate's from workmanager and the like too) has its own plugin instance. Both plugins keep the listening instances in a static list, oldest first, and give the listener to the oldest: a later engine can't take the identity token requests away from the UI isolate, whose `initialize` set the provider. When it cancels or its engine detaches (Android `onDetachedFromEngine`, iOS `detachFromEngine(for:)`), the next one takes over; with none, the bridge buffers. Flutter calls plugins on the main thread only, so the list needs no lock.
-- **Android** (`android/.../PlingBuddyPlugin.kt`): the method channel runs `Bridge.shared(context).handle`, the event channel listens as above, and taps go to `PlingBuddy.handleIntent` from `onAttachedToActivity` (a tap that started the app) and `onNewIntent` (returning false, so others still get it). A config-change reattach hands over the same intent, whose extra the SDK removed already.
-- **iOS** (`ios/plingbuddy/Sources/plingbuddy/PlingBuddyPlugin.swift`, `@MainActor`, with `nonisolated` entry points wrapped in `MainActor.assumeIsolated`): the channels go to `Bridge.shared`, and the plugin registers as an application delegate to forward the APNs callbacks to `PlingBuddy.didRegisterForRemoteNotifications`/`didFailToRegisterForRemoteNotifications`.
+- **Android** (`flutter/android/.../PlingBuddyPlugin.kt`): the method channel runs `Bridge.shared(context).handle`, the event channel listens as above, and taps go to `PlingBuddy.handleIntent` from `onAttachedToActivity` (a tap that started the app) and `onNewIntent` (returning false, so others still get it). A config-change reattach hands over the same intent, whose extra the SDK removed already.
+- **iOS** (`flutter/ios/plingbuddy/Sources/plingbuddy/PlingBuddyPlugin.swift`, `@MainActor`, with `nonisolated` entry points wrapped in `MainActor.assumeIsolated`): the channels go to `Bridge.shared`, and the plugin registers as an application delegate to forward the APNs callbacks to `PlingBuddy.didRegisterForRemoteNotifications`/`didFailToRegisterForRemoteNotifications`.
 - **iOS notification delegate.** `register(with:)` calls `PlingBuddy.installNotificationDelegate(leavingAlone:)` at launch, so a launch tap reaches the SDK, leaving a `FlutterAppLifeCycleProvider` (`FlutterAppDelegate`) in place: it passes every call to every plugin registered with `addApplicationDelegate`, so wrapping it would deliver each call twice and could loop (flutterfire#4026). The plugin's own `userNotificationCenter(...)` methods answer through `PlingBuddy.handleWillPresent`/`handleDidReceive`, only while `center.delegate` is a provider (so not for calls the SDK's delegate forwarded on to it) and only on `notificationDelegateInstance`, so several engines don't answer twice. That's the first registered instance; it's weak, because `FlutterAppDelegate` holds plugins weakly, so when its engine is gone the first live instance asked takes over.
   - A tap that launches a scene-based app also arrives in `scene(_:willConnectTo:options:)` (the plugin registers with `addSceneDelegate`), possibly before any delegate is set; the plugin passes it to `handleDidReceive`, and the SDK reports a response once. It returns false, so other plugins still get the connection.
   - **Push SDKs that take over the delegate.** `firebase_messaging` (checked in 15.2.10, `FLTFirebaseMessagingPlugin.m`) replaces the center's delegate on `UIApplicationDidFinishLaunchingNotification`, unless it's a `FlutterAppLifeCycleProvider`, keeps ours as its original and forwards every `willPresent` to it. Its own notifications then reach the SDK's delegate, which hides them. The README documents the AppDelegate setup instead: the app makes its `FlutterAppDelegate` the delegate before the plugins register (so neither wrapper installs) and overrides `willPresent`/`didReceive` to call `handleWillPresent`/`handleDidReceive` first and `super` for the rest.
@@ -85,7 +90,7 @@ The SDKs aren't published yet, and a podspec can't depend on a path nor a plugin
 ## Testing patterns
 
 - **Dart** (`test/plingbuddy_test.dart`): one parametrized test over the command table (each call's command and JSON arguments, and its decoded answer), plus refused commands, events, the identity token round trip and unsupported platforms. The native side is faked at the channels with `setMockMethodCallHandler` and `setMockStreamHandler`; `tearDown` disposes and pumps, so the event stream's cancel reaches the fake before the next test installs its own. `debugDefaultTargetPlatformOverride` sets the platform; reset it before asserting. The example's widget test fakes the same channels.
-- **Kotlin** (`android/src/test`) and **Swift** (`example/ios/RunnerTests`) run the real native SDK behind the plugin, never initialized, and check what comes out of the channels: a command's JSON answer or error code, an `error` event as `[name, payload]`, and the platform hooks (Android taps; iOS which plugin answers passed-on delegate calls). Robolectric runs at `sdk = [33]`; Mockito mocks only Flutter's bindings.
+- **Kotlin** (`flutter/android/src/test`) and **Swift** (`example/ios/RunnerTests`) run the real native SDK behind the plugin, never initialized, and check what comes out of the channels: a command's JSON answer or error code, an `error` event as `[name, payload]`, and the platform hooks (Android taps; iOS which plugin answers passed-on delegate calls). Robolectric runs at `sdk = [33]`; Mockito mocks only Flutter's bindings.
 
 ## Accepted trade-offs
 
