@@ -22,6 +22,7 @@ enum ErrorCode: String {
   case invalidArgument = "invalid_argument"
   case unreachable
   case serverError = "server_error"
+  case accessDenied = "access_denied"
   case rateLimited = "rate_limited"
   case invalidApplication = "invalid_application"
   case fieldRefused = "field_refused"

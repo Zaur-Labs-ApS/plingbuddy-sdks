@@ -103,4 +103,27 @@ internal class BrainTest {
             "app-1's token never goes to app-2",
         )
     }
+
+    @Test
+    fun aProviderThatFailsIsReportedByItsTypeOnly_andTheRequestGoesWithoutAToken() {
+        val application: Application = RuntimeEnvironment.getApplication()
+        val scheduler = TestCoroutineScheduler()
+        val clock = { scheduler.currentTime }
+        val queue = EventQueue(application, clock = clock)
+        val reported = mutableListOf<PlingBuddyError>()
+        val reporter = ErrorReporter { it.run() }.apply { listener = { reported += it } }
+        val store = StateStore(stateFile(application), queue, { "device-a" }, reporter)
+        val backend = FakeBackend()
+        val scope = CoroutineScope(StandardTestDispatcher(scheduler) + SupervisorJob())
+        val brain = Brain(store, queue, FakePlatform(null), BackendClient(backend, clock), reporter, scope, clock)
+        val failing = IdentityTokenProvider { throw IllegalStateException("Authorization: Bearer app-session-secret") }
+
+        brain.initialize(Configuration(applicationId = "app-1", identityTokenProvider = failing), "user-1", null, null)
+        scheduler.runCurrent()
+
+        val error = reported.single { it.code == "identity_setup_error" }
+        assertTrue("IllegalStateException" in error.message, "the app can tell what failed")
+        assertTrue(reported.none { "app-session-secret" in it.message }, "but not what it carried")
+        assertTrue(backend.requests.single { it.kind == "put" }.headers.keys.none { it.equals("Authorization", ignoreCase = true) })
+    }
 }

@@ -373,6 +373,8 @@ internal class SyncEngine(
             if (!currentCoroutineContext().isActive) throw error
             null
         } catch (error: Exception) {
+            // Only the type: the provider's own error can hold its credentials, such as a request's Authorization header.
+            reporter.report(ErrorCode.IDENTITY_SETUP_ERROR, "The identity token provider failed with ${error.javaClass.simpleName}; the request goes without a token")
             null
         }
         val token = answer?.let {
@@ -423,6 +425,12 @@ internal class SyncEngine(
                 // A redirect is never followed, so the secret stays with the configured host.
                 reporter.report(ErrorCode.REQUEST_REFUSED, "The service redirected the request; check the base URL")
                 stop(Stop.UNTIL_INITIALIZE, startedIn)
+                false
+            }
+            // Identity refusals were handled in put(), so this one came from something in between, such as a proxy or firewall.
+            401, 403 -> {
+                reporter.report(ErrorCode.ACCESS_DENIED, "The service answered ${response.status} without an identity error; check for a proxy or firewall in between. The SDK sends again later")
+                scheduleCatchUp(null)
                 false
             }
             else -> {

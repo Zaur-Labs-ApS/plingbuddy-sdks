@@ -414,6 +414,12 @@ final class SyncEngine {
       reporter.report(.requestRefused, "The service redirected the request; check the base URL")
       stopSync(.untilInitialize, startedIn: startedIn)
       return false
+    case 401, 403:
+      // Identity refusals were handled in put(), so this one came from something in between, such as a proxy or firewall.
+      reporter.report(
+        .accessDenied, "The service answered \(response.status) without an identity error; check for a proxy or firewall in between. The SDK sends again later")
+      scheduleCatchUp(nil)
+      return false
     default:
       reporter.report(.serverError, "The service answered \(response.status); the SDK sends again later")
       scheduleCatchUp(nil)

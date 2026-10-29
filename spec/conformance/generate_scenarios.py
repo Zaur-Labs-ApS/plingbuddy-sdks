@@ -569,9 +569,16 @@ files["refusals"] += [
     ),
     scenario(
         "an-unexpected-answer-is-caught-up",
-        "An answer the spec doesn't name, such as a proxy's 403 page, is sent again by the catch-up rather than stopping the sync.",
+        "An answer the spec doesn't name, such as a 418, is reported as server_error and sent again by the catch-up rather than stopping the sync.",
         [call("initialize"), {"advance": 30000}],
         {"puts": [put(1), put(2)], "errors": [{"code": "server_error"}], "state": {"accepted": True}},
+        given={"backend": {"answers": [answer("put", 418, body="I'm a teapot")]}},
+    ),
+    scenario(
+        "a-forbidden-answer-without-an-identity-error-is-access-denied",
+        "A 401 or 403 without an identity error_code, such as a proxy's 403 page, is reported as access_denied, not as a server error, and sent again by the catch-up.",
+        [call("initialize"), {"advance": 30000}],
+        {"puts": [put(1), put(2)], "errors": [{"code": "access_denied"}], "state": {"accepted": True}},
         given={"backend": {"answers": [answer("put", 403, body="<html>Forbidden</html>")]}},
     ),
 ]
