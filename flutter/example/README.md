@@ -2,10 +2,10 @@
 
 A small app for trying the PlingBuddy Flutter SDK (`plingbuddy`) against PlingBuddy, the notification service hosted by Zaur Labs.
 
-- It connects on start, without an external id.
+- It starts the SDK on launch, without an external id.
 - It asks for notification permission and shows the push token.
-- An "External id" field with "Sign in" and "Log out" buttons tries moving the device between users. If signing in fails, it says so and offers "Retry sign-in"; the plugin also tries again before its next write. A failed logout is shown the same way; tap "Log out" to retry it.
-- Errors are shown on screen, with a "Retry" button if connecting fails.
+- An "External id" field with "Sign in" and "Log out" buttons calls `login` and `logout`, which move the device between users.
+- The SDK never throws, so the screen shows what was asked for. Errors are printed in the debug console, and the SDK sends again by itself.
 
 ## Run it
 
@@ -26,6 +26,6 @@ flutter run \
 ## Tests
 
 ```sh
-flutter test                    # widget tests, with a fake backend and platform
+flutter test                    # widget tests, with the plugin's channels faked
 flutter test integration_test   # on a device or simulator, against the real plugin
 ```

@@ -54,8 +54,8 @@ internal class EventSenderTest {
     }
 
     @Test
-    fun send_isSentOn200_201And204() {
-        for (status in listOf(200, 201, 204)) {
+    fun send_isSentOnAny2xx_likeTheRetryingSender() {
+        for (status in listOf(200, 201, 202, 204)) {
             transport.status = status
 
             assertEquals(SendOutcome.SENT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))
@@ -78,7 +78,7 @@ internal class EventSenderTest {
 
     @Test
     fun send_isKeptOn5xxAndOtherStatuses() {
-        for (status in listOf(500, 502, 503, 404, 202)) {
+        for (status in listOf(500, 502, 503, 404, 302)) {
             transport.status = status
 
             assertEquals(SendOutcome.KEPT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))

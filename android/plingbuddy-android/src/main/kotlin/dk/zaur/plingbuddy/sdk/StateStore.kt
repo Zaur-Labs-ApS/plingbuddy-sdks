@@ -26,12 +26,16 @@ internal fun stateFile(context: Context): File = File(context.noBackupFilesDir, 
  *
  * @param readAnchor The device anchor (`ANDROID_ID`), or null if it can't be
  *   read yet. It stays on the device.
+ * @param isStorageUnlocked Whether the file's credential-encrypted storage can
+ *   be read: false in direct boot, before the user's first unlock, when the
+ *   file looks missing although it isn't.
  */
 internal class StateStore(
     private val file: File,
     private val queue: EventQueue,
     private val readAnchor: () -> String?,
     private val reporter: ErrorReporter,
+    private val isStorageUnlocked: () -> Boolean = { true },
 ) {
     /** What [load] found. */
     enum class LoadResult {
@@ -61,6 +65,7 @@ internal class StateStore(
      */
     fun load(): LoadResult = lock.withLock {
         if (state != null) return LoadResult.LOADED
+        if (!isStorageUnlocked()) return LoadResult.UNAVAILABLE
         val anchor = readAnchor() ?: return LoadResult.UNAVAILABLE
         if (!file.exists()) return LoadResult.MISSING
         val text = try {

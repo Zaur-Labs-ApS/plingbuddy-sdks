@@ -32,9 +32,9 @@ class NotificationCenterDelegateTests: XCTestCase {
     savedEvents = AppNotificationEvents.shared
     NotificationCenterDelegate.installed = nil
     NotificationCenterDelegate.leavesAlone = { _ in false }
-    ForegroundPresentation.showInForeground = nil
     directory = FileManager.default.temporaryDirectory
       .appendingPathComponent("plingbuddy_tests.\(UUID().uuidString)", isDirectory: true)
+    StoredForegroundChoice.use(nil, in: directory)
     queue = EventQueue(directory: directory)
     AppNotificationEvents.shared = AppNotificationEvents(
       queue: queue,
@@ -47,8 +47,18 @@ class NotificationCenterDelegateTests: XCTestCase {
     NotificationCenterDelegate.installed = savedDelegate
     NotificationCenterDelegate.leavesAlone = { _ in false }
     AppNotificationEvents.shared = savedEvents
-    ForegroundPresentation.showInForeground = nil
+    StoredForegroundChoice.restore()
     try? FileManager.default.removeItem(at: directory)
+  }
+
+  func testTheForegroundPresentationIsTheAppsStoredChoice() {
+    // No file: before the first initialize, or before the first unlock.
+    StoredForegroundChoice.use(nil, in: directory)
+    XCTAssertEqual(ForegroundPresentation.options, [])
+    StoredForegroundChoice.use(true, in: directory)
+    XCTAssertEqual(ForegroundPresentation.options, [.banner, .list, .sound, .badge])
+    StoredForegroundChoice.use(false, in: directory)
+    XCTAssertEqual(ForegroundPresentation.options, [])
   }
 
   /// The `event_type`s queued so far, once the background work is done,
@@ -109,7 +119,7 @@ class NotificationCenterDelegateTests: XCTestCase {
   }
 
   func testShowsTheServicesNotificationsWhenTheAppChoseThat() {
-    ForegroundPresentation.showInForeground = true
+    StoredForegroundChoice.use(true, in: directory)
 
     let answers = willPresent(serviceNotification, forwardAnswer: nil)
 
@@ -191,7 +201,7 @@ class NotificationCenterDelegateTests: XCTestCase {
   // MARK: - Helpers for apps with their own delegate
 
   func testHandleWillPresentAnswersOnlyForTheServicesNotifications() {
-    ForegroundPresentation.showInForeground = true
+    StoredForegroundChoice.use(true, in: directory)
     var options: [UNNotificationPresentationOptions] = []
 
     XCTAssertFalse(PlingBuddy.handleWillPresent(otherNotification) { options.append($0) })
@@ -219,5 +229,5 @@ private final class FakeDelegateHolder: NotificationDelegateHolding {
   weak var delegate: UNUserNotificationCenterDelegate?
 }
 
-/// A delegate the app set before the plugin registered.
+/// A delegate the app set before the SDK installed its own.
 private final class RecordingDelegate: NSObject, UNUserNotificationCenterDelegate {}

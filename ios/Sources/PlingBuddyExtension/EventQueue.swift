@@ -33,7 +33,6 @@ public struct QueuedEvent {
 /// Apple counts as a required-reason API. The directory is excluded from
 /// backups, so a restored device doesn't send another device's events.
 public final class EventQueue {
-  static let directoryName = "plingbuddy_events"
   public static let defaultCapacity = 1000
   public static let defaultMaxAge: TimeInterval = 30 * 24 * 60 * 60
   static let staleTemporaryFileAge: TimeInterval = 60

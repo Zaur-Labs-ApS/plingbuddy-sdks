@@ -31,8 +31,6 @@ public final class Record {
   public static let country = "country"
   public static let language = "language"
   public static let timezone = "timezone"
-  /// The fields the device's locale can fill in, in the order they're sent.
-  public static let localeFields = [country, language, timezone]
 
   /// `email`, `country`, `language` and `timezone`; an empty string clears one on the backend.
   public var fields: [String: RecordEntry] = [:]
@@ -43,19 +41,6 @@ public final class Record {
 
   /// Creates an empty record.
   public init() {}
-
-  /// Every entry, keyed like `fields.email`, `metadata.plan` or `tags.beta`.
-  public var entries: [(key: String, entry: RecordEntry)] {
-    fields.map { ("\(Self.fieldsKind).\($0.key)", $0.value) }
-      + metadata.map { ("\(Self.metadataKind).\($0.key)", $0.value) }
-      + tags.map { ("\(Self.tagsKind).\($0.key)", $0.value) }
-  }
-
-  /// Whether any entry still has to be sent.
-  public var isDirty: Bool { entries.contains { $0.entry.mark != 0 } }
-
-  /// How many tags have a value, which the backend allows at most 100 of.
-  public var tagCount: Int { tags.values.filter { !$0.isRemovedTag }.count }
 }
 
 /// What the backend accepted with the installation's last accepted `PUT`, to
@@ -133,49 +118,10 @@ public final class State {
 
 }
 
-/// Turns a `State` into the state file's JSON and back.
+/// Reads a `State` from the state file's JSON; the SDK's `StateStore` holds the writer.
 public enum StateCodec {
   /// The state file's schema version; a file with another is set aside as corrupt.
   public static let version = 1
-
-  /// The state file's JSON for `state`.
-  public static func encode(_ state: State) -> [String: Any] {
-    var json: [String: Any] = [
-      "version": version,
-      "applicationId": state.applicationId,
-      "baseUrl": state.baseUrl,
-      "installationId": state.installationId,
-      "installationSecret": state.installationSecret,
-      "anchor": state.anchor,
-      "revision": state.revision,
-      "showNotificationsInForeground": state.showNotificationsInForeground ?? NSNull(),
-      "fetchLocaleAndTimezone": state.fetchLocaleAndTimezone,
-      "externalId": state.externalId ?? NSNull(),
-      "record": [
-        Record.fieldsKind: encode(state.record.fields),
-        Record.metadataKind: encode(state.record.metadata),
-        Record.tagsKind: encode(state.record.tags),
-      ],
-      "deviceProperties": state.deviceProperties,
-      "lastAcceptedToken": state.lastAcceptedToken ?? NSNull(),
-      "lastPermission": state.lastPermission ?? NSNull(),
-      "nextMark": state.nextMark,
-    ]
-    if let accepted = state.accepted {
-      json["accepted"] = [
-        "externalId": accepted.externalId ?? NSNull(),
-        "providerToken": accepted.providerToken ?? NSNull(),
-        "appVersion": accepted.appVersion,
-        "operatingSystemVersion": accepted.operatingSystemVersion,
-        "environment": accepted.environment ?? NSNull(),
-        "deviceProperties": accepted.deviceProperties,
-        "locale": accepted.locale,
-      ]
-    } else {
-      json["accepted"] = NSNull()
-    }
-    return json
-  }
 
   /// Reads a state file's JSON, or nil for one this version can't read.
   public static func decode(_ json: [String: Any]) -> State? {
@@ -221,10 +167,6 @@ public enum StateCodec {
     state.lastPermission = json["lastPermission"] as? String
     state.nextMark = nextMark
     return state
-  }
-
-  private static func encode(_ entries: [String: RecordEntry]) -> [String: Any] {
-    entries.mapValues { ["value": $0.value, "mark": $0.mark] as [String: Any] }
   }
 
   private static func decodeEntries(_ json: [String: Any]) -> [String: RecordEntry]? {

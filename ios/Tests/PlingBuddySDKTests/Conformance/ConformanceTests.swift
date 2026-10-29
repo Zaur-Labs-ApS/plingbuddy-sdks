@@ -17,7 +17,10 @@ final class ConformanceTests: XCTestCase {
     var ran = 0
     for file in files {
       let json = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
-      for scenario in json?["scenarios"] as? [[String: Any]] ?? [] {
+      let scenarios = json?["scenarios"] as? [[String: Any]] ?? []
+      // Otherwise a file in another layout would have its scenarios skipped without a failure.
+      XCTAssertFalse(scenarios.isEmpty, "No scenarios found in \(file.lastPathComponent)")
+      for scenario in scenarios {
         if let platforms = scenario["platforms"] as? [String], !platforms.contains("ios") { continue }
         if let only, scenario["name"] as? String != only { continue }
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("plingbuddy_conformance.\(UUID().uuidString)", isDirectory: true)

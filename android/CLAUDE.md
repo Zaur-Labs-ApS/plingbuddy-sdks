@@ -25,6 +25,7 @@ All from this directory.
 - The Android Gradle Plugin and Kotlin versions in `build.gradle.kts` match the Flutter example's (`../flutter/example/android/settings.gradle.kts`), which includes this build; change them together.
 - The example's `applicationId` is the Flutter example's, `dk.zaur.notification_backend_example`, so the same local `google-services.json` (kept out of git) gives it real tokens. The two examples replace each other on a device.
 - The example applies the google-services plugin only when `example/google-services.json` exists, so CI and clones still build; the SDK then gets no FCM token.
+- **A local backend sees the emulator's requests with the host `10.0.2.2`.** Unless its `ALLOWED_HOSTS` has it, Django answers `400` (`DisallowedHost`), which the SDK reports as `request_refused` and stops until the next `initialize`. Either add it there, or run `adb reverse tcp:8000 tcp:8000` and use `-PbackendUrl=http://localhost:8000/`.
 - `HttpURLConnection` follows the app's network security config, so a plain-http local backend (`http://10.0.2.2:8000/` from the emulator) needs cleartext allowed. The example's debug build allows it for every host (`example/src/debug/res/xml/network_security_config.xml`); without it, sends fail with a `CLEARTEXT` error in `adb logcat -s plingbuddy`.
 
 ## Layout
@@ -42,7 +43,7 @@ All from this directory.
 - One JSON file, `noBackupFilesDir/plingbuddy_state.json`, written atomically (`.tmp`, `fd.sync()`, rename) under one `ReentrantLock` that never waits on the network.
 - `State` holds the scope, the installation id and secret (`Credentials`: `UUID.randomUUID()` and `SecureRandom`), the revision, the configuration, the desired state, the last accepted values, the last permission and the device anchor.
 - The record's entries carry dirty marks as counters (`nextMark`), never value comparisons: a key marked again while a `PUT` is in flight stays dirty after its answer.
-- `load()` answers `LOADED`, `MISSING` or `UNAVAILABLE`. A corrupt file or unknown version is renamed `.corrupt` and the event queue emptied. Another device's `ANDROID_ID` starts a new installation that keeps the desired state, and empties the queue.
+- `load()` answers `LOADED`, `MISSING` or `UNAVAILABLE`. `UNAVAILABLE` covers a file that can't be read and, through `isStorageUnlocked` (`UserManagerCompat.isUserUnlocked`), direct boot before the user's first unlock, when credential-encrypted storage makes the file look missing; starting a new state then would later overwrite the real one. `Brain` keeps that `initialize`, and the calls that change the state after it (`deferredCalls`), and replays them in order from the next `initialize` or `storageBecameAvailable()`, which `PlingBuddy.createBrain` calls from a one-shot `ACTION_USER_UNLOCKED` receiver, like iOS's `protectedDataDidBecomeAvailable`. A corrupt file or unknown version is renamed `.corrupt` and the event queue emptied. Another device's `ANDROID_ID` starts a new installation that keeps the desired state, and empties the queue.
 - `StateStore.peek(file)` reads it without the lock for components without the brain: `EventReporter` (`EventCredentials.from`, only once accepted) and the messaging service (`showNotificationsInForeground`).
 
 **Sync engine** (`SyncEngine.kt`):
@@ -54,11 +55,11 @@ All from this directory.
   4. Take and persist a snapshot (`updateSaved`, the revision + 1), then `put` it.
 - **Answers:** a 2xx accepts it, a 409 takes the stored revision, a 400 goes through `refused` (`spec/api.md` *Refusals*), and a 404 starts at most one new installation per `initialize`. Anything else schedules the catch-up: one timer, 30 s doubling to 15 minutes, or `Retry-After`.
 - **Identity:** tokens are in memory, in `identityTokens`, cleared on every user change. The provider is asked once per refused snapshot.
-- **Stops:** stopped loops (`Stop.UNTIL_INITIALIZE`, `UNTIL_LOGIN`) restart on the next `initialize` or `login`. `generation` counts those calls: an answer to a request sent before one of them never stops the sync or drops its identity token.
-- **Refusals** undo only what's unchanged since the snapshot: entries by their mark, the user only if it's still the refused one, and the device properties only if they're still the refused ones.
+- **Stops:** stopped loops (`Stop.UNTIL_INITIALIZE`, `UNTIL_LOGIN`) restart on the next `initialize`, or for `UNTIL_LOGIN` also `login` and `logout`, which needs no token. `generation` counts those calls: an answer to a request sent before one of them never stops the sync or drops its identity token.
+- **Refusals** undo only what's unchanged since the snapshot: entries by their mark, the user only if it's still the refused one, and the device properties only if they're still the refused ones. A refusal that leaves the next request the same (the accepted user refused, or empty device properties) stops the loop, which would otherwise send it again right away.
 - **Never throws:** `BackendClient` turns any transport exception into `Unreachable`, keeping only its type, since a platform message can hold a header value. `PlingBuddy.scope` has a `CoroutineExceptionHandler` that logs the type of anything unexpected. A provider's or token source's own `CancellationException` counts as no answer; only the SDK's own cancellation ends a run.
 
-**Backend client** (`BackendClient.kt`, `HttpTransport.kt`): a 20 s timeout per attempt; a network error, timeout, 502, 503 or 504 is retried after 0.5 s and 2 s. A 429 pauses its `Budget` (`REGISTRATION` or `EVENTS`) until `Retry-After` (whole seconds, default 60 s, kept within 1 s to 1 h); a pause ends at its deadline, and a shorter wait never cuts a longer one short. `UrlConnectionTransport` never follows redirects.
+**Backend client** (`BackendClient.kt`, `HttpTransport.kt`): a 20 s timeout per attempt; a network error, timeout, 502, 503 or 504 is retried after 0.5 s and 2 s. A 429 pauses its `Budget` (`REGISTRATION` or `EVENTS`) until `Retry-After` (whole seconds, default 60 s, kept within 1 s to 1 h); a pause ends at its deadline, and a shorter wait never cuts a longer one short. `UrlConnectionTransport` never follows redirects, and a timeout or cancellation closes the connection, because interrupting the thread doesn't end a blocked `HttpURLConnection` read.
 
 **Events:** the queue's format is in `../spec/event-queue.md`, and only there.
 - `EventQueue` keeps one file per event in `noBackupFilesDir/plingbuddy_events/`.
@@ -74,7 +75,7 @@ All from this directory.
   - Concurrent callers share one prompt.
   - An activity that doesn't start within 3 s, for example from the background, answers the callers. That timeout belongs to its own prompt, so it never answers a later one.
   - The default dialog texts are duplicated in the iOS SDK; keep them in step.
-- **Taps:** `Taps` registers `ActivityLifecycleCallbacks` and looks at each activity's intent when it's created and resumed. `PlingBuddy.handleIntent(context, intent)` is for `onNewIntent`. It removes the extra and skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`.
+- **Taps:** `Taps` registers `ActivityLifecycleCallbacks` and looks at each activity's intent when it's created and resumed. `PlingBuddy.handleIntent(context, intent)` is for `onNewIntent`. It removes the extras and skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`, and an intent without the `TapKey`: a random key per install, in `noBackupFilesDir`, that `NotificationDisplayer` puts in every tap intent. The launch activity is exported, so another app could start it with a made-up tap, but no app can read a `PendingIntent`'s extras. Not `SeenNotificationIds`: it keeps only 100 ids, so a tap on an older notification still in the tray would be lost.
 
 **Bridge** (`Bridge.kt`): `spec/bridge.md`. JSON text in and out, results and events on the main thread. Events wait in a buffer of at most 50 while no listener is attached; an open identity token request is kept apart and expires after 10 s.
 
@@ -102,13 +103,14 @@ All from this directory.
 
 ## Testing patterns
 
-- Tests run under Robolectric at `sdk = [33]` (JUnit 4 through the vintage engine). Mockito runs as a `-javaagent` (`mockitoAgent`).
+- Tests run under Robolectric at `sdk = [33]` (JUnit 4 through the vintage engine), with hand-written fakes at the boundaries (`FakeTransport`, `FakeBackend`, `FakePlatform`), no mocking library.
 - **Conformance** (`conformance/`): `ConformanceTest` is a `ParameterizedRobolectricTestRunner` over every scenario in `../spec/conformance/*.json`. Gradle passes the directory as the `plingbuddy.conformance.dir` system property, with `inputs.dir`, so a changed scenario reruns.
-  - Scenario names are found by regex, because org.json only works inside the sandbox.
+  - Scenario names are found by regex, because org.json only works inside the sandbox. Each run checks that its scenario has that name, so a `"name"` key elsewhere in a file fails loudly instead of shifting the scenarios, and a file where none are found fails too.
   - `ConformanceRun` drives the real `Brain` on a `StandardTestDispatcher`: `runCurrent()` settles and `advanceTimeBy` moves the clock.
   - It uses `FakeBackend`, a model of the installations API with scripted and held answers, and `FakePlatform`.
   - A scenario that fails here and passes on iOS is a bug in one SDK, never a reason to fork the scenario.
-- The brain's other tests (`StateStoreTest`, `BackendClientTest`, `BridgeTest`, `PlatformGlueTest`, `DataRulesTest`) cover what scenarios can't reach: the state file, retries and pauses, the bridge's command table and buffering, the permission activity, token sharing, taps and the main-process check.
+- The brain's other tests (`StateStoreTest`, `BrainTest`, `BackendClientTest`, `BridgeTest`, `PlatformGlueTest`, `DataRulesTest`) cover what scenarios can't reach: the state file and direct boot, retries and pauses, the bridge's command table and buffering, the permission activity, token sharing, taps and the main-process check.
+- **Regular expressions run on another engine on devices.** Robolectric uses the JVM's `java.util.regex`; Android hands patterns to ICU, which refuses some JVM syntax, such as the `(?U)` flag, with a `PatternSyntaxException`, and its `\s` already includes Unicode separators. A new pattern needs a check on an emulator: compile a small Java class with `javac --release 11`, turn it into a dex with the build tools' `d8`, `adb push` it and run it with `adb shell CLASSPATH=<dex> app_process /system/bin <Class>`.
 - **Notifications:**
   - The notification tests check Robolectric's `NotificationManager`. `registerLaunchActivity()` adds a launcher activity, since the test app has none, and `FakeImageLoader` replaces the download.
   - Build FCM messages with `RemoteMessage.Builder(...).setData(...)`.
@@ -122,6 +124,16 @@ All from this directory.
 
 Deliberate choices that reviews shouldn't raise again.
 
+- The design's own trade-offs (`../docs/design/native-brain.md` section 11):
+  - The identity token is in memory only, so a relaunch needs the provider.
+  - A field the backend refuses is dropped and only reported.
+  - The device can't check the tag limit across devices; the backend refuses a call past it.
+  - There's no rotation of the installation id and secret.
+  - A leaked installation id can confirm that the installation exists.
+  - The app is the authority on the user: an import that sets a user on an SDK device lasts until the device's next call, unless the app logs that user in.
+  - A push token names the device: any installation sending a known token takes it from the row holding it, a live installation included, and that device gets no campaigns until its next check-in takes it back.
+  - A push token claims an unclaimed import's device row and history once (first come, first served), never its user. An import is only claimed by an installation's first call.
+  - An app with imported devices that doesn't pass its user to `initialize` moves its claimed device through a new anonymous recipient once.
 - Each Kotlin file that logs declares its own private `TAG = "plingbuddy"` instead of sharing one constant.
 - The event queue has no lock, so two senders can send the same event, and two adds at the cap can each drop an old event. The backend accepts duplicates.
 - The event queue orders and expires events by the device clock at creation.

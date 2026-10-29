@@ -341,6 +341,67 @@
       }
     },
     {
+      "name": "a-logout-restarts-a-sync-an-identity-refusal-stopped",
+      "rule": "A logout needs no identity token, so it restarts a sync an identity setup error stopped, and the sign-out reaches the service.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 401,
+              "body": {
+                "error": "Identity refused.",
+                "error_code": "identity_token_required"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-1"
+          }
+        },
+        {
+          "advance": 3600000
+        },
+        {
+          "call": "logout"
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "external_id": "user-1"
+            },
+            "authorization": null
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": null
+            },
+            "authorization": null
+          }
+        ],
+        "errors": [
+          {
+            "code": "identity_setup_error"
+          }
+        ],
+        "state": {
+          "accepted": true
+        }
+      }
+    },
+    {
       "name": "a-logout-needs-no-token",
       "rule": "Leaving a user needs no identity token: a logout sends no Authorization header and doesn't ask the provider.",
       "given": {

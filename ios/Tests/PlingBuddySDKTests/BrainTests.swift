@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class BrainTests: XCTestCase {
-  func testAnInitializeThatMetAnUnreadableStateIsReplayedOnceItCanBeRead() async throws {
+  func testCallsThatMetAnUnreadableStateAreReplayedInOrderOnceItCanBeRead() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("plingbuddy_tests.\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let activity = Activity()
@@ -22,6 +22,8 @@ final class BrainTests: XCTestCase {
       reporter: ErrorReporter(post: { $0() }), clock: clock)
 
     brain.initialize(Configuration(applicationId: "app-1"), externalId: "user-1", recipientData: nil, deviceProperties: nil)
+    brain.login("user-2", identityToken: nil)
+    brain.setTags(["plan": "pro"])
     await settle(activity, clock)
     XCTAssertTrue(backend.requests.isEmpty, "nothing is sent while the state can't be read")
 
@@ -31,7 +33,28 @@ final class BrainTests: XCTestCase {
 
     let puts = backend.requests.filter { $0.kind == "put" }
     XCTAssertEqual(puts.count, 1)
-    XCTAssertEqual(puts.first?.body["external_id"] as? String, "user-1", "the launch's user isn't lost")
+    XCTAssertEqual(puts.first?.body["external_id"] as? String, "user-2", "the login after the launch isn't lost")
+    let recipient = puts.first?.body["recipient"] as? [String: Any]
+    XCTAssertEqual((recipient?["tags"] as? [String: Any])?["plan"] as? String, "pro", "neither is the tag set for the new user")
+  }
+
+  func testAnInvalidInitializeLeavesTheStoredConfigurationAsItWas() {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("plingbuddy_tests.\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let activity = Activity()
+    let clock = FakeClock(start: Date(), activity: activity)
+    let queue = EventQueue(directory: directory.appendingPathComponent("events", isDirectory: true), clock: { clock.now })
+    let store = StateStore(
+      file: directory.appendingPathComponent("state.json"), queue: queue, readAnchor: { "device-a" }, reportStorageError: { _ in })
+    let brain = Brain(
+      store: store, queue: queue, platform: FakePlatform(given: nil, clock: clock, activity: activity),
+      client: BackendClient(transport: FakeBackend(activity: activity), clock: clock), reporter: ErrorReporter(post: { $0() }), clock: clock)
+
+    brain.initialize(Configuration(applicationId: "app-1", showNotificationsInForeground: true), externalId: nil, recipientData: nil, deviceProperties: nil)
+    brain.initialize(Configuration(applicationId: " ", showNotificationsInForeground: nil), externalId: nil, recipientData: nil, deviceProperties: nil)
+
+    // The delegate reads the foreground choice from the stored state.
+    XCTAssertEqual(store.read { $0.showNotificationsInForeground }, true, "the ignored call changes nothing")
   }
 
   private func settle(_ activity: Activity, _ clock: FakeClock) async {

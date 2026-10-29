@@ -166,7 +166,8 @@ internal class EventQueue(
             val installationId = if (body.isNull(INSTALLATION_ID_KEY)) null else body.getString(INSTALLATION_ID_KEY)
             QueuedEvent(file.name, endpoint, installationId, body.getJSONObject(EVENT_KEY))
         } catch (error: JSONException) {
-            Log.w(TAG, "Discarding an unreadable queued event", error)
+            // Only the type: on Android a JSONException's message holds the whole input, here the stamped installation id.
+            Log.w(TAG, "Discarding an unreadable queued event: ${error.javaClass.simpleName}")
             file.delete()
             null
         }

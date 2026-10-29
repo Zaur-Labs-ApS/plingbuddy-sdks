@@ -15,8 +15,13 @@ final class Brain {
   private let lock = NSLock()
   private var initialized = false
   private var lifecycleStarted = false
-  /// The arguments of an `initialize` that met a state it couldn't read yet, replayed once it can.
-  private var deferredInitialize: (Configuration, String?, RecipientData?, [String: Any]?)?
+  /// The calls waiting for an `initialize` that is running or met a state it
+  /// couldn't read yet, that `initialize` first, each with the values it
+  /// validated: replayed in order once it can, nil while nothing waits. Each
+  /// answers false when the state still can't be read. Guarded by `lock`, as
+  /// is `replaying`.
+  private var deferredCalls: [@MainActor () -> Bool]?
+  private var replaying = false
 
   @MainActor
   init(store: StateStore, queue: EventQueue, platform: DevicePlatform, client: BackendClient, reporter: ErrorReporter, clock: Clock) {
@@ -47,21 +52,34 @@ final class Brain {
     let validExternalId = externalId.flatMap { id in checked { try DataRules.externalId(id) } }
     let validRecipientData = recipientData.flatMap { data in checked { try Self.validate(data) } }
     let validProperties = deviceProperties.flatMap { properties in checked { try DataRules.jsonObject("deviceProperties", properties) } }
-    engine.identityTokenProvider = configuration.identityTokenProvider
     lock.lock()
     initialized = true
     lock.unlock()
+    let initializeCall = { [self] in
+      applyInitialize(
+        configuration, applicationId: applicationId, baseUrl: baseUrl, externalId: validExternalId,
+        recipientData: validRecipientData, deviceProperties: validProperties)
+    }
+    // Queued even when the state can be read, so calls made earlier come first, and calls made from other
+    // threads while it loads queue behind it instead of meeting an unloaded state.
+    lock.lock()
+    deferredCalls = (deferredCalls ?? []) + [initializeCall]
+    lock.unlock()
+    replayDeferredCalls()
+  }
+
+  /// Answers false, changing nothing, when the state can't be read yet.
+  @MainActor
+  private func applyInitialize(
+    _ configuration: Configuration, applicationId: String, baseUrl: String, externalId validExternalId: String?,
+    recipientData validRecipientData: (fields: [String: String], metadata: [String: Any]?)?, deviceProperties validProperties: [String: Any]?
+  ) -> Bool {
     if store.load() == .unavailable {
       // Never written over: protected data becoming available, or the next initialize, loads it again.
       NSLog("plingbuddy: the SDK's state can't be read yet; nothing is sent until it can")
-      lock.lock()
-      deferredInitialize = (configuration, externalId, recipientData, deviceProperties)
-      lock.unlock()
-      return
+      return false
     }
-    lock.lock()
-    deferredInitialize = nil
-    lock.unlock()
+    engine.identityTokenProvider = configuration.identityTokenProvider
     let before = store.read { [$0.applicationId, $0.baseUrl, $0.externalId] }
     let after = store.updateInScope(applicationId: applicationId, baseUrl: baseUrl) { state -> [String?] in
       state.showNotificationsInForeground = configuration.showNotificationsInForeground
@@ -71,7 +89,7 @@ final class Brain {
       if let validProperties { state.deviceProperties = validProperties }
       return [state.applicationId, state.baseUrl, state.externalId]
     }
-    guard let after else { return }
+    guard let after else { return true }
     if before != after { engine.userChanged() }
     engine.initialized()
     lock.lock()
@@ -83,6 +101,7 @@ final class Brain {
         onForeground: { [weak self] in self?.onForeground() }, onBackground: {},
         onEventsQueued: { [weak self] in self?.engine.requestSync() })
     }
+    return true
   }
 
   func login(_ externalId: String, identityToken: String?) {
@@ -93,47 +112,58 @@ final class Brain {
       guard let token = checked({ try DataRules.identityToken(identityToken) }) else { return }
       validToken = token
     }
-    let changed = store.update { state -> Bool in
-      let before = state.externalId
-      state.logIn(valid)
-      return before != valid
+    runOrDefer { [self] in
+      let changed = store.update { state -> Bool in
+        let before = state.externalId
+        state.logIn(valid)
+        return before != valid
+      }
+      guard let changed else { return }
+      if changed { engine.userChanged() }
+      engine.loggedIn(valid, identityToken: validToken)
     }
-    guard let changed else { return }
-    if changed { engine.userChanged() }
-    engine.loggedIn(valid, identityToken: validToken)
   }
 
   func logout() {
-    guard isInitialized(), store.update({ $0.logOut() }) == true else { return }
-    engine.userChanged()
-    engine.requestSync()
+    guard isInitialized() else { return }
+    runOrDefer { [self] in
+      if store.update({ $0.logOut() }) == true { engine.loggedOut() }
+    }
   }
 
   func setRecipientData(_ recipientData: RecipientData) {
     guard isInitialized(), let valid = checked({ try Self.validate(recipientData) }) else { return }
-    store.update { $0.setRecipientData(fields: valid.fields, metadata: valid.metadata, onlyChanged: false) }
-    engine.requestSync()
+    runOrDefer { [self] in
+      store.update { $0.setRecipientData(fields: valid.fields, metadata: valid.metadata, onlyChanged: false) }
+      engine.requestSync()
+    }
   }
 
   func setTags(_ tags: [String: Any]) {
     guard isInitialized(), let valid = checked({ try DataRules.tags(tags) }) else { return }
-    guard store.update({ $0.setTags(valid) }) != false else {
-      reporter.report(.invalidArgument, "A recipient can have at most \(DataRules.maxTags) tags", field: "tags")
-      return
+    runOrDefer { [self] in
+      guard store.update({ $0.setTags(valid) }) != false else {
+        reporter.report(.invalidArgument, "A recipient can have at most \(DataRules.maxTags) tags", field: "tags")
+        return
+      }
+      engine.requestSync()
     }
-    engine.requestSync()
   }
 
   func removeTags(_ keys: [String]) {
     guard isInitialized(), let valid = checked({ try DataRules.tagKeys(keys) }) else { return }
-    store.update { $0.removeTags(valid) }
-    engine.requestSync()
+    runOrDefer { [self] in
+      store.update { $0.removeTags(valid) }
+      engine.requestSync()
+    }
   }
 
   func setDeviceProperties(_ properties: [String: Any]) {
     guard isInitialized(), let valid = checked({ try DataRules.jsonObject("deviceProperties", properties) }) else { return }
-    store.update { $0.deviceProperties = valid }
-    engine.requestSync()
+    runOrDefer { [self] in
+      store.update { $0.deviceProperties = valid }
+      engine.requestSync()
+    }
   }
 
   /// Prompts, or offers the system Settings; answers whether notifications are allowed afterwards.
@@ -159,19 +189,69 @@ final class Brain {
   }
 
   /// Loads the state once protected data is available, if it couldn't be read
-  /// before, and replays the `initialize` that met it unreadable.
+  /// before, and replays the calls that met it unreadable.
   @MainActor
   func protectedDataBecameAvailable() {
     lock.lock()
     let wasInitialized = initialized
-    let deferred = deferredInitialize
     lock.unlock()
     guard wasInitialized else { return }
-    if let (configuration, externalId, recipientData, deviceProperties) = deferred {
-      initialize(configuration, externalId: externalId, recipientData: recipientData, deviceProperties: deviceProperties)
-    } else if store.load() == .loaded {
+    if !replayDeferredCalls(), store.load() == .loaded {
       engine.requestSync()
     }
+  }
+
+  /// Runs the deferred calls in order, and answers whether there were any. A
+  /// call is taken off the list only once it ran, so calls made meanwhile,
+  /// from any thread, queue behind it; one that still can't read the state
+  /// keeps itself and the rest for later.
+  @MainActor
+  @discardableResult
+  private func replayDeferredCalls() -> Bool {
+    lock.lock()
+    guard deferredCalls != nil else {
+      lock.unlock()
+      return false
+    }
+    guard !replaying else {
+      lock.unlock()
+      return true
+    }
+    replaying = true
+    lock.unlock()
+    defer {
+      lock.lock()
+      replaying = false
+      lock.unlock()
+    }
+    while true {
+      lock.lock()
+      guard let next = deferredCalls?.first else {
+        deferredCalls = nil
+        lock.unlock()
+        break
+      }
+      lock.unlock()
+      guard next() else { break }
+      lock.lock()
+      deferredCalls?.removeFirst()
+      lock.unlock()
+    }
+    return true
+  }
+
+  /// Keeps `call` for the replay while an `initialize` waits for the state; answers whether it did.
+  private func deferred(_ call: @escaping @MainActor () -> Bool) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    guard deferredCalls != nil else { return false }
+    deferredCalls?.append(call)
+    return true
+  }
+
+  /// Runs `change` now, or after the deferred calls while there are any.
+  private func runOrDefer(_ change: @escaping () -> Void) {
+    if !deferred({ change(); return true }) { change() }
   }
 
   private func onForeground() {

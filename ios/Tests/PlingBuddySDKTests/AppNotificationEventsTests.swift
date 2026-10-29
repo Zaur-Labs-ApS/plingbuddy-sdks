@@ -27,12 +27,12 @@ class AppNotificationEventsTests: XCTestCase {
     queue = EventQueue(directory: directory)
     events = makeEvents(credentials: nil)
     savedEvents = AppNotificationEvents.shared
-    ForegroundPresentation.showInForeground = nil
+    StoredForegroundChoice.use(nil, in: directory)
   }
 
   override func tearDown() async throws {
     AppNotificationEvents.shared = savedEvents
-    ForegroundPresentation.showInForeground = nil
+    StoredForegroundChoice.restore()
     try? FileManager.default.removeItem(at: directory)
   }
 
@@ -80,7 +80,7 @@ class AppNotificationEventsTests: XCTestCase {
   }
 
   func testAShownNotificationIsReportedDisplayed_andATapThenOnlyOpened() {
-    ForegroundPresentation.showInForeground = true
+    StoredForegroundChoice.use(true, in: directory)
 
     _ = events.willPresent(notification())
     events.didReceive(notification(), actionIdentifier: UNNotificationDefaultActionIdentifier)

@@ -4,7 +4,7 @@ The shared behaviour tests of the two native brains. Each SDK's test target runs
 
 - A scenario that passes on one platform and fails on the other is a bug in that SDK, never a reason to fork the scenario.
 - A scenario that turns out wrong is fixed here, in its own commit. When the fix changes behaviour that `docs/design/native-brain.md` or `spec/api.md` describes, those change first.
-- The runners fail when they find no scenario files.
+- The runners fail when they find no scenario files, or a file without scenarios.
   - Android passes the directory as a Gradle `systemProperty`, declared with `inputs.dir` so a changed scenario reruns.
   - iOS finds it from `#filePath`.
 
@@ -159,7 +159,7 @@ Every key is optional, and a missing key isn't checked. The keys are checked in 
 | `puts` | **Every** `PUT` sent, in order, retries included. Each entry is `{"installation", "revision", "body", "absent", "authorization", "url"}`, all optional. `body` is compared key by key at the top level: each key given must be present and equal, and nested objects (`recipient`, `device_properties`) must be equal as a whole. `absent` lists top-level keys that must be missing. `authorization` is the bearer token, or null for no header. `url` is the full URL. |
 | `putCount` | How many `PUT`s were sent, retries included. |
 | `events` | **Every** event request, in order. Each is `{"endpoint", "installation", "types"}`: `types` lists the batch's `event_type`s, compared as a multiset, because events queued in the same millisecond have no order. Or `"count"` instead of `types` for big batches. |
-| `state` | The logical fields of `given.state` that are given. |
+| `state` | Some logical fields of `given.state`: `applicationId`, `baseUrl`, `installationId`, `revision`, `accepted`, `externalId`, `lastPermission` and `lastAcceptedToken`. Both runners fail on any other, so add a field to both before a scenario uses it. |
 | `queue` | The events left in the queue, as `{"endpoint", "installation", "type"}`, compared as a multiset. `[]` means empty. |
 | `errors` | **Every** reported error, in order, as `{"code", "field"}`. `field` is checked only when given. |
 | `errorTextExcludes` | Strings that no reported error's code, message or field may contain. |

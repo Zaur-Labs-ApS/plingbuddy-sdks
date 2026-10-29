@@ -55,7 +55,7 @@ class EventQueueTests: XCTestCase {
     XCTAssertEqual(event?.event["occurred_at"] as? String, "2026-10-07T11:30:00.000+02:00")
   }
 
-  func testPendingKeepsAMissingSubscription() {
+  func testPendingKeepsAMissingInstallation() {
     queue().add(endpoint: .notifications, installationId: nil, event: deviceEvent("received"))
 
     let event = queue().pending().first

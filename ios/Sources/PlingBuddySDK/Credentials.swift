@@ -10,8 +10,11 @@ enum Credentials {
   /// 32 random bytes from `SecRandomCopyBytes` as unpadded base64url: 43 characters of `[A-Za-z0-9_-]`.
   static func newInstallationSecret() -> String {
     var bytes = [UInt8](repeating: 0, count: 32)
-    let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-    precondition(status == errSecSuccess, "The system's random source failed")
+    if SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) != errSecSuccess {
+      // Never crash the app: SystemRandomNumberGenerator is also cryptographically secure on Apple platforms.
+      var generator = SystemRandomNumberGenerator()
+      bytes = (0..<bytes.count).map { _ in UInt8.random(in: .min ... .max, using: &generator) }
+    }
     return Data(bytes).base64EncodedString()
       .replacingOccurrences(of: "+", with: "-")
       .replacingOccurrences(of: "/", with: "_")

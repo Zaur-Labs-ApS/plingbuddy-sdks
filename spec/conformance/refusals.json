@@ -399,6 +399,47 @@
       }
     },
     {
+      "name": "a-redirect-is-refused-and-stops-the-sync",
+      "rule": "A PUT is never sent on to another URL: a 3xx is reported as request_refused and the sync stops until the next initialize.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 302,
+              "headers": {
+                "Location": "https://elsewhere.example.org/"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 3600000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          }
+        ],
+        "errors": [
+          {
+            "code": "request_refused"
+          }
+        ]
+      }
+    },
+    {
       "name": "a-refusal-without-a-json-body-stops-the-sync",
       "rule": "A 400 whose body isn't JSON names no field, so it's handled like any other refusal.",
       "given": {
@@ -676,6 +717,151 @@
         "state": {
           "accepted": true
         }
+      }
+    },
+    {
+      "name": "a-refusal-of-the-accepted-user-stops-the-sync",
+      "rule": "A 400 on an external_id the backend accepted before can't be undone by reverting, so the sync stops until the next login, logout or initialize instead of sending the same request again.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-y",
+          "recipient": {
+            "email": "y@example.com",
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        },
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 400,
+              "body": {
+                "external_id": [
+                  "Invalid."
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 3600000
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "call": "logout"
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-y"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": null
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "external_id_refused",
+            "field": "externalId"
+          }
+        ],
+        "state": {
+          "externalId": null
+        }
+      }
+    },
+    {
+      "name": "refused-empty-device-properties-stop-the-sync",
+      "rule": "A 400 on device_properties that were already empty can't be undone by dropping them, so the sync stops until the next initialize instead of sending the same request again.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 400,
+              "body": {
+                "device_properties": [
+                  "Invalid."
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 3600000
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "device_properties": {}
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "device_properties": {}
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "field_refused",
+            "field": "deviceProperties"
+          }
+        ]
       }
     }
   ]

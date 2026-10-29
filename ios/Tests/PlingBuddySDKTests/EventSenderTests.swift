@@ -8,12 +8,11 @@ import XCTest
 // network replaced by StubURLProtocol.
 class EventSenderTests: XCTestCase {
   private var directory: URL!
-  private var suiteName: String!
   private var queue: EventQueue!
   private var credentials: EventCredentials?
   private var reporter: EventReporter!
 
-  private let state = EventCredentials(
+  private let acceptedInstallation = EventCredentials(
     applicationId: "application-id",
     baseUrl: "https://example.com/push/",
     installationId: "installation-id",
@@ -32,7 +31,6 @@ class EventSenderTests: XCTestCase {
     StubURLProtocol.redirectsTo = nil
     directory = FileManager.default.temporaryDirectory
       .appendingPathComponent("plingbuddy_tests.\(UUID().uuidString)", isDirectory: true)
-    suiteName = "plingbuddy_tests.\(UUID().uuidString)"
     queue = EventQueue(directory: directory)
     credentials = nil
     reporter = EventReporter(
@@ -44,13 +42,12 @@ class EventSenderTests: XCTestCase {
 
   override func tearDown() {
     try? FileManager.default.removeItem(at: directory)
-    UserDefaults().removePersistentDomain(forName: suiteName)
   }
 
   private func send(_ events: [[String: Any]], to endpoint: EventEndpoint = .notifications) -> SendOutcome? {
     var outcome: SendOutcome?
     let done = expectation(description: "sent")
-    EventSender(session: StubURLProtocol.session()).send(events, to: endpoint, for: state) {
+    EventSender(session: StubURLProtocol.session()).send(events, to: endpoint, for: acceptedInstallation) {
       outcome = $0
       done.fulfill()
     }
@@ -63,7 +60,7 @@ class EventSenderTests: XCTestCase {
     var outcome: SendOutcome?
     let done = expectation(description: "sent")
 
-    EventSender(session: EventSender.makeSession(configuration: StubURLProtocol.configuration())).send([received], to: .notifications, for: state) {
+    EventSender(session: EventSender.makeSession(configuration: StubURLProtocol.configuration())).send([received], to: .notifications, for: acceptedInstallation) {
       outcome = $0
       done.fulfill()
     }
@@ -93,8 +90,8 @@ class EventSenderTests: XCTestCase {
     XCTAssertEqual(events?.first?["event_type"] as? String, "received")
   }
 
-  func testSendIsSentOn200201And204() {
-    for status in [200, 201, 204] {
+  func testSendIsSentOnAny2xxLikeTheRetryingSender() {
+    for status in [200, 201, 202, 204] {
       StubURLProtocol.answer = .success(status)
 
       XCTAssertEqual(send([received]), .sent, "status \(status)")
@@ -114,7 +111,7 @@ class EventSenderTests: XCTestCase {
   }
 
   func testSendIsKeptOn5xxAndOtherStatuses() {
-    for status in [500, 502, 503, 404, 202] {
+    for status in [500, 502, 503, 404, 302] {
       StubURLProtocol.answer = .success(status)
 
       XCTAssertEqual(send([received]), .kept, "status \(status)")
@@ -130,7 +127,7 @@ class EventSenderTests: XCTestCase {
   // MARK: - EventReporter
 
   func testReportSendsTheEventAndRemovesItWhenStored() {
-    credentials = state
+    credentials = acceptedInstallation
 
     report(received)
 
@@ -139,7 +136,7 @@ class EventSenderTests: XCTestCase {
   }
 
   func testReportRemovesTheEventWhenRefused() {
-    credentials = state
+    credentials = acceptedInstallation
     StubURLProtocol.answer = .success(400)
 
     report(received)
@@ -147,8 +144,8 @@ class EventSenderTests: XCTestCase {
     XCTAssertTrue(queue.pending().isEmpty)
   }
 
-  func testReportKeepsTheEventStampedWithTheSubscriptionWhenNotStored() {
-    credentials = state
+  func testReportKeepsTheEventStampedWithTheInstallationWhenNotStored() {
+    credentials = acceptedInstallation
     StubURLProtocol.answer = .failure(URLError(.timedOut))
 
     report(received)
@@ -159,7 +156,7 @@ class EventSenderTests: XCTestCase {
     XCTAssertEqual(queued.first?.event["event_type"] as? String, "received")
   }
 
-  func testReportWithoutASharedSubscriptionOnlyQueuesTheEvent() {
+  func testReportWithoutAnAcceptedInstallationOnlyQueuesTheEvent() {
     report(received)
 
     XCTAssertTrue(StubURLProtocol.requests.isEmpty)
@@ -182,7 +179,7 @@ class EventSenderTests: XCTestCase {
   }
 
   func testReportingSeveralEventsSendsThemInOneRequestAndRemovesThem() {
-    credentials = state
+    credentials = acceptedInstallation
     var displayed = received
     displayed["event_type"] = "displayed"
     let done = expectation(description: "reported")
@@ -197,7 +194,7 @@ class EventSenderTests: XCTestCase {
   }
 
   func testReportingSeveralEventsKeepsThemAllWhenNotStored() {
-    credentials = state
+    credentials = acceptedInstallation
     StubURLProtocol.answer = .success(503)
     var displayed = received
     displayed["event_type"] = "displayed"
@@ -210,7 +207,7 @@ class EventSenderTests: XCTestCase {
   }
 
   func testReportingNoEventsSendsNothingButStillCompletes() {
-    credentials = state
+    credentials = acceptedInstallation
     let done = expectation(description: "reported")
 
     reporter.report([], to: .notifications) { done.fulfill() }

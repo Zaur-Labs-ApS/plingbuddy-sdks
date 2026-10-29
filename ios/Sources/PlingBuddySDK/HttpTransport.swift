@@ -24,11 +24,14 @@ protocol HttpTransport: AnyObject {
 /// Sends with a `URLSession` of its own that never follows redirects, so the
 /// installation secret and identity tokens only ever go to the configured host.
 final class URLSessionTransport: NSObject, HttpTransport, URLSessionTaskDelegate {
-  private lazy var session: URLSession = {
-    let configuration = URLSessionConfiguration.ephemeral
+  private let configuration: URLSessionConfiguration
+  private lazy var session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+
+  /// Sends with an ephemeral session by default; tests pass one whose requests a stub answers.
+  init(configuration: URLSessionConfiguration = .ephemeral) {
     configuration.timeoutIntervalForRequest = 20
-    return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-  }()
+    self.configuration = configuration
+  }
 
   func execute(_ request: HttpRequest) async throws -> HttpResponse {
     guard let url = URL(string: request.url) else { throw URLError(.badURL) }

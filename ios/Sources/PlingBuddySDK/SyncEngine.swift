@@ -122,6 +122,18 @@ final class SyncEngine {
     requestSync()
   }
 
+  /// A `logout`, which needs no identity token: forgets the tokens and
+  /// restarts a sync an identity refusal stopped, so the sign-out is sent. An
+  /// answer to a request still in flight for the user who left no longer stops it.
+  func loggedOut() {
+    locked {
+      if stop == .untilLogin { stop = nil }
+      identityTokens.removeAll()
+      generation += 1
+    }
+    requestSync()
+  }
+
   /// The user changed, so the identity tokens, which belong to the previous one, are forgotten.
   func userChanged() { locked { identityTokens.removeAll() } }
 
@@ -461,26 +473,42 @@ final class SyncEngine {
       store.update { state in for field in dropped { drop(state, snapshot: snapshot, field: field) } }
       for field in dropped.sorted() { reporter.report(.fieldRefused, "The service refused the \(field); it was dropped", field: field) }
     }
+    // Dropping a recipient field always changes the next request. A refusal that leaves it the same would
+    // only be sent again and again, so when nothing else changes, it stops the sync.
+    var changed = keys.contains("recipient")
+    var stopUntil = Stop.untilLogin
     if keys.contains("device_properties") {
       // Properties the app set while the request was in flight weren't refused.
-      store.update { state in
-        if Json.objectText(state.deviceProperties) == snapshot.accepted.deviceProperties { state.deviceProperties = [:] }
+      let unchanged = store.update { state -> Bool in
+        let refused = Json.objectText(state.deviceProperties) == snapshot.accepted.deviceProperties
+        if refused { state.deviceProperties = [:] }
+        return refused && snapshot.accepted.deviceProperties == Json.objectText([:])
       }
+      if unchanged == true { stopUntil = .untilInitialize } else { changed = true }
       reporter.report(.fieldRefused, "The service refused the device properties; they were dropped", field: "deviceProperties")
     }
     if keys.contains("external_id") {
       // A user change like login's: what was set since belongs to the refused user. A later login wasn't refused.
-      let reverted = store.update { state -> Bool in
-        guard state.externalId == snapshot.externalId else { return false }
+      let outcome = store.update { state -> Revert in
+        guard state.externalId == snapshot.externalId else { return .superseded }
+        guard state.accepted?.externalId != snapshot.externalId else { return .sameUser }
         state.externalId = state.accepted?.externalId
         state.record.clear()
-        return true
+        return .reverted
       }
-      if reverted == true { userChanged() }
+      if outcome == .reverted { userChanged() }
+      if outcome != .sameUser { changed = true }
       reporter.report(.externalIdRefused, "The service refused the external id; the previous user is kept", field: "externalId")
+    }
+    if !changed {
+      stopSync(stopUntil, startedIn: startedIn)
+      return false
     }
     return true
   }
+
+  /// What a refused external id did to the stored user.
+  private enum Revert { case reverted, superseded, sameUser }
 
   /// Drops what the refused snapshot carried for `field`, but not what was set again since, by its mark.
   private func drop(_ state: State, snapshot: Snapshot, field: String) {

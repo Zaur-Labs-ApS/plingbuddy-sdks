@@ -46,6 +46,7 @@ func application(_ application: UIApplication, didFailToRegisterForRemoteNotific
 ```
 
 - Leave out `baseUrl` for the production service. For staging, pass `baseUrl: PlingBuddy.stagingUrl`.
+- `initialize` can be called again; each call replaces the whole configuration, so pass every setting again, `baseUrl` included. A configuration without it goes to production, which starts a new installation there.
 - Every call returns as soon as its change is saved on the device. The SDK sends it itself, combines changes made together into one request, and sends again later when the service can't be reached.
 
 Then ask for permission when the app wants to offer notifications:
@@ -158,10 +159,10 @@ The SDK uses no required-reason API. Add the data your app passes in (external i
 - **The state file:** one file in a directory of its own, in the App Group, or else in Application Support. It holds the installation id and its secret, the configuration, the user and the data waiting to be sent.
   - The directory is excluded from backup.
   - The file is readable after the first unlock.
-  - It's never in `UserDefaults` or the keychain, so it never reaches another phone.
+  - It's never in `UserDefaults` or the keychain. A device-to-device transfer can still copy it, so the SDK notices a file made on another phone and starts a new installation, never using that phone's.
 - **Events** wait in the same container until they're sent, for at most 30 days.
 
-The secret is a credential that only leaves the device in requests to the service. Neither it nor `identifierForVendor`, which the SDK keeps to notice a state file copied from another phone, is declared as collected data.
+The secret is a credential that only leaves the device in requests to the service, and isn't declared as collected data. `identifierForVendor`, which the SDK keeps to notice a state file copied from another phone, is never sent, nor declared.
 
 ## License
 

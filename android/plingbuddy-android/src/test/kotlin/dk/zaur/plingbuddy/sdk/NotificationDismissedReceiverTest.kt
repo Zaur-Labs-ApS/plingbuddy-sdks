@@ -21,9 +21,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /*
- * The receiver runs as Android would run it, through the plugin's manifest and goAsync(), and
- * reports on the real nativeReportExecutor. There's no shared state, so it only queues and never
- * reaches the network.
+ * The receiver runs as Android would run it, through the SDK's manifest and goAsync(), and
+ * reports on the real nativeReportExecutor. There's no accepted installation, so it only queues
+ * and never reaches the network.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])

@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.BadParcelableException
 import android.os.Build
 import android.os.Looper
 import kotlinx.coroutines.CoroutineScope
@@ -143,20 +144,39 @@ internal class PlatformGlueTest {
     }
 
     @Test
-    fun aTapIsReportedOnceAndNotWhenReplayedFromRecents() {
+    fun aTapIsReportedOnceOnlyWhenTheSdkMadeItAndNotWhenReplayedFromRecents() {
         val queue = EventQueue(application)
         val notificationId = "5f0c6f2e-8d0a-4f43-9a51-1c6f0e0a7b2d"
-        val tap = Intent().putExtra(EXTRA_NOTIFICATION_ID, notificationId)
-        val replay = Intent().putExtra(EXTRA_NOTIFICATION_ID, notificationId).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        // What the SDK's tap intents carry; see NotificationDisplayerTest.
+        val tapKey = TapKey.get(application)
+        val tap = Intent().putExtra(EXTRA_NOTIFICATION_ID, notificationId).putExtra(EXTRA_TAP_KEY, tapKey)
+        val replay = Intent().putExtra(EXTRA_NOTIFICATION_ID, notificationId).putExtra(EXTRA_TAP_KEY, tapKey)
+            .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        // Another app can start the exported launch activity with any id, but can't know the key.
+        val forged = Intent().putExtra(EXTRA_NOTIFICATION_ID, "0b1e6f4a-7c2d-4e8b-a3f9-5d6c7e8f9a01")
 
         PlingBuddy.handleIntent(application, tap)
         PlingBuddy.handleIntent(application, tap)
         PlingBuddy.handleIntent(application, replay)
+        PlingBuddy.handleIntent(application, forged)
         waitForReports()
 
         val queued = queue.pending()
         assertEquals(listOf("opened"), queued.map { it.event.getString("event_type") })
         assertEquals(notificationId, queued.single().event.getString("notification_id"))
+    }
+
+    @Test
+    fun anIntentWhoseExtrasCantBeReadIsIgnoredWithoutCrashing() {
+        // What Android does with extras another app built from a class this app doesn't have.
+        val unreadable = object : Intent() {
+            override fun getStringExtra(name: String?): String? = throw BadParcelableException("ClassNotFoundException when unmarshalling")
+        }
+
+        PlingBuddy.handleIntent(application, unreadable)
+        waitForReports()
+
+        assertTrue(EventQueue(application).pending().isEmpty())
     }
 
     @Test
