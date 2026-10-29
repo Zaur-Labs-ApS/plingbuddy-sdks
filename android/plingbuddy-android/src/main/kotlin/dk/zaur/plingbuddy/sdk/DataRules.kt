@@ -21,7 +21,9 @@ internal object DataRules {
     // Tag numbers past 15 digits before the point can't be compared as numbers on the backend.
     private const val TAG_NUMBER_LIMIT = 1e15
 
-    private val EMAIL = Regex("""[^\s@]+@[^\s@]+\.[^\s@]+""")
+    // \p{Z} adds the Unicode separators, such as the no-break space, that the JVM's \s leaves out, as
+    // NSRegularExpression's \s has them. Not the (?U) flag: Android's ICU regex engine refuses it.
+    private val EMAIL = Regex("""[^\s\p{Z}@]+@[^\s\p{Z}@]+\.[^\s\p{Z}@]+""")
     private val COUNTRY = Regex("[A-Za-z]{2}")
     private val IPV4 = Regex("""(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})""")
 

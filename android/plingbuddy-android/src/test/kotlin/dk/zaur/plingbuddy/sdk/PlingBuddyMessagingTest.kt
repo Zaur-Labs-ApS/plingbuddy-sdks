@@ -26,7 +26,7 @@ import kotlin.test.assertTrue
 
 /*
  * The messaging service and the public helper, end to end down to Robolectric's NotificationManager.
- * The plugin's manifest is merged into the test app's, so the service is declared here like in a
+ * The SDK's manifest is merged into the test app's, so the service is declared here like in a
  * host app.
  */
 @RunWith(RobolectricTestRunner::class)

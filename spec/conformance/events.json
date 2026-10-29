@@ -253,6 +253,82 @@
       }
     },
     {
+      "name": "an-events-batch-is-retried-in-the-call-after-a-503",
+      "rule": "Events get the same in-call retries as a PUT: a 503 is sent again after 0.5 s, and the batch is removed once it's accepted.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        },
+        "queue": [
+          {
+            "endpoint": "notifications",
+            "installation": "<installation 1>",
+            "event": {
+              "notification_id": "6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+              "event_type": "received",
+              "occurred_at": "2026-10-01T09:00:00.000Z"
+            }
+          },
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "event": {
+              "event_type": "permission_granted",
+              "occurred_at": "2026-10-01T09:00:00.000Z"
+            }
+          }
+        ],
+        "backend": {
+          "answers": [
+            {
+              "request": "notifications",
+              "status": 503
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 500
+        }
+      ],
+      "then": {
+        "events": [
+          {
+            "endpoint": "notifications",
+            "installation": "<installation 1>",
+            "count": 1
+          },
+          {
+            "endpoint": "notifications",
+            "installation": "<installation 1>",
+            "count": 1
+          },
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "permission_granted",
+              "app_opened"
+            ]
+          }
+        ],
+        "queue": []
+      }
+    },
+    {
       "name": "rate-limited-events-wait-and-are-never-dropped",
       "rule": "A 429 keeps every event and pauses both events endpoints until Retry-After has passed, then a round sends them.",
       "given": {

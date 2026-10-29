@@ -1,6 +1,6 @@
 # Design: the SDK brain moves to native code
 
-Status: **in progress** (design decided 2026-10-27, started 2026-10-28). The agent sets this line to **in progress** with the phase 0 tick, ticks **Progress** (section 12) as phases land, and sets it to **done** in the commit before the pull request is opened (9.2).
+Status: **done** (design decided 2026-10-27, started 2026-10-28, done 2026-10-28; opened as three stacked pull requests, because CodeRabbit reviews at most 150 files per pull request). The agent sets this line to **in progress** with the phase 0 tick, ticks **Progress** (section 12) as phases land, and sets it to **done** in the commit before the pull request is opened (9.2).
 
 This doc is the **guideline** for the one agent that carries out the migration, and for the user who reviews it. It's a **living doc**: it changes as the work teaches us things (9.1). The backend's side is `docs/design/installations-api.md` in the backend repo ([on GitHub](https://github.com/Zaur-Labs-ApS/plingbuddy/blob/main/docs/design/installations-api.md)), which a separate backend session implemented on the backend's `main` on 2026-10-28; `installations-api.md` below means that file. The backend checkout is `../plingbuddy` next to the main checkout of this repo; from a worktree elsewhere (emdash puts them under `~/emdash/worktrees/`), use the main checkout's sibling by its absolute path. "The backend checkout" below means that folder. Sections 1 to 8 are the design, 9 how the work is done, 10 the agent's rules, 11 the trade-offs and risks, and 12 the progress list.
 
@@ -93,7 +93,7 @@ The current Flutter SDK keeps its ids in `shared_preferences` and App Group `Use
 
 **Loading:**
 - A missing file starts a new state.
-- A file that can't be read yet (no permission, or iOS protected data before the first unlock after a reboot) leaves the store unloaded. The brain sends nothing, never writes over it, and loads again on `protectedDataDidBecomeAvailableNotification` (iOS) or at the next `initialize`.
+- A file that can't be read yet (no permission, iOS protected data before the first unlock after a reboot, or Android credential-encrypted storage in direct boot, where the file looks missing) leaves the store unloaded. The brain sends nothing, never writes over it, keeps the `initialize` it couldn't run and the calls that change the state after it, and replays them in order on `protectedDataDidBecomeAvailableNotification` (iOS) or `ACTION_USER_UNLOCKED` (Android), or at the next `initialize`.
 - A file that was read but can't be decoded, or has an unknown version, is renamed `<name>.corrupt`, reported, and a new state starts. The event queue is emptied first, stamped or not, as for another device's anchor (below): without a readable anchor, the device can't tell whether its unstamped events are its own.
 - **Device anchor.** The state records the device it was made on: iOS `identifierForVendor`, Android `Settings.Secure.ANDROID_ID`. Both stay on the device and are never sent.
   - A different anchor on load means the file came over in a device-to-device transfer, which can copy even files excluded from backup. The device then starts a new installation, never accepted, that keeps its desired state, user included, so the user's recipient gets two devices instead of two phones sharing one. The event queue is emptied first, stamped or not: events queued before the first accepted `PUT` carry no installation, and would otherwise go out under the new one.
@@ -134,9 +134,9 @@ The brain doesn't think in requests. It keeps one record of what the backend sho
 Invalid data is reported and never stored.
 
 **A refused field never blocks the sync.** The backend checks the 100-tag limit after merging, and two devices of one user can each add 60, so not every 400 can be caught on the device. One `PUT` carries everything, so a refused field would otherwise block the token, permission and check-in for good.
-- A 400 keyed by a field under `recipient` that the refused snapshot carried, or by `device_properties`: reported as the app's error naming the field. That field (or the device properties) is removed, and the engine sends again right away.
+- A 400 keyed by a field under `recipient` that the refused snapshot carried, or by `device_properties`: reported as the app's error naming the field. That field (or the device properties) is removed, and the engine sends again right away. Device properties that were already `{}` can't be removed, so when nothing else in the refusal changes the next request, the loop stops until the next `initialize`.
 - A 400 under `recipient` that doesn't name a field the snapshot carried: reported naming every recipient field the snapshot carried as possibly wrong, then handled like any other 400 (below).
-- A 400 keyed `external_id`: the external id reverts to the last accepted one. The login is refused, and the device never falls back to anonymous.
+- A 400 keyed `external_id`: the external id reverts to the last accepted one. The login is refused, and the device never falls back to anonymous. When the refused user is the last accepted one, there's nothing to revert to, so when nothing else in the refusal changes the next request, the loop stops until the next `login`, `logout` or `initialize`.
 - Any other 400 (`application_id` is a configuration error, everything else an SDK bug): reported, and the loop stops until the next `initialize`.
 
 ### 4.3 Sync engine
@@ -174,7 +174,7 @@ while desired state differs from what was accepted, or a check-in is due:
 - **Identity**:
   - A `PUT` for a signed-in user uses the token from `login`, or asks the app's `identityTokenProvider`.
   - `identity_token_expired` or `_required` asks the provider once and retries.
-  - A second refusal, or `identity_token_invalid` twice, is a setup error until the next `login` or `initialize`. `identity_mismatch` is the app's error and isn't retried.
+  - A second refusal, or `identity_token_invalid` twice, is a setup error until the next `login`, `logout` or `initialize`. `identity_mismatch` is the app's error and isn't retried.
   - A switch from `Y` to `X` needs only `X`'s token, and a logout needs none.
   - The token lives in memory only and is never logged: it's a short-lived bearer credential for the user.
   - With identity verification on, the app must give a provider, because check-ins after a relaunch need a fresh token. The first `identity_token_required` without a provider is reported as a setup error.
@@ -199,13 +199,13 @@ The Dart brain relied on one event loop; native code has threads.
     - It receives `onRequestPermissionsResult` itself, so neither apps nor wrappers forward anything.
     - It keeps a pending request across a rotation.
     - It never needs the app's current activity, which a late `initialize` (Flutter) wouldn't have seen.
-  - **Taps**: `ActivityLifecycleCallbacks` registered by `initialize`, plus `PlingBuddy.handleIntent(context, intent)`, which wrappers call with the launch intent when their activity attaches and from `onNewIntent`. It skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` and removes the extra.
+  - **Taps**: `ActivityLifecycleCallbacks` registered by `initialize`, plus `PlingBuddy.handleIntent(context, intent)`, which wrappers call with the launch intent when their activity attaches and from `onNewIntent`. It skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` and an intent without the SDK's per-install tap key (the launch activity is exported, so any app can start it with a made-up id, but no app can read a `PendingIntent`'s extras), and removes the extras.
   - **`app_opened`** on each `ProcessLifecycleOwner` start; the check-in only at the first (4.3).
 - **iOS**:
   - No swizzling. The app or wrapper forwards the APNs registration callbacks.
-  - The notification delegate keeps today's three-way sharing; its Flutter-specific part (`FlutterAppLifeCycleProvider`) moves into the plugin.
+  - The notification delegate keeps today's three-way sharing; its Flutter-specific part (`FlutterAppLifeCycleProvider`) moves into the plugin, which installs the SDK's delegate at launch through `installNotificationDelegate(leavingAlone:)`.
   - **`app_opened`** at `initialize` unless launched in the background, then on `willEnterForegroundNotification`, never `didBecomeActive`.
-- **One instance per process.** All Flutter engines share it, and there's no teardown. Each brain has an internal `reset` for its own tests.
+- **One instance per process.** All Flutter engines share it, and there's no teardown. Android's has an internal `reset` for its own tests. iOS tests start at `Brain` instead: `PlingBuddy.initialize` touches `UNUserNotificationCenter.current()`, which crashes the Swift package's test host, as it has no app bundle.
 
 ## 5. Public API
 
@@ -223,7 +223,7 @@ The Dart brain relied on one event loop; native code has threads.
 
 - Before the first `initialize`, every other operation in the table reports `not_initialized` and answers its default, keeping nothing. The platform hooks, the extension helper and the native notification handling (showing, taps, dismissals, their events) aren't affected: they work from the persisted state, with or without `initialize` in this process.
 - `spec/api.md` also names the production and staging URL constants.
-- **Platform hooks** for wrappers and native apps: iOS `didRegisterForRemoteNotifications(deviceToken:)`, `didFailToRegisterForRemoteNotifications(error:)`, `handleWillPresent`, `handleDidReceive`, and `PlingBuddyNotificationService`; Android `PlingBuddyMessaging.handleMessage` and `PlingBuddy.handleIntent(context, intent)`.
+- **Platform hooks** for wrappers and native apps: iOS `didRegisterForRemoteNotifications(deviceToken:)`, `didFailToRegisterForRemoteNotifications(error:)`, `handleWillPresent`, `handleDidReceive`, `installNotificationDelegate(leavingAlone:)` and `PlingBuddyNotificationService`; Android `PlingBuddyMessaging.handleMessage` and `PlingBuddy.handleIntent(context, intent)`.
 - **Errors**: nothing throws. Errors go to the platform log (tag `plingbuddy`, `os_log`) and an optional error listener, which the bridge turns into `error` events. Reported errors never carry a credential: no URL, installation id, secret, push token or identity token. Platform errors, whose messages usually include the URL, are wrapped before they're reported.
 
 **Flutter's API** takes the canonical names, a breaking change that costs nothing because no app ships the SDK yet:
@@ -251,7 +251,7 @@ events: (name, JSON payload)
 
 **Adding a framework:**
 1. Forward the commands and events.
-2. Forward the platform hooks the framework owns: iOS app-delegate callbacks and the notification delegate if it claims it; Android `PlingBuddy.handleIntent`.
+2. Forward the platform hooks the framework owns: iOS app-delegate callbacks, `installNotificationDelegate(leavingAlone:)` at launch, and the notification delegate if it claims it; Android `PlingBuddy.handleIntent`.
 3. Write the API in the framework's idiom, mapping onto `spec/api.md`.
 4. Test the translation with one parametrized test over the command table.
 5. Write a README and an example, and add CI.
@@ -259,7 +259,7 @@ events: (name, JSON payload)
 ## 7. Flutter as a translation layer
 
 - **`flutter/lib`**: the public API, its types and forwarding over one method channel. It holds no state, does no HTTP and runs no timers.
-  - On a platform without a native SDK (web, desktop), every call reports an `UnsupportedError` through `FlutterError.reportError` and answers its default, as `init()` did before.
+  - On a platform without a native SDK (web, desktop), every call reports a `PlingBuddyError` with the code `unsupported_platform` (`spec/api.md`) through `FlutterError.reportError` and answers its default.
   - The `http`, `shared_preferences` and `package_info_plus` dependencies go if nothing else needs them.
 - **`flutter/android` and `flutter/ios`**: the channels to the bridge, the platform hooks, and the Flutter-specific delegate logic.
 - **Tests**: translation only (6, step 4). Today's Dart tests are the behaviour spec: every rule they assert that survives becomes a conformance scenario or a native test before they're deleted. `docs/design/dart-test-mapping.md` (written in phase 1) says where each one went; phase 3 checks it and deletes it.
@@ -316,7 +316,7 @@ events: (name, JSON payload)
 
 **Conformance suite** (`spec/conformance/*.json`):
 - **Format**: `given` (stored state, configuration, platform facts, scripted backend answers), `when` (API calls, lifecycle events, clock advances) and `then` (the requests in order with their bodies, the stored state, the reported errors).
-- **Runners**: each SDK's test target runs the files against its real brain with fakes for the backend, the clock and the platform. The build passes the directory: on Android a `systemProperty` plus `inputs.dir`, so a changed scenario reruns; on iOS via `#filePath`. Both fail when they find no scenario files.
+- **Runners**: each SDK's test target runs the files against its real brain with fakes for the backend, the clock and the platform. The build passes the directory: on Android a `systemProperty` plus `inputs.dir`, so a changed scenario reruns; on iOS via `#filePath`. Both fail when they find no scenario files, or a file without scenarios.
 - A scenario that passes on one platform and fails on the other is a bug, never a reason to fork it.
 - **Scenarios to include:**
   - **The anonymous path**: one `PUT` with `external_id` null; `setTags` then `logout()` still sends the tags; `login` from anonymous resends the record; a relaunch keeps the installation.
@@ -454,7 +454,7 @@ The phases run one after the other.
 - **CI** keeps the root `CLAUDE.md` design: no `paths` filters, because Flutter, Android and iOS are required checks and a workflow skipped by a filter never reports them.
   - The `Changes` job's pathspec widens to `android/`, `ios/`, `flutter/` and `Package.swift` with Markdown excluded, plus `spec/` with its Markdown, and the workflow file.
   - The job names stay **Flutter**, **Android** and **iOS**, so the "Require checks" ruleset doesn't change. The Android job runs `android/`'s tests and the plugin's. The iOS job runs the SDK's tests, the two root-package builds, and the CocoaPods build and `RunnerTests` through the Flutter example.
-  - Each job gets its own working directory.
+  - The Flutter steps keep the workflow's `flutter` working directory; the native SDK steps set their own (`android/`, or the repository root for the Swift package).
   - It keeps the other root `CLAUDE.md` conventions: the triggers (pull requests to `main`, pushes to `main`, `workflow_dispatch`), the concurrency groups (cancel PR runs, never `main` runs), the `FLUTTER_VERSION` pin, SHA-pinned actions with version comments, `persist-credentials: false`, `contents: read`, and `timeout-minutes`.
   - It's checked with `actionlint`, and the Flutter and Android jobs with `act`, with the main checkout's `.actrc` settings passed as flags.
 - **Docs**:
@@ -535,8 +535,8 @@ These come from the user's global instructions, and the agent follows them throu
 - [x] Phase 0: preconditions and the user's go (e9f874b)
 - [x] Phase 1: `spec/` written (af16cfc)
 - [x] Phase 2a: Android SDK (c8101f2)
-- [ ] Phase 2b: iOS SDK
-- [ ] Phase 3: Flutter translation layer
-- [ ] Phase 4: CI and docs
-- [ ] Phase 5: review and end-to-end check
-- [ ] Phase 6: pull request to `main` opened
+- [x] Phase 2b: iOS SDK (4e51d04)
+- [x] Phase 3: Flutter translation layer (fc72a5c)
+- [x] Phase 4: CI and docs (ec9d80e)
+- [x] Phase 5: review and end-to-end check (e3c884b)
+- [x] Phase 6: pull request to `main` opened

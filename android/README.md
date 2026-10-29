@@ -41,6 +41,7 @@ class App : Application() {
 ```
 
 - Leave out `baseUrl` for the production service. For staging, pass `baseUrl = PlingBuddy.STAGING_URL`.
+- `initialize` can be called again; each call replaces the whole configuration, so pass every setting again, `baseUrl` included. A configuration without it goes to production, which starts a new installation there.
 - Every call returns as soon as its change is saved on the device. The SDK sends it itself, combines changes made together into one request, and sends again later when the service can't be reached.
 - `initialize` only does something in the app's main process; in any other process it's ignored.
 
@@ -79,7 +80,7 @@ PlingBuddy.removeTags(listOf("beta"))
 PlingBuddy.setDeviceProperties(mapOf("model" to Build.MODEL))
 ```
 
-- A field left null is unchanged, and an empty string clears it.
+- A text field (`email`, `country`, `language`, `timezone`) left null is unchanged, and an empty string clears it.
 - `metadata`, tags and device properties are merged into what the service has, so a key that's left out isn't removed; remove a tag with `removeTags`.
 - With `Configuration(fetchLocaleAndTimezone = true)`, the device's language, region and time zone fill in the fields the app hasn't set.
 - Data is checked when it's passed in: at most 100 tags, keys of 1 to 64 characters, text values of at most 255 characters, a valid email, a two-letter country. Invalid data is reported and not stored.
@@ -173,7 +174,7 @@ All of it is linked to the recipient and never used for tracking.
 
 **Provided by your app:** the external id, everything in `RecipientData`, tags and device properties. You decide whether to send these, so you declare them.
 
-**Kept on the device:** the SDK's state (the installation id and its secret, the configuration, the user and the data waiting to be sent) is in one file in the app's no-backup directory, which cloud backup and device transfer leave out. Events wait in the same directory until they're sent. The installation's secret is a credential that never leaves the device except in requests to the service. Neither it nor the device's `ANDROID_ID`, which the SDK keeps to notice a state file copied from another phone, is declared as collected data.
+**Kept on the device:** the SDK's state (the installation id and its secret, the configuration, the user and the data waiting to be sent) is in one file in the app's no-backup directory, which cloud backup and device transfer leave out. Events wait in the same directory until they're sent. The installation's secret is a credential that never leaves the device except in requests to the service, and isn't declared as collected data. The device's `ANDROID_ID`, which the SDK keeps to notice a state file copied from another phone, is never sent, nor declared.
 
 ### Google Play Data safety
 

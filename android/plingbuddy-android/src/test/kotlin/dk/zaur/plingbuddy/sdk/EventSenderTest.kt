@@ -54,8 +54,8 @@ internal class EventSenderTest {
     }
 
     @Test
-    fun send_isSentOn200_201And204() {
-        for (status in listOf(200, 201, 204)) {
+    fun send_isSentOnAny2xx_likeTheRetryingSender() {
+        for (status in listOf(200, 201, 202, 204)) {
             transport.status = status
 
             assertEquals(SendOutcome.SENT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))
@@ -78,7 +78,7 @@ internal class EventSenderTest {
 
     @Test
     fun send_isKeptOn5xxAndOtherStatuses() {
-        for (status in listOf(500, 502, 503, 404, 202)) {
+        for (status in listOf(500, 502, 503, 404, 302)) {
             transport.status = status
 
             assertEquals(SendOutcome.KEPT, EventSender(transport).send(state, EventEndpoint.DEVICES, listOf(received)))
@@ -248,5 +248,7 @@ internal class EventSenderTest {
 
         assertEquals("2026-10-07T11:30:00.123+02:00", occurredAt(millis, TimeZone.getTimeZone("Europe/Copenhagen")))
         assertEquals("2026-10-07T09:30:00.123Z", occurredAt(millis, TimeZone.getTimeZone("UTC")))
+        assertEquals("2026-10-07T06:00:00.123-03:30", occurredAt(millis, TimeZone.getTimeZone("GMT-03:30")))
+        assertEquals("2026-10-07T15:00:00.123+05:30", occurredAt(millis, TimeZone.getTimeZone("GMT+05:30")))
     }
 }

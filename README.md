@@ -1,16 +1,25 @@
 # plingbuddy-sdks
 
-Client SDKs for PlingBuddy, the notification service hosted by Zaur Labs. They register a device and its push token with the service, keep them in sync, and report what happens to the service's notifications on the device.
+Client SDKs for PlingBuddy, the notification service hosted by Zaur Labs. They register a device with the service, keep it in sync, and report what happens to the service's notifications on the device. App owners don't run the service: they get an application id from Zaur Labs.
 
 | SDK | Path | Platforms |
 |---|---|---|
-| PlingBuddy Flutter SDK (plugin `plingbuddy`) | [`flutter`](flutter) | iOS (APNs), Android (FCM) |
+| PlingBuddy Android SDK (Kotlin, `dk.zaur:plingbuddy-android`) | [`android`](android) | Android 7.0+ (FCM) |
+| PlingBuddy iOS SDK (Swift, `PlingBuddySDK` and `PlingBuddyExtension`) | [`ios`](ios), with the Swift package's manifest at the root | iOS 15+ (APNs) |
+| PlingBuddy Flutter SDK (plugin `plingbuddy`), built on the two above | [`flutter`](flutter) | iOS, Android |
 
-See each SDK's README for setup, usage and the data it sends.
+The native SDKs do the work. Framework SDKs such as the Flutter plugin translate their calls into commands of the native SDKs' `Bridge`. What every SDK does is specified in [`spec`](spec): the API, the bridge, the event queue's format and the conformance scenarios both native SDKs run. The design behind it is [`docs/design/native-brain.md`](docs/design/native-brain.md).
+
+See each SDK's README for setup, usage and the data it sends. None of them is published yet: an app builds them from a checkout of this repository, as the examples do.
 
 ## Development
 
-Pull requests to `main` run the unit tests in `.github/workflows/unittests.yml`: Flutter, Android (Robolectric) and iOS (XCTest on a simulator). Commands for running them locally are in each SDK's `CLAUDE.md`.
+Pull requests to `main` run `.github/workflows/unittests.yml`:
+- **Flutter:** analysis and the Dart tests.
+- **Android:** the Android SDK's tests and example, and the Flutter plugin's Android tests.
+- **iOS:** the Swift package's tests and builds, and the Flutter plugin's iOS tests on a simulator.
+
+Commands for running them locally are in each SDK's `CLAUDE.md`.
 
 ## License
 

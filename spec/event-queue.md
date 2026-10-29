@@ -59,7 +59,7 @@ Two senders read the queue.
 **The one-shot reporter** (Android messaging service, dismiss receiver and tap handling; the iOS extension and notification delegate):
 - It reads the state file. With an accepted installation it stamps the event with it; without one it stamps `null`.
 - It queues the event (or a notification's events together), then sends them once, without retrying, with 10 s timeouts.
-- A 200, 201 or 204 removes them, and so does a 400, which the backend answers for a batch it will never take. Anything else (network error, 5xx, 429) keeps them for the retrying sender.
+- A 2xx removes them, and so does a 400, which the backend answers for a batch it will never take. Anything else (network error, 5xx, 429) keeps them for the retrying sender.
 - It sends even if queuing failed.
 - It sends only with an accepted installation; otherwise it only queues.
 - It ignores `Retry-After`: each push sends at most once, well inside the per-installation limit.

@@ -17,13 +17,18 @@ import java.io.File
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [33])
 internal class ConformanceTest(
-    @Suppress("unused") private val name: String,
+    private val name: String,
     private val path: String,
     private val index: Int,
 ) {
     @Test
     fun scenario() {
-        val scenario = JSONObject(File(path).readText()).getJSONArray("scenarios").getJSONObject(index)
+        val scenarios = JSONObject(File(path).readText()).getJSONArray("scenarios")
+        // The names were found by text: another "name" key in a file would shift them.
+        check(index < scenarios.length() && scenarios.getJSONObject(index).getString("name") == name) {
+            "$name isn't scenario $index of $path; a \"name\" key outside a scenario's own throws the regex off"
+        }
+        val scenario = scenarios.getJSONObject(index)
         val platforms = scenario.optJSONArray("platforms")
         Assume.assumeTrue(platforms == null || (0 until platforms.length()).any { platforms.getString(it) == "android" })
         ConformanceRun(RuntimeEnvironment.getApplication(), scenario).run()
@@ -40,7 +45,10 @@ internal class ConformanceTest(
             val files = directory.listFiles { file -> file.name.endsWith(".json") }.orEmpty().sortedBy { it.name }
             check(files.isNotEmpty()) { "No conformance scenarios in $directory" }
             return files.flatMap { file ->
-                NAME.findAll(file.readText()).mapIndexed { index, match -> arrayOf<Any>(match.groupValues[1], file.path, index) }.toList()
+                val names = NAME.findAll(file.readText()).toList()
+                // Otherwise a file in another JSON layout would have its scenarios skipped without a failure.
+                check(names.isNotEmpty()) { "No scenario names found in $file" }
+                names.mapIndexed { index, match -> arrayOf<Any>(match.groupValues[1], file.path, index) }
             }
         }
     }
