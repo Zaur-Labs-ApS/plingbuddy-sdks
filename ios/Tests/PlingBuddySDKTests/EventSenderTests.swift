@@ -90,8 +90,8 @@ class EventSenderTests: XCTestCase {
     XCTAssertEqual(events?.first?["event_type"] as? String, "received")
   }
 
-  func testSendIsSentOn200201And204() {
-    for status in [200, 201, 204] {
+  func testSendIsSentOnAny2xxLikeTheRetryingSender() {
+    for status in [200, 201, 202, 204] {
       StubURLProtocol.answer = .success(status)
 
       XCTAssertEqual(send([received]), .sent, "status \(status)")
@@ -111,7 +111,7 @@ class EventSenderTests: XCTestCase {
   }
 
   func testSendIsKeptOn5xxAndOtherStatuses() {
-    for status in [500, 502, 503, 404, 202] {
+    for status in [500, 502, 503, 404, 302] {
       StubURLProtocol.answer = .success(status)
 
       XCTAssertEqual(send([received]), .kept, "status \(status)")

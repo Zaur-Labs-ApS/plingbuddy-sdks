@@ -2,7 +2,7 @@ import Foundation
 
 /// What became of a batch of events sent to the backend.
 public enum SendOutcome {
-  /// Stored (200, 201 or 204): drop the batch.
+  /// Stored (any 2xx): drop the batch.
   case sent
   /// Refused with a 400, which sending it again would get too: drop the batch.
   case rejected
@@ -75,7 +75,7 @@ public final class EventSender {
       }
       // The same successes the retrying sender accepts, so both treat an answer alike.
       switch status {
-      case 200, 201, 204: completion(.sent)
+      case 200...299: completion(.sent)
       case 400: completion(.rejected)
       default: completion(.kept)
       }

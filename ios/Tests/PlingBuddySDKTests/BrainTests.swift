@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class BrainTests: XCTestCase {
-  func testAnInitializeThatMetAnUnreadableStateIsReplayedOnceItCanBeRead() async throws {
+  func testCallsThatMetAnUnreadableStateAreReplayedInOrderOnceItCanBeRead() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("plingbuddy_tests.\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let activity = Activity()
@@ -22,6 +22,8 @@ final class BrainTests: XCTestCase {
       reporter: ErrorReporter(post: { $0() }), clock: clock)
 
     brain.initialize(Configuration(applicationId: "app-1"), externalId: "user-1", recipientData: nil, deviceProperties: nil)
+    brain.login("user-2", identityToken: nil)
+    brain.setTags(["plan": "pro"])
     await settle(activity, clock)
     XCTAssertTrue(backend.requests.isEmpty, "nothing is sent while the state can't be read")
 
@@ -31,7 +33,9 @@ final class BrainTests: XCTestCase {
 
     let puts = backend.requests.filter { $0.kind == "put" }
     XCTAssertEqual(puts.count, 1)
-    XCTAssertEqual(puts.first?.body["external_id"] as? String, "user-1", "the launch's user isn't lost")
+    XCTAssertEqual(puts.first?.body["external_id"] as? String, "user-2", "the login after the launch isn't lost")
+    let recipient = puts.first?.body["recipient"] as? [String: Any]
+    XCTAssertEqual((recipient?["tags"] as? [String: Any])?["plan"] as? String, "pro", "neither is the tag set for the new user")
   }
 
   func testAnInvalidInitializeLeavesTheStoredConfigurationAsItWas() {

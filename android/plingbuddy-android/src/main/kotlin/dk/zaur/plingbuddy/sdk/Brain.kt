@@ -4,7 +4,6 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The SDK's brain behind [PlingBuddy]: the operations of `spec/api.md` on the
@@ -30,15 +29,13 @@ internal class Brain(
     @Volatile
     private var initialized = false
 
-    /** The arguments of an `initialize` that met an unreadable state, replayed once it can be read. */
-    private class DeferredInitialize(
-        val configuration: Configuration,
-        val externalId: String?,
-        val recipientData: RecipientData?,
-        val deviceProperties: Map<String, Any?>?,
-    )
-
-    private val deferredInitialize = AtomicReference<DeferredInitialize?>(null)
+    /**
+     * The calls made since an `initialize` met an unreadable state, that
+     * `initialize` first, replayed in order once the state can be read; null
+     * while it can be read. Guarded by [deferredLock].
+     */
+    private var deferredCalls: MutableList<() -> Unit>? = null
+    private val deferredLock = Any()
 
     /**
      * Applies, in this order, [configuration] (a new scope resets the state),
@@ -63,15 +60,19 @@ internal class Brain(
         val validExternalId = externalId?.let { checked { DataRules.externalId(it) } }
         val validRecipientData = recipientData?.let { checked { ValidRecipientData.from(it) } }
         val validProperties = deviceProperties?.let { checked { DataRules.jsonObject("deviceProperties", it) } }
-        engine.identityTokenProvider = configuration.identityTokenProvider
         initialized = true
         if (store.load() == StateStore.LoadResult.UNAVAILABLE) {
             // Never written over: the user's unlock, or the next initialize, loads it again.
             Log.i(TAG, "The SDK's state can't be read yet; nothing is sent until it can")
-            deferredInitialize.set(DeferredInitialize(configuration, externalId, recipientData, deviceProperties))
+            synchronized(deferredLock) {
+                val calls = deferredCalls ?: mutableListOf<() -> Unit>().also { deferredCalls = it }
+                calls += { initialize(configuration, externalId, recipientData, deviceProperties) }
+            }
             return
         }
-        deferredInitialize.set(null)
+        // Calls made before this one, while the state couldn't be read, come first.
+        replayDeferredCalls()
+        engine.identityTokenProvider = configuration.identityTokenProvider
         val before = store.read { listOf(it.applicationId, it.baseUrl, it.externalId) }
         val after = store.updateInScope(applicationId, baseUrl) { state ->
             state.showNotificationsInForeground = configuration.showNotificationsInForeground
@@ -88,22 +89,34 @@ internal class Brain(
 
     /**
      * The user unlocked the device, so the state can be read: replays the
-     * `initialize` that met it unreadable, or else syncs what it now finds.
+     * calls that met it unreadable, or else syncs what it now finds.
      */
     fun storageBecameAvailable() {
         if (!initialized) return
-        val deferred = deferredInitialize.get()
-        if (deferred != null) {
-            initialize(deferred.configuration, deferred.externalId, deferred.recipientData, deferred.deviceProperties)
-        } else if (store.load() == StateStore.LoadResult.LOADED) {
-            engine.requestSync()
-        }
+        if (!replayDeferredCalls() && store.load() == StateStore.LoadResult.LOADED) engine.requestSync()
+    }
+
+    /**
+     * Runs the deferred calls in order and answers whether there were any. An
+     * `initialize` among them that still can't read the state defers itself
+     * and the calls after it again.
+     */
+    private fun replayDeferredCalls(): Boolean {
+        val calls = synchronized(deferredLock) { deferredCalls.also { deferredCalls = null } } ?: return false
+        calls.forEach { it() }
+        return true
+    }
+
+    /** Keeps [call] for the replay while an `initialize` waits for the state; answers whether it did. */
+    private fun deferred(call: () -> Unit): Boolean = synchronized(deferredLock) {
+        deferredCalls?.add(call) != null
     }
 
     fun login(externalId: String, identityToken: String?) {
         if (!isInitialized()) return
         val valid = checked { DataRules.externalId(externalId) } ?: return
         val validToken = identityToken?.let { checked { DataRules.identityToken(it) } ?: return }
+        if (deferred { login(externalId, identityToken) }) return
         val changed = store.update { state ->
             val before = state.externalId
             state.logIn(valid)
@@ -114,7 +127,7 @@ internal class Brain(
     }
 
     fun logout() {
-        if (!isInitialized()) return
+        if (!isInitialized() || deferred { logout() }) return
         if (store.update { it.logOut() } != true) return
         engine.loggedOut()
     }
@@ -122,19 +135,23 @@ internal class Brain(
     fun setRecipientData(recipientData: RecipientData) {
         if (!isInitialized()) return
         val valid = checked { ValidRecipientData.from(recipientData) } ?: return
+        if (deferred { setRecipientData(recipientData) }) return
         store.update { it.setRecipientData(valid, onlyChanged = false) }
         engine.requestSync()
     }
 
     fun setTags(tags: Map<String, Any?>) {
         if (!isInitialized()) return
-        checked { store.update { it.setTags(DataRules.tags(tags)) } ?: Unit } ?: return
+        val valid = checked { DataRules.tags(tags) } ?: return
+        if (deferred { setTags(tags) }) return
+        checked { store.update { it.setTags(valid) } ?: Unit } ?: return
         engine.requestSync()
     }
 
     fun removeTags(keys: Collection<String>) {
         if (!isInitialized()) return
         val valid = checked { DataRules.tagKeys(keys) } ?: return
+        if (deferred { removeTags(keys) }) return
         store.update { it.removeTags(valid) }
         engine.requestSync()
     }
@@ -142,6 +159,7 @@ internal class Brain(
     fun setDeviceProperties(properties: Map<String, Any?>) {
         if (!isInitialized()) return
         val valid = checked { DataRules.jsonObject("deviceProperties", properties) } ?: return
+        if (deferred { setDeviceProperties(properties) }) return
         store.update { it.deviceProperties = valid }
         engine.requestSync()
     }

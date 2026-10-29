@@ -21,7 +21,7 @@ import kotlin.test.assertTrue
 @Config(sdk = [33])
 internal class BrainTest {
     @Test
-    fun anInitializeBeforeTheFirstUnlockKeepsTheInstallationAndIsReplayedOnUnlock() {
+    fun callsBeforeTheFirstUnlockKeepTheInstallationAndAreReplayedInOrderOnUnlock() {
         val application: Application = RuntimeEnvironment.getApplication()
         val scheduler = TestCoroutineScheduler()
         val clock = { scheduler.currentTime }
@@ -39,6 +39,8 @@ internal class BrainTest {
         val brain = Brain(store, queue, FakePlatform(null), BackendClient(backend, clock), reporter, scope, clock)
 
         brain.initialize(Configuration(applicationId = "app-1"), "user-1", null, null)
+        brain.login("user-2", null)
+        brain.setTags(mapOf("plan" to "pro"))
         scheduler.runCurrent()
         assertTrue(backend.requests.isEmpty(), "nothing is sent while the state can't be read")
 
@@ -48,7 +50,8 @@ internal class BrainTest {
 
         val put = backend.requests.single { it.kind == "put" }
         assertTrue(stored in put.url, "the stored installation is kept, not replaced by a new one")
-        assertEquals("user-1", put.body.getString("external_id"), "the launch's user isn't lost")
+        assertEquals("user-2", put.body.getString("external_id"), "the login after the launch isn't lost")
+        assertEquals("pro", put.body.getJSONObject("recipient").getJSONObject("tags").getString("plan"), "neither is the tag set for the new user")
     }
 
     @Test

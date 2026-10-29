@@ -67,7 +67,7 @@ The modules mirror the Android SDK's; `../android/CLAUDE.md` describes each.
   - **Extension:** it reads the host's bundle id from its containing app's bundle. It has no location without a usable App Group.
   - **Move:** a file only in Application Support moves into the group once there is one.
   - **Anchor:** `identifierForVendor`. `PlingBuddy` reads it on the main thread and caches it in `BrainHolder`, because the store reads it under its own lock from any thread.
-  - **Before the first unlock** the anchor can be nil and the file unreadable. The store leaves the file alone, and `Brain` keeps the `initialize` it couldn't run and runs it on `protectedDataDidBecomeAvailable`.
+  - **Before the first unlock** the anchor can be nil and the file unreadable. The store leaves the file alone, and `Brain` keeps the `initialize` it couldn't run, and the calls that change the state after it (`deferredCalls`), and replays them in order on `protectedDataDidBecomeAvailable` or the next `initialize`.
 - **Lifecycle:**
   - `IOSPlatform.startLifecycle` counts `initialize` as a foreground unless `applicationState == .background`, then `willEnterForegroundNotification`, never `didBecomeActive`.
   - Before each foreground, it queues `displayed` for the service's notifications found in Notification Center (`AppNotificationEvents.queueDisplayed`), so the round that follows sends them.
@@ -120,7 +120,7 @@ Deliberate choices that reviews shouldn't raise again.
   - A push token claims an unclaimed import's device row and history once (first come, first served), never its user. An import is only claimed by an installation's first call.
   - An app with imported devices that doesn't pass its user to `initialize` moves its claimed device through a new anonymous recipient once.
   - A removed App Group starts a new installation.
-  - The credentials are in the state file, excluded from backup, not in the Keychain the backend's changelog suggests (design 4.1): one file restores everything together or nothing, the extension reads it without Keychain sharing, and it never reaches another phone.
+  - The credentials are in the state file, excluded from backup, not in the Keychain the backend's changelog suggests (design 4.1): one file restores everything together or nothing, the extension reads it without Keychain sharing, and the device anchor makes sure a copy on another phone is never used.
 - The event queue has no lock, so the app, its extension and the retrying sender can send the same event, and two adds at the cap can each drop an old event. The backend accepts duplicates, and a lock in the App Group risks `0xdead10cc`.
 - The event queue orders and expires events by the device clock at creation.
 - The one-shot reporters send an event once even if it couldn't be queued, and ignore `Retry-After`: at most one request per push.

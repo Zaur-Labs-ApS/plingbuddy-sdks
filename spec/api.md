@@ -216,9 +216,9 @@ A `400` blocks nothing for good. One `PUT` carries everything, so a refused fiel
 
 | `400` keyed by | What happens |
 |---|---|
-| a field under `recipient` that the snapshot carried, or `device_properties` | Reported as `field_refused`, naming the field. That field's dirty entries (or the device properties) are removed from the desired state, unless the app set them again while the request was in flight, and the loop sends again right away. |
+| a field under `recipient` that the snapshot carried, or `device_properties` | Reported as `field_refused`, naming the field. That field's dirty entries (or the device properties) are removed from the desired state, unless the app set them again while the request was in flight, and the loop sends again right away. Device properties that were already `{}` can't be removed: when nothing else in the refusal changes the next request, the loop stops until the next `initialize`. |
 | `recipient`, naming no field the snapshot carried | Reported as `field_refused` once for every recipient field the snapshot carried, as possibly wrong; nothing is removed. Then handled as *any other*. |
-| `external_id` | Reported as `external_id_refused`. The external id reverts to the last accepted one, so the login is refused and the device never falls back to anonymous. The revert is a user change like `login`'s: the record is cleared, because what was set since belongs to the refused user and must not reach the previous user's recipient. If the app changed the user again while the request was in flight, nothing is reverted. The loop goes on with whatever else differs from what was accepted. |
+| `external_id` | Reported as `external_id_refused`. The external id reverts to the last accepted one, so the login is refused and the device never falls back to anonymous. The revert is a user change like `login`'s: the record is cleared, because what was set since belongs to the refused user and must not reach the previous user's recipient. If the app changed the user again while the request was in flight, nothing is reverted. The loop goes on with whatever else differs from what was accepted. A refused user that is also the last accepted one can't be reverted: when nothing else in the refusal changes the next request, the loop stops until the next `login`, `logout` or `initialize`, rather than sending the same request again. |
 | `application_id` | Reported as `invalid_application`, a configuration error. The loop stops until the next `initialize`. |
 | anything else | Reported as `request_refused`, an SDK bug. The loop stops until the next `initialize`. |
 
@@ -241,7 +241,7 @@ Only applications with identity verification on refuse a call for identity; with
 | `403 identity_mismatch` | Reported as `identity_mismatch`, the app's error: the token is for another user. Not retried. |
 
 - A setup error is reported as `identity_setup_error`, and the loop stops until the next `login`, `logout` or `initialize`. A logout needs no token, so it always restarts it.
-- A refusal of a request sent before a later `login`, `logout` or `initialize` neither reports nor stops anything: that call's own sync sends again, with its token. Every stop works this way.
+- A refusal of a request sent before a later `login`, `logout` or `initialize` neither reports nor stops anything (a `logout` while anonymous changes nothing, so it doesn't count): that call's own sync sends again, with its token. Every stop works this way.
 - A switch from `Y` to `X` needs only `X`'s token, and a logout needs none.
 
 ## Event sending

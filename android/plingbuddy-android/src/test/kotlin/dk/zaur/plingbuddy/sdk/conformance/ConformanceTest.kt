@@ -45,7 +45,10 @@ internal class ConformanceTest(
             val files = directory.listFiles { file -> file.name.endsWith(".json") }.orEmpty().sortedBy { it.name }
             check(files.isNotEmpty()) { "No conformance scenarios in $directory" }
             return files.flatMap { file ->
-                NAME.findAll(file.readText()).mapIndexed { index, match -> arrayOf<Any>(match.groupValues[1], file.path, index) }.toList()
+                val names = NAME.findAll(file.readText()).toList()
+                // Otherwise a file in another JSON layout would have its scenarios skipped without a failure.
+                check(names.isNotEmpty()) { "No scenario names found in $file" }
+                names.mapIndexed { index, match -> arrayOf<Any>(match.groupValues[1], file.path, index) }
             }
         }
     }

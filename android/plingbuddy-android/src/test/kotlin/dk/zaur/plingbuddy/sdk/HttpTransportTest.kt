@@ -1,6 +1,7 @@
 package dk.zaur.plingbuddy.sdk
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -13,6 +14,8 @@ import java.net.URL
 import java.util.Collections
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 // A real local server, because the rule lives in HttpURLConnection's settings.
 internal class HttpTransportTest {
@@ -63,5 +66,20 @@ internal class HttpTransportTest {
         assertEquals(302, put.status, "the redirect comes back as the answer, which the sync refuses")
         assertEquals(302, events)
         assertEquals(listOf("/sdk/v1/installations/id/", "/sdk/v1/events/devices/"), paths.toList())
+    }
+
+    @Test
+    fun anAttemptEndsAtItsTimeoutEvenWhenTheServiceNeverAnswers() = runBlocking {
+        // Never accepted, but the system completes the connection, so the request waits for an answer that never comes.
+        ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { silent ->
+            val started = System.nanoTime()
+            val response = withTimeoutOrNull(200) {
+                UrlConnectionTransport(60_000).execute(HttpRequest("PUT", "http://127.0.0.1:${silent.localPort}/sdk/v1/installations/id/", "{}"))
+            }
+            val elapsedMillis = (System.nanoTime() - started) / 1_000_000
+
+            assertNull(response)
+            assertTrue(elapsedMillis < 5_000, "the request ended after $elapsedMillis ms, not at the timeout")
+        }
     }
 }
