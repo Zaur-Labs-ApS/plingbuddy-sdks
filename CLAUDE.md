@@ -81,7 +81,7 @@ Built in the backend's `src/applications/providers.py`. Every notification carri
 
 `.github/workflows/unittests.yml` has a `Changes` job and three test jobs:
 - Flutter: analyze, plus the Dart tests for the plugin and the example app.
-- Android: the Android SDK's Robolectric tests (conformance scenarios included) and a build of its example, from `android/`; then the Flutter plugin's tests through the Flutter example's composite build.
+- Android: a check that the conformance scenarios match `spec/conformance/generate_scenarios.py`, then the Android SDK's Robolectric tests (conformance scenarios included) and a build of its example, from `android/`; then the Flutter plugin's tests through the Flutter example's composite build.
 - iOS: on the newest available iOS runtime's first iPhone by name, booted first and with parallel testing off (xcodebuild's own clone of the simulator has hung without booting):
   - the root Swift package's tests (conformance scenarios included), and builds of both products, `PlingBuddyExtension` with `APPLICATION_EXTENSION_API_ONLY`;
   - the Flutter plugin's `RunnerTests`, built with CocoaPods through the Flutter example, which takes the SDK pods from `ios/`.

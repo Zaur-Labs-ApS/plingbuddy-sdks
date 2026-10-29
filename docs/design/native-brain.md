@@ -14,7 +14,7 @@ So:
 3. **The SDK API becomes the installations API** (`installations-api.md`): a device-made id and secret, and one idempotent `PUT` of the device's whole desired state.
 4. **A shared conformance suite** (`spec/conformance/`) runs the same scenarios against both brains, so the two copies can't drift apart.
 
-Why native-first rather than a shared engine (KMP, Rust, C++): every commercial push SDK checked (OneSignal, Airship, Braze, Customer.io) writes the brain in Swift and Kotlin and wraps it per framework. A ~1500-line core is cheaper to write twice than a cross-language toolchain is to run; Dropbox abandoned shared C++ in 2019 for that reason. Revisit KMP only if the core grows a lot.
+Why native-first rather than a shared engine (KMP, Rust, C++): every commercial push SDK checked (OneSignal, Airship, Braze, Customer.io) writes the brain in Swift and Kotlin and wraps it per framework. A ~1500-line core is cheaper to write twice than a cross-language toolchain is to run; Dropbox abandoned shared C++ in 2019 for that reason. Revisit KMP only if the core grows a lot. (Measured when the migration was done, 2026-10-29: the SDKs' sources are 4,363 lines of Kotlin and 4,029 of Swift, notifications and platform glue included, so the doubled code is well past that estimate. The conformance scenarios are what keeps the two in step; weigh a shared engine again before the next large feature.)
 
 ## 2. Goals and non-goals
 
