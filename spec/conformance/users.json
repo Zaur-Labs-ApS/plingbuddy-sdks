@@ -1,0 +1,308 @@
+{
+  "scenarios": [
+    {
+      "name": "initialize-with-another-user-sends-only-the-new-users-data",
+      "rule": "initialize with a user other than the stored one is a user switch: one PUT with the new user and their data, and none of the old user's.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-y",
+          "recipient": {
+            "email": "y@example.com",
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-x",
+            "recipientData": {
+              "email": "x@example.com"
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-x",
+              "recipient": {
+                "email": "x@example.com"
+              }
+            }
+          }
+        ],
+        "state": {
+          "externalId": "user-x"
+        }
+      }
+    },
+    {
+      "name": "a-user-switch-sends-none-of-the-old-users-data",
+      "rule": "Logging in as another user clears the record, because it belonged to the previous user.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-y",
+          "recipient": {
+            "email": "y@example.com",
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-x"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-y"
+            },
+            "absent": [
+              "recipient"
+            ]
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": "user-x"
+            },
+            "absent": [
+              "recipient"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "logout-from-a-user-sends-a-null-external-id",
+      "rule": "Logging out from a signed-in user sends a null external id and none of the user's data.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-y",
+          "recipient": {
+            "email": "y@example.com",
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "logout"
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-y"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": null
+            },
+            "absent": [
+              "recipient"
+            ]
+          }
+        ],
+        "state": {
+          "externalId": null
+        }
+      }
+    },
+    {
+      "name": "initialize-without-an-external-id-keeps-the-user",
+      "rule": "initialize with a null external id keeps the stored user.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-y",
+          "recipient": {
+            "email": "y@example.com",
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-y"
+            },
+            "absent": [
+              "recipient"
+            ]
+          }
+        ],
+        "state": {
+          "externalId": "user-y"
+        }
+      }
+    },
+    {
+      "name": "initialize-with-the-stored-user-and-data-sends-no-data",
+      "rule": "initialize with the stored user and unchanged recipient data only checks in.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-y",
+          "recipient": {
+            "email": "y@example.com",
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-y",
+            "recipientData": {
+              "email": "y@example.com"
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-y"
+            },
+            "absent": [
+              "recipient"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "login-as-the-stored-user-sends-nothing-new",
+      "rule": "Logging in as the user who is already stored sends nothing more.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-y",
+          "recipient": {
+            "email": "y@example.com",
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-y"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-y"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

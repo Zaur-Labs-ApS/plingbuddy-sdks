@@ -1,0 +1,694 @@
+{
+  "scenarios": [
+    {
+      "name": "the-same-recipient-data-is-sent-once",
+      "rule": "An app that passes the same recipient data at every launch sends it once.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "recipientData": {
+              "email": "a@example.com"
+            }
+          }
+        },
+        {
+          "lifecycle": "relaunch"
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "recipientData": {
+              "email": "a@example.com"
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "recipient": {
+                "email": "a@example.com"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "absent": [
+              "recipient"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "set-tags-with-an-unchanged-value-is-sent",
+      "rule": "setTags always sends its keys, even unchanged, because another device of the user may have changed them.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null,
+          "recipient": {
+            "tags": {
+              "plan": "pro",
+              "beta": "true"
+            },
+            "email": "a@example.com"
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "absent": [
+              "recipient"
+            ]
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "recipient": {
+                "tags": {
+                  "plan": "pro"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "set-recipient-data-with-an-unchanged-value-is-sent",
+      "rule": "setRecipientData always sends the fields it's given, even unchanged.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null,
+          "recipient": {
+            "tags": {
+              "plan": "pro",
+              "beta": "true"
+            },
+            "email": "a@example.com"
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "email": "a@example.com"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "absent": [
+              "recipient"
+            ]
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "recipient": {
+                "email": "a@example.com"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "an-app-set-country-beats-the-device-region",
+      "rule": "With the locale switch on, the device fills in only the fields the app hasn't set.",
+      "given": {
+        "platform": {
+          "locale": {
+            "language": "da-DK",
+            "region": "DK",
+            "timezone": "Europe/Copenhagen"
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "fetchLocaleAndTimezone": true,
+            "recipientData": {
+              "country": "se"
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "recipient": {
+                "country": "SE",
+                "language": "da-DK",
+                "timezone": "Europe/Copenhagen"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-device-without-a-region-sends-no-country",
+      "rule": "A value the device can't detect is left out, never sent as an empty string, which would clear it.",
+      "given": {
+        "platform": {
+          "locale": {
+            "language": "en",
+            "timezone": "UTC"
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "fetchLocaleAndTimezone": true
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "recipient": {
+                "language": "en",
+                "timezone": "UTC"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-blank-device-value-is-left-out",
+      "rule": "A blank or whitespace language, region or time zone from the device counts as not detected, so it's left out rather than clearing the field.",
+      "given": {
+        "platform": {
+          "locale": {
+            "language": " ",
+            "region": "",
+            "timezone": "  "
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "fetchLocaleAndTimezone": true
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "absent": [
+              "recipient"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "the-device-locale-is-sent-on-every-put",
+      "rule": "With the locale switch on, the device's language, region and time zone go with every PUT, a check-in included.",
+      "given": {
+        "platform": {
+          "locale": {
+            "language": "da-DK",
+            "region": "DK",
+            "timezone": "Europe/Copenhagen"
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "fetchLocaleAndTimezone": true
+          }
+        },
+        {
+          "lifecycle": "relaunch"
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "fetchLocaleAndTimezone": true
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "recipient": {
+                "country": "DK",
+                "language": "da-DK",
+                "timezone": "Europe/Copenhagen"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "recipient": {
+                "country": "DK",
+                "language": "da-DK",
+                "timezone": "Europe/Copenhagen"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "the-device-locale-is-not-sent-without-the-switch",
+      "rule": "Without the locale switch, the device's language, region and time zone aren't sent.",
+      "given": {
+        "platform": {
+          "locale": {
+            "language": "da-DK",
+            "region": "DK",
+            "timezone": "Europe/Copenhagen"
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "absent": [
+              "recipient"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-removed-tag-is-sent-as-null",
+      "rule": "removeTags sends the removed keys as null, and no others.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null,
+          "recipient": {
+            "tags": {
+              "plan": "pro",
+              "beta": "true"
+            },
+            "email": "a@example.com"
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "removeTags",
+          "arguments": {
+            "keys": [
+              "beta"
+            ]
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "recipient": {
+                "tags": {
+                  "beta": null
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "clearing-an-app-language-gives-it-back-to-the-device",
+      "rule": "With the locale switch on, clearing a language the app set sends the device's language again.",
+      "given": {
+        "platform": {
+          "locale": {
+            "language": "da-DK",
+            "region": "DK",
+            "timezone": "Europe/Copenhagen"
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "fetchLocaleAndTimezone": true,
+            "recipientData": {
+              "language": "en"
+            }
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "language": ""
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "recipient": {
+                "country": "DK",
+                "language": "en",
+                "timezone": "Europe/Copenhagen"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "recipient": {
+                "country": "DK",
+                "language": "da-DK",
+                "timezone": "Europe/Copenhagen"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "an-empty-string-clears-a-field-once",
+      "rule": "An empty string clears a field: it's sent once, and not again on later check-ins.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null,
+          "recipient": {
+            "tags": {
+              "plan": "pro",
+              "beta": "true"
+            },
+            "email": "a@example.com"
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "email": ""
+          }
+        },
+        {
+          "lifecycle": "relaunch"
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "recipient": {
+                "email": ""
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 4,
+            "absent": [
+              "recipient"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "the-country-is-upper-cased",
+      "rule": "A country is sent upper-cased, the only form the backend takes.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "recipientData": {
+              "country": "dk"
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "recipient": {
+                "country": "DK"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "metadata-sends-only-the-changed-keys",
+      "rule": "Metadata is sent as the keys that changed; the backend merges it.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "recipientData": {
+              "metadata": {
+                "a": 1
+              }
+            }
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "metadata": {
+              "b": 2
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "recipient": {
+                "metadata": {
+                  "a": 1
+                }
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "recipient": {
+                "metadata": {
+                  "b": 2
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "device-properties-are-sent-in-full-on-every-put",
+      "rule": "The device properties are stored and sent in full on every PUT, and setDeviceProperties replaces them.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "deviceProperties": {
+              "model": "Pixel 9"
+            }
+          }
+        },
+        {
+          "lifecycle": "relaunch"
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "setDeviceProperties",
+          "arguments": {
+            "properties": {
+              "model": "Pixel 10"
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "device_properties": {
+                "model": "Pixel 9"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "device_properties": {
+                "model": "Pixel 9"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "device_properties": {
+                "model": "Pixel 10"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

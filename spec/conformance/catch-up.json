@@ -1,0 +1,593 @@
+{
+  "scenarios": [
+    {
+      "name": "offline-failures-wait-longer-each-time-up-to-15-minutes",
+      "rule": "After a failure that isn't retried in the call, the catch-up waits 30 s, doubling with each failure in a row, up to 15 minutes.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 500,
+              "times": 1000
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 29999
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "advance": 1
+        },
+        {
+          "expect": {
+            "putCount": 2
+          }
+        },
+        {
+          "advance": 59999
+        },
+        {
+          "expect": {
+            "putCount": 2
+          }
+        },
+        {
+          "advance": 1
+        },
+        {
+          "expect": {
+            "putCount": 3
+          }
+        },
+        {
+          "advance": 120000
+        },
+        {
+          "expect": {
+            "putCount": 4
+          }
+        },
+        {
+          "advance": 240000
+        },
+        {
+          "expect": {
+            "putCount": 5
+          }
+        },
+        {
+          "advance": 480000
+        },
+        {
+          "expect": {
+            "putCount": 6
+          }
+        },
+        {
+          "advance": 899999
+        },
+        {
+          "expect": {
+            "putCount": 6
+          }
+        },
+        {
+          "advance": 1
+        },
+        {
+          "expect": {
+            "putCount": 7
+          }
+        },
+        {
+          "advance": 900000
+        }
+      ],
+      "then": {
+        "putCount": 8
+      }
+    },
+    {
+      "name": "an-accepted-put-resets-the-waiting",
+      "rule": "An accepted PUT cancels the catch-up and resets the doubling, so the next failure waits 30 s again.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 500,
+              "times": 2
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 30000
+        },
+        {
+          "advance": 60000
+        },
+        {
+          "expect": {
+            "putCount": 3,
+            "state": {
+              "accepted": true
+            }
+          }
+        },
+        {
+          "backend": {
+            "answers": [
+              {
+                "request": "put",
+                "status": 500
+              }
+            ]
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        },
+        {
+          "advance": 29999
+        },
+        {
+          "expect": {
+            "putCount": 4
+          }
+        },
+        {
+          "advance": 1
+        }
+      ],
+      "then": {
+        "putCount": 5
+      }
+    },
+    {
+      "name": "a-rate-limited-put-waits-retry-after",
+      "rule": "A 429 waits the Retry-After seconds before the catch-up sends again.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 429,
+              "headers": {
+                "Retry-After": "30"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 29999
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "advance": 1
+        }
+      ],
+      "then": {
+        "putCount": 2,
+        "errors": [
+          {
+            "code": "rate_limited"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-missing-retry-after-waits-a-minute",
+      "rule": "A 429 without Retry-After waits 60 s.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 429,
+              "headers": {}
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 59999
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "advance": 1
+        }
+      ],
+      "then": {
+        "putCount": 2,
+        "errors": [
+          {
+            "code": "rate_limited"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an-unreadable-retry-after-waits-a-minute",
+      "rule": "A Retry-After that isn't whole seconds waits 60 s.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 429,
+              "headers": {
+                "Retry-After": "soon"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 59999
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "advance": 1
+        }
+      ],
+      "then": {
+        "putCount": 2,
+        "errors": [
+          {
+            "code": "rate_limited"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-negative-retry-after-waits-a-minute",
+      "rule": "A negative Retry-After waits 60 s.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 429,
+              "headers": {
+                "Retry-After": "-5"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 59999
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "advance": 1
+        }
+      ],
+      "then": {
+        "putCount": 2,
+        "errors": [
+          {
+            "code": "rate_limited"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-fractional-retry-after-waits-a-minute",
+      "rule": "A fractional Retry-After waits 60 s.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 429,
+              "headers": {
+                "Retry-After": "1.5"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 59999
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "advance": 1
+        }
+      ],
+      "then": {
+        "putCount": 2,
+        "errors": [
+          {
+            "code": "rate_limited"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-zero-retry-after-waits-a-second",
+      "rule": "A Retry-After below 1 s waits 1 s.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 429,
+              "headers": {
+                "Retry-After": "0"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 999
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "advance": 1
+        }
+      ],
+      "then": {
+        "putCount": 2,
+        "errors": [
+          {
+            "code": "rate_limited"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-long-retry-after-waits-an-hour",
+      "rule": "A Retry-After above an hour waits an hour.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 429,
+              "headers": {
+                "Retry-After": "86400"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 3599999
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "advance": 1
+        }
+      ],
+      "then": {
+        "putCount": 2,
+        "errors": [
+          {
+            "code": "rate_limited"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the-catch-up-sends-the-latest-state",
+      "rule": "Changes made while rate limited aren't sent until the wait has passed, and then the latest state is sent.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 429,
+              "headers": {
+                "Retry-After": "30"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "email": "b@example.com"
+          }
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "advance": 30000
+        }
+      ],
+      "then": {
+        "putCount": 2,
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "recipient": {
+                "email": "b@example.com"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-rate-limited-put-does-not-pause-events",
+      "rule": "The PUT and the events have separate rate-limit budgets.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        },
+        "queue": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "event": {
+              "event_type": "permission_granted",
+              "occurred_at": "2026-10-01T09:00:00.000Z"
+            }
+          }
+        ],
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 429,
+              "headers": {
+                "Retry-After": "30"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "putCount": 1,
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "permission_granted",
+              "app_opened"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,641 @@
+{
+  "scenarios": [
+    {
+      "name": "a-login-token-is-sent-as-bearer",
+      "rule": "The identity token given to login is sent as a bearer token with that user's PUTs.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-1",
+            "identityToken": "token-a"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "authorization": null
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-1"
+            },
+            "authorization": "token-a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the-provider-is-asked-when-there-is-no-token",
+      "rule": "Without a token for a signed-in user, the identity token provider is asked before the PUT.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-1",
+            "identityTokenProvider": [
+              "token-a"
+            ]
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "external_id": "user-1"
+            },
+            "authorization": "token-a"
+          }
+        ],
+        "identityTokenRequests": [
+          "user-1"
+        ]
+      }
+    },
+    {
+      "name": "an-expired-token-asks-the-provider-once-and-resends",
+      "rule": "identity_token_expired asks the provider for a new token once and sends the same snapshot again.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 401,
+              "body": {
+                "error": "Identity refused.",
+                "error_code": "identity_token_expired"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-1",
+            "identityTokenProvider": [
+              "token-a",
+              "token-b"
+            ]
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "authorization": "token-a"
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "authorization": "token-b"
+          }
+        ],
+        "identityTokenRequests": [
+          "user-1",
+          "user-1"
+        ],
+        "state": {
+          "accepted": true
+        }
+      }
+    },
+    {
+      "name": "a-second-identity-refusal-is-a-setup-error",
+      "rule": "A second refusal after a new token is a setup error that stops the sync until the next login.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 401,
+              "body": {
+                "error": "Identity refused.",
+                "error_code": "identity_token_expired"
+              },
+              "times": 2
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-1",
+            "identityTokenProvider": [
+              "token-a",
+              "token-b"
+            ]
+          }
+        },
+        {
+          "advance": 3600000
+        },
+        {
+          "expect": {
+            "putCount": 2
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-1",
+            "identityToken": "token-c"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "authorization": "token-a"
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "authorization": "token-b"
+          },
+          {
+            "installation": "<installation 1>",
+            "authorization": "token-c"
+          }
+        ],
+        "errors": [
+          {
+            "code": "identity_setup_error"
+          }
+        ],
+        "state": {
+          "accepted": true
+        }
+      }
+    },
+    {
+      "name": "a-required-token-without-a-provider-is-a-setup-error",
+      "rule": "identity_token_required with no provider is reported as a setup error, because check-ins after a relaunch need one.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 401,
+              "body": {
+                "error": "Identity refused.",
+                "error_code": "identity_token_required"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-1"
+          }
+        },
+        {
+          "advance": 3600000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "authorization": null
+          }
+        ],
+        "errors": [
+          {
+            "code": "identity_setup_error"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an-invalid-token-twice-is-a-setup-error",
+      "rule": "identity_token_invalid asks the provider once; a second identity_token_invalid is a setup error.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 401,
+              "body": {
+                "error": "Identity refused.",
+                "error_code": "identity_token_invalid"
+              },
+              "times": 2
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-1",
+            "identityTokenProvider": [
+              "token-a",
+              "token-b"
+            ]
+          }
+        },
+        {
+          "advance": 3600000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "authorization": "token-a"
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "authorization": "token-b"
+          }
+        ],
+        "errors": [
+          {
+            "code": "identity_setup_error"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an-identity-mismatch-is-not-retried",
+      "rule": "identity_mismatch is the app's error: reported and not retried.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 201
+            },
+            {
+              "request": "put",
+              "status": 403,
+              "body": {
+                "error": "Identity refused.",
+                "error_code": "identity_mismatch"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-1",
+            "identityToken": "token-a"
+          }
+        },
+        {
+          "advance": 3600000
+        }
+      ],
+      "then": {
+        "putCount": 2,
+        "errors": [
+          {
+            "code": "identity_mismatch"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-logout-restarts-a-sync-an-identity-refusal-stopped",
+      "rule": "A logout needs no identity token, so it restarts a sync an identity setup error stopped, and the sign-out reaches the service.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 401,
+              "body": {
+                "error": "Identity refused.",
+                "error_code": "identity_token_required"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-1"
+          }
+        },
+        {
+          "advance": 3600000
+        },
+        {
+          "call": "logout"
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "external_id": "user-1"
+            },
+            "authorization": null
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": null
+            },
+            "authorization": null
+          }
+        ],
+        "errors": [
+          {
+            "code": "identity_setup_error"
+          }
+        ],
+        "state": {
+          "accepted": true
+        }
+      }
+    },
+    {
+      "name": "a-logout-needs-no-token",
+      "rule": "Leaving a user needs no identity token: a logout sends no Authorization header and doesn't ask the provider.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-y",
+          "recipient": {
+            "email": "y@example.com",
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "identityTokenProvider": [
+              "token-a"
+            ]
+          }
+        },
+        {
+          "call": "logout"
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-y"
+            },
+            "authorization": "token-a"
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": null
+            },
+            "authorization": null
+          }
+        ],
+        "identityTokenRequests": [
+          "user-y"
+        ]
+      }
+    },
+    {
+      "name": "reported-errors-carry-no-credentials",
+      "rule": "No reported error contains the installation id, the secret or an identity token.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 403,
+              "body": {
+                "error": "Identity refused.",
+                "error_code": "identity_mismatch"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-1",
+            "identityTokenProvider": [
+              "token-a"
+            ]
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": "token-a"
+          }
+        ],
+        "errors": [
+          {
+            "code": "identity_mismatch"
+          }
+        ],
+        "errorTextExcludes": [
+          "<installation 1>",
+          "<secret 1>",
+          "token-a"
+        ]
+      }
+    },
+    {
+      "name": "a-network-error-reports-no-credentials",
+      "rule": "An unreachable backend is reported without the URL, the installation id, the secret or the push token, which platform error messages carry.",
+      "given": {
+        "platform": {
+          "permission": "granted"
+        },
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "error": "network",
+              "times": 3
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 500
+        },
+        {
+          "advance": 2000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "installation_secret": "<secret 1>",
+              "provider_token": "push-token-1"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "installation_secret": "<secret 1>",
+              "provider_token": "push-token-1"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "installation_secret": "<secret 1>",
+              "provider_token": "push-token-1"
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "unreachable"
+          }
+        ],
+        "errorTextExcludes": [
+          "<installation 1>",
+          "<secret 1>",
+          "push-token-1",
+          "plingbuddy.com"
+        ]
+      }
+    },
+    {
+      "name": "a-login-during-a-refused-request-is-not-stopped",
+      "rule": "An identity refusal for a request sent before a login doesn't stop the sync: the login's token is sent next.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 401,
+              "body": {
+                "error": "Identity refused.",
+                "error_code": "identity_token_required"
+              },
+              "hold": true
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-1"
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-1",
+            "identityToken": "token-a"
+          }
+        },
+        {
+          "release": true
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "authorization": null
+          },
+          {
+            "installation": "<installation 1>",
+            "authorization": "token-a"
+          }
+        ],
+        "errors": [],
+        "state": {
+          "accepted": true
+        }
+      }
+    }
+  ]
+}

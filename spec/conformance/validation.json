@@ -1,0 +1,771 @@
+{
+  "scenarios": [
+    {
+      "name": "invalid-app-data-is-reported-and-never-stored",
+      "rule": "Data that breaks a data rule is reported as invalid_argument naming the field, and nothing of that call is stored or sent.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "": "x"
+            }
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "plan": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk": "x"
+            }
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "plan": "a\u0000b"
+            }
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "big": 1000000000000000
+            }
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "tag-0": "x",
+              "tag-1": "x",
+              "tag-2": "x",
+              "tag-3": "x",
+              "tag-4": "x",
+              "tag-5": "x",
+              "tag-6": "x",
+              "tag-7": "x",
+              "tag-8": "x",
+              "tag-9": "x",
+              "tag-10": "x",
+              "tag-11": "x",
+              "tag-12": "x",
+              "tag-13": "x",
+              "tag-14": "x",
+              "tag-15": "x",
+              "tag-16": "x",
+              "tag-17": "x",
+              "tag-18": "x",
+              "tag-19": "x",
+              "tag-20": "x",
+              "tag-21": "x",
+              "tag-22": "x",
+              "tag-23": "x",
+              "tag-24": "x",
+              "tag-25": "x",
+              "tag-26": "x",
+              "tag-27": "x",
+              "tag-28": "x",
+              "tag-29": "x",
+              "tag-30": "x",
+              "tag-31": "x",
+              "tag-32": "x",
+              "tag-33": "x",
+              "tag-34": "x",
+              "tag-35": "x",
+              "tag-36": "x",
+              "tag-37": "x",
+              "tag-38": "x",
+              "tag-39": "x",
+              "tag-40": "x",
+              "tag-41": "x",
+              "tag-42": "x",
+              "tag-43": "x",
+              "tag-44": "x",
+              "tag-45": "x",
+              "tag-46": "x",
+              "tag-47": "x",
+              "tag-48": "x",
+              "tag-49": "x",
+              "tag-50": "x",
+              "tag-51": "x",
+              "tag-52": "x",
+              "tag-53": "x",
+              "tag-54": "x",
+              "tag-55": "x",
+              "tag-56": "x",
+              "tag-57": "x",
+              "tag-58": "x",
+              "tag-59": "x",
+              "tag-60": "x",
+              "tag-61": "x",
+              "tag-62": "x",
+              "tag-63": "x",
+              "tag-64": "x",
+              "tag-65": "x",
+              "tag-66": "x",
+              "tag-67": "x",
+              "tag-68": "x",
+              "tag-69": "x",
+              "tag-70": "x",
+              "tag-71": "x",
+              "tag-72": "x",
+              "tag-73": "x",
+              "tag-74": "x",
+              "tag-75": "x",
+              "tag-76": "x",
+              "tag-77": "x",
+              "tag-78": "x",
+              "tag-79": "x",
+              "tag-80": "x",
+              "tag-81": "x",
+              "tag-82": "x",
+              "tag-83": "x",
+              "tag-84": "x",
+              "tag-85": "x",
+              "tag-86": "x",
+              "tag-87": "x",
+              "tag-88": "x",
+              "tag-89": "x",
+              "tag-90": "x",
+              "tag-91": "x",
+              "tag-92": "x",
+              "tag-93": "x",
+              "tag-94": "x",
+              "tag-95": "x",
+              "tag-96": "x",
+              "tag-97": "x",
+              "tag-98": "x",
+              "tag-99": "x",
+              "tag-100": "x"
+            }
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "email": "not-an-email"
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "email": "a@example.com\n"
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "email": "a b@example.com"
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "country": "DNK"
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "email": "a@example.com",
+            "metadata": {
+              "note": "a\u0000b"
+            }
+          }
+        },
+        {
+          "call": "setDeviceProperties",
+          "arguments": {
+            "properties": {
+              "nested": {
+                "note": "a\u0000b"
+              }
+            }
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": " user-1"
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": ""
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          }
+        ],
+        "errors": [
+          {
+            "code": "invalid_argument",
+            "field": "tags"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "tags"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "tags"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "tags"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "tags"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "tags"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "email"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "email"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "email"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "country"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "metadata"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "deviceProperties"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "externalId"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "externalId"
+          },
+          {
+            "code": "invalid_argument",
+            "field": "externalId"
+          }
+        ],
+        "state": {
+          "externalId": null
+        }
+      }
+    },
+    {
+      "name": "a-public-http-base-url-is-refused",
+      "rule": "A base URL that would send credentials over cleartext to a public host is refused, and nothing is sent.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "baseUrl": "http://example.com/"
+          }
+        }
+      ],
+      "then": {
+        "puts": [],
+        "errors": [
+          {
+            "code": "invalid_argument",
+            "field": "baseUrl"
+          }
+        ]
+      }
+    },
+    {
+      "name": "lengths-are-counted-in-code-points",
+      "rule": "Lengths are counted in Unicode code points, as the backend counts them, so emoji count once.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+            }
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "plan": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "recipient": {
+                "tags": {
+                  "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+                }
+              }
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "invalid_argument",
+            "field": "tags"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-hundred-tags-are-accepted",
+      "rule": "A record may hold 100 tags with a value.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "tag-0": "x",
+              "tag-1": "x",
+              "tag-2": "x",
+              "tag-3": "x",
+              "tag-4": "x",
+              "tag-5": "x",
+              "tag-6": "x",
+              "tag-7": "x",
+              "tag-8": "x",
+              "tag-9": "x",
+              "tag-10": "x",
+              "tag-11": "x",
+              "tag-12": "x",
+              "tag-13": "x",
+              "tag-14": "x",
+              "tag-15": "x",
+              "tag-16": "x",
+              "tag-17": "x",
+              "tag-18": "x",
+              "tag-19": "x",
+              "tag-20": "x",
+              "tag-21": "x",
+              "tag-22": "x",
+              "tag-23": "x",
+              "tag-24": "x",
+              "tag-25": "x",
+              "tag-26": "x",
+              "tag-27": "x",
+              "tag-28": "x",
+              "tag-29": "x",
+              "tag-30": "x",
+              "tag-31": "x",
+              "tag-32": "x",
+              "tag-33": "x",
+              "tag-34": "x",
+              "tag-35": "x",
+              "tag-36": "x",
+              "tag-37": "x",
+              "tag-38": "x",
+              "tag-39": "x",
+              "tag-40": "x",
+              "tag-41": "x",
+              "tag-42": "x",
+              "tag-43": "x",
+              "tag-44": "x",
+              "tag-45": "x",
+              "tag-46": "x",
+              "tag-47": "x",
+              "tag-48": "x",
+              "tag-49": "x",
+              "tag-50": "x",
+              "tag-51": "x",
+              "tag-52": "x",
+              "tag-53": "x",
+              "tag-54": "x",
+              "tag-55": "x",
+              "tag-56": "x",
+              "tag-57": "x",
+              "tag-58": "x",
+              "tag-59": "x",
+              "tag-60": "x",
+              "tag-61": "x",
+              "tag-62": "x",
+              "tag-63": "x",
+              "tag-64": "x",
+              "tag-65": "x",
+              "tag-66": "x",
+              "tag-67": "x",
+              "tag-68": "x",
+              "tag-69": "x",
+              "tag-70": "x",
+              "tag-71": "x",
+              "tag-72": "x",
+              "tag-73": "x",
+              "tag-74": "x",
+              "tag-75": "x",
+              "tag-76": "x",
+              "tag-77": "x",
+              "tag-78": "x",
+              "tag-79": "x",
+              "tag-80": "x",
+              "tag-81": "x",
+              "tag-82": "x",
+              "tag-83": "x",
+              "tag-84": "x",
+              "tag-85": "x",
+              "tag-86": "x",
+              "tag-87": "x",
+              "tag-88": "x",
+              "tag-89": "x",
+              "tag-90": "x",
+              "tag-91": "x",
+              "tag-92": "x",
+              "tag-93": "x",
+              "tag-94": "x",
+              "tag-95": "x",
+              "tag-96": "x",
+              "tag-97": "x",
+              "tag-98": "x",
+              "tag-99": "x"
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "recipient": {
+                "tags": {
+                  "tag-0": "x",
+                  "tag-1": "x",
+                  "tag-2": "x",
+                  "tag-3": "x",
+                  "tag-4": "x",
+                  "tag-5": "x",
+                  "tag-6": "x",
+                  "tag-7": "x",
+                  "tag-8": "x",
+                  "tag-9": "x",
+                  "tag-10": "x",
+                  "tag-11": "x",
+                  "tag-12": "x",
+                  "tag-13": "x",
+                  "tag-14": "x",
+                  "tag-15": "x",
+                  "tag-16": "x",
+                  "tag-17": "x",
+                  "tag-18": "x",
+                  "tag-19": "x",
+                  "tag-20": "x",
+                  "tag-21": "x",
+                  "tag-22": "x",
+                  "tag-23": "x",
+                  "tag-24": "x",
+                  "tag-25": "x",
+                  "tag-26": "x",
+                  "tag-27": "x",
+                  "tag-28": "x",
+                  "tag-29": "x",
+                  "tag-30": "x",
+                  "tag-31": "x",
+                  "tag-32": "x",
+                  "tag-33": "x",
+                  "tag-34": "x",
+                  "tag-35": "x",
+                  "tag-36": "x",
+                  "tag-37": "x",
+                  "tag-38": "x",
+                  "tag-39": "x",
+                  "tag-40": "x",
+                  "tag-41": "x",
+                  "tag-42": "x",
+                  "tag-43": "x",
+                  "tag-44": "x",
+                  "tag-45": "x",
+                  "tag-46": "x",
+                  "tag-47": "x",
+                  "tag-48": "x",
+                  "tag-49": "x",
+                  "tag-50": "x",
+                  "tag-51": "x",
+                  "tag-52": "x",
+                  "tag-53": "x",
+                  "tag-54": "x",
+                  "tag-55": "x",
+                  "tag-56": "x",
+                  "tag-57": "x",
+                  "tag-58": "x",
+                  "tag-59": "x",
+                  "tag-60": "x",
+                  "tag-61": "x",
+                  "tag-62": "x",
+                  "tag-63": "x",
+                  "tag-64": "x",
+                  "tag-65": "x",
+                  "tag-66": "x",
+                  "tag-67": "x",
+                  "tag-68": "x",
+                  "tag-69": "x",
+                  "tag-70": "x",
+                  "tag-71": "x",
+                  "tag-72": "x",
+                  "tag-73": "x",
+                  "tag-74": "x",
+                  "tag-75": "x",
+                  "tag-76": "x",
+                  "tag-77": "x",
+                  "tag-78": "x",
+                  "tag-79": "x",
+                  "tag-80": "x",
+                  "tag-81": "x",
+                  "tag-82": "x",
+                  "tag-83": "x",
+                  "tag-84": "x",
+                  "tag-85": "x",
+                  "tag-86": "x",
+                  "tag-87": "x",
+                  "tag-88": "x",
+                  "tag-89": "x",
+                  "tag-90": "x",
+                  "tag-91": "x",
+                  "tag-92": "x",
+                  "tag-93": "x",
+                  "tag-94": "x",
+                  "tag-95": "x",
+                  "tag-96": "x",
+                  "tag-97": "x",
+                  "tag-98": "x",
+                  "tag-99": "x"
+                }
+              }
+            }
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "name": "numbers-and-bools-are-tag-values",
+      "rule": "A tag value may be a string, a finite number below 10^15, or a bool.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "level": 3,
+              "ratio": 0.5,
+              "big": 999999999999999,
+              "beta": true
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "recipient": {
+                "tags": {
+                  "level": 3,
+                  "ratio": 0.5,
+                  "big": 999999999999999,
+                  "beta": true
+                }
+              }
+            }
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "name": "operations-before-initialize-keep-nothing",
+      "rule": "Before the first initialize every operation reports not_initialized, answers its default and keeps nothing.",
+      "given": {},
+      "when": [
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-1"
+          }
+        },
+        {
+          "call": "askForPermission"
+        },
+        {
+          "call": "permissionStatus"
+        },
+        {
+          "call": "pushToken"
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "external_id": null
+            },
+            "absent": [
+              "recipient"
+            ]
+          }
+        ],
+        "results": {
+          "1": false,
+          "2": "notDetermined",
+          "3": null
+        },
+        "errors": [
+          {
+            "code": "not_initialized"
+          },
+          {
+            "code": "not_initialized"
+          },
+          {
+            "code": "not_initialized"
+          },
+          {
+            "code": "not_initialized"
+          },
+          {
+            "code": "not_initialized"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an-identity-token-that-cant-be-a-header-is-refused",
+      "rule": "An identity token must be printable ASCII without spaces, since it goes in a header; another is reported and not used.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-1",
+            "identityToken": "token\nwith a newline"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          }
+        ],
+        "errors": [
+          {
+            "code": "invalid_argument",
+            "field": "identityToken"
+          }
+        ],
+        "state": {
+          "externalId": null
+        }
+      }
+    }
+  ]
+}

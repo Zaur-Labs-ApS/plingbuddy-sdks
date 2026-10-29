@@ -1,0 +1,17 @@
+platform :ios, '15.0'
+
+ENV['COCOAPODS_DISABLE_STATS'] = 'true'
+
+project 'PlingBuddyExample'
+
+target 'PlingBuddyExample' do
+  use_frameworks!
+  pod 'PlingBuddySDK', :path => '..'
+  pod 'PlingBuddyExtension', :path => '..'
+end
+
+# Outside the app's target, so the extension links only the small extension module.
+target 'NotificationService' do
+  use_frameworks!
+  pod 'PlingBuddyExtension', :path => '..'
+end

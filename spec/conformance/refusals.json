@@ -1,0 +1,868 @@
+{
+  "scenarios": [
+    {
+      "name": "a-refused-recipient-field-is-dropped",
+      "rule": "A 400 on a recipient field the PUT carried drops that field, reports it, and sends the rest again right away.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 400,
+              "body": {
+                "recipient": {
+                  "email": [
+                    "Enter a valid email address."
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "recipientData": {
+              "email": "a@example.com",
+              "language": "da"
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "recipient": {
+                "email": "a@example.com",
+                "language": "da"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "recipient": {
+                "language": "da"
+              }
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "field_refused",
+            "field": "email"
+          }
+        ],
+        "state": {
+          "accepted": true
+        }
+      }
+    },
+    {
+      "name": "refused-device-properties-are-dropped",
+      "rule": "A 400 on device_properties drops the device properties, reports it, and sends the rest again right away.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 400,
+              "body": {
+                "device_properties": [
+                  "Invalid."
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "deviceProperties": {
+              "model": "Pixel 9"
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "device_properties": {
+                "model": "Pixel 9"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "device_properties": {}
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "field_refused",
+            "field": "deviceProperties"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-recipient-refusal-naming-no-sent-field-stops-the-sync",
+      "rule": "A 400 under recipient that names no field the PUT carried reports the carried fields as possibly wrong and stops until the next initialize.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 400,
+              "body": {
+                "recipient": {
+                  "non_field_errors": [
+                    "Invalid."
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "recipientData": {
+              "email": "a@example.com"
+            }
+          }
+        },
+        {
+          "advance": 3600000
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "recipient": {
+                "email": "a@example.com"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "recipient": {
+                "email": "a@example.com"
+              }
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "field_refused",
+            "field": "email"
+          },
+          {
+            "code": "request_refused"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-refused-external-id-keeps-the-previous-user",
+      "rule": "A 400 on external_id reverts to the last accepted user and clears what was set for the refused one, so none of it reaches the previous user's recipient.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-y",
+          "recipient": {
+            "email": "y@example.com",
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "backend": {
+            "answers": [
+              {
+                "request": "put",
+                "status": 400,
+                "body": {
+                  "external_id": [
+                    "Invalid."
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "together": [
+            {
+              "call": "login",
+              "arguments": {
+                "externalId": "user-x"
+              }
+            },
+            {
+              "call": "setRecipientData",
+              "arguments": {
+                "email": "x@example.com"
+              }
+            }
+          ]
+        },
+        {
+          "lifecycle": "background"
+        },
+        {
+          "lifecycle": "foreground"
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-y"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": "user-x",
+              "recipient": {
+                "email": "x@example.com"
+              }
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "external_id_refused",
+            "field": "externalId"
+          }
+        ],
+        "state": {
+          "externalId": "user-y"
+        }
+      }
+    },
+    {
+      "name": "an-unknown-application-stops-the-sync-until-initialize",
+      "rule": "A 400 on application_id is a configuration error: reported, not caught up, and tried again only at the next initialize.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 400,
+              "body": {
+                "application_id": [
+                  "Invalid pk."
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 3600000
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2
+          }
+        ],
+        "errors": [
+          {
+            "code": "invalid_application"
+          }
+        ],
+        "state": {
+          "accepted": true
+        }
+      }
+    },
+    {
+      "name": "any-other-refusal-stops-the-sync-until-initialize",
+      "rule": "Any other 400 is an SDK bug: reported, and the sync stops until the next initialize.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 400,
+              "body": {
+                "provider": [
+                  "Invalid."
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 3600000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          }
+        ],
+        "errors": [
+          {
+            "code": "request_refused"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-redirect-is-refused-and-stops-the-sync",
+      "rule": "A PUT is never sent on to another URL: a 3xx is reported as request_refused and the sync stops until the next initialize.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 302,
+              "headers": {
+                "Location": "https://elsewhere.example.org/"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 3600000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          }
+        ],
+        "errors": [
+          {
+            "code": "request_refused"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-refusal-without-a-json-body-stops-the-sync",
+      "rule": "A 400 whose body isn't JSON names no field, so it's handled like any other refusal.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 400,
+              "body": "<html>Bad Request</html>"
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 3600000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          }
+        ],
+        "errors": [
+          {
+            "code": "request_refused"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-refused-external-id-keeps-a-later-login",
+      "rule": "A refusal only undoes what it refused: a login made while the refused request was in flight is kept and sent.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-y",
+          "recipient": {
+            "email": "y@example.com",
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "backend": {
+            "answers": [
+              {
+                "request": "put",
+                "status": 400,
+                "body": {
+                  "external_id": [
+                    "Invalid."
+                  ]
+                },
+                "hold": true
+              }
+            ]
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-x"
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-z"
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        },
+        {
+          "release": true
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-y"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": "user-x"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 4,
+            "body": {
+              "external_id": "user-z",
+              "recipient": {
+                "tags": {
+                  "plan": "pro"
+                }
+              }
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "external_id_refused",
+            "field": "externalId"
+          }
+        ],
+        "state": {
+          "externalId": "user-z"
+        }
+      }
+    },
+    {
+      "name": "a-refused-field-keeps-a-value-set-again-since",
+      "rule": "A refused field is dropped only if the app didn't set it again while the request was in flight.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "backend": {
+            "answers": [
+              {
+                "request": "put",
+                "status": 400,
+                "body": {
+                  "recipient": {
+                    "email": [
+                      "Enter a valid email address."
+                    ]
+                  }
+                },
+                "hold": true
+              }
+            ]
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "email": "a@example.com"
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "email": "b@example.com"
+          }
+        },
+        {
+          "release": true
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "recipient": {
+                "email": "a@example.com"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 4,
+            "body": {
+              "recipient": {
+                "email": "b@example.com"
+              }
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "field_refused",
+            "field": "email"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an-unexpected-answer-is-caught-up",
+      "rule": "An answer the spec doesn't name, such as a proxy's 403 page, is sent again by the catch-up rather than stopping the sync.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 403,
+              "body": "<html>Forbidden</html>"
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 30000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2
+          }
+        ],
+        "errors": [
+          {
+            "code": "server_error"
+          }
+        ],
+        "state": {
+          "accepted": true
+        }
+      }
+    },
+    {
+      "name": "a-refusal-of-the-accepted-user-stops-the-sync",
+      "rule": "A 400 on an external_id the backend accepted before can't be undone by reverting, so the sync stops until the next login, logout or initialize instead of sending the same request again.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-y",
+          "recipient": {
+            "email": "y@example.com",
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        },
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 400,
+              "body": {
+                "external_id": [
+                  "Invalid."
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 3600000
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "call": "logout"
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-y"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": null
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "external_id_refused",
+            "field": "externalId"
+          }
+        ],
+        "state": {
+          "externalId": null
+        }
+      }
+    },
+    {
+      "name": "refused-empty-device-properties-stop-the-sync",
+      "rule": "A 400 on device_properties that were already empty can't be undone by dropping them, so the sync stops until the next initialize instead of sending the same request again.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 400,
+              "body": {
+                "device_properties": [
+                  "Invalid."
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 3600000
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "device_properties": {}
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "device_properties": {}
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "field_refused",
+            "field": "deviceProperties"
+          }
+        ]
+      }
+    }
+  ]
+}

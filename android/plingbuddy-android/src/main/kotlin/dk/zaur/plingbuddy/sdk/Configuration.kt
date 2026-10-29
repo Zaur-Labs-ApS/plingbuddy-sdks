@@ -1,0 +1,84 @@
+package dk.zaur.plingbuddy.sdk
+
+/**
+ * How the SDK connects, passed to [PlingBuddy.initialize].
+ *
+ * @property applicationId The application id Zaur Labs gives the app owner.
+ * @property baseUrl The service's root. Leave it out for PlingBuddy's
+ *   production service, or pass [PlingBuddy.STAGING_URL]. Only `https`, or
+ *   `http` for a local development backend.
+ * @property showNotificationsInForeground Whether the service's notifications
+ *   are shown while the app is in the foreground. Null shows them, Android's
+ *   default.
+ * @property fetchLocaleAndTimezone Whether the device's language, region and
+ *   time zone fill in the recipient fields the app hasn't set.
+ * @property identityTokenProvider Asked for an identity token when the SDK
+ *   needs one for the signed-in user; needed when the application has identity
+ *   verification on. Kept in memory only.
+ */
+data class Configuration @JvmOverloads constructor(
+    val applicationId: String,
+    val baseUrl: String = PlingBuddy.PRODUCTION_URL,
+    val showNotificationsInForeground: Boolean? = null,
+    val fetchLocaleAndTimezone: Boolean = false,
+    val identityTokenProvider: IdentityTokenProvider? = null,
+)
+
+/**
+ * Gives the SDK an identity token for a signed-in user, made by the app's own
+ * backend after the user signed in there. The SDK never makes one itself.
+ */
+fun interface IdentityTokenProvider {
+    /**
+     * Returns an identity token for [externalId], or null if there's none, in
+     * which case the request is sent without one.
+     */
+    suspend fun identityToken(externalId: String): String?
+}
+
+/**
+ * Optional fields of the current user's recipient, for
+ * [PlingBuddy.setRecipientData] and [PlingBuddy.initialize]. A field left null
+ * is unchanged; an empty string clears `email`, `country`, `language` or
+ * `timezone`.
+ *
+ * @property email An email address.
+ * @property country An ISO 3166-1 alpha-2 code such as `DK`, in either case.
+ * @property language A language code or tag such as `da` or `pt-BR`.
+ * @property timezone An IANA time zone name such as `Europe/Copenhagen`.
+ * @property metadata JSON values by key. The service merges them into what it
+ *   has, so a key left out isn't removed.
+ */
+data class RecipientData @JvmOverloads constructor(
+    val email: String? = null,
+    val country: String? = null,
+    val language: String? = null,
+    val timezone: String? = null,
+    val metadata: Map<String, Any?>? = null,
+)
+
+/** Notification permission, as [PlingBuddy.permissionStatus] reports it. */
+enum class PermissionStatus(internal val wireName: String) {
+    GRANTED("granted"),
+    PROVISIONAL("provisional"),
+    DENIED("denied"),
+    NOT_DETERMINED("notDetermined");
+
+    /** Whether notifications are allowed. */
+    internal val isAllowed: Boolean get() = this == GRANTED || this == PROVISIONAL
+
+    internal companion object {
+        fun fromWireName(wireName: String?): PermissionStatus? = entries.firstOrNull { it.wireName == wireName }
+    }
+}
+
+/**
+ * The texts of the dialog that offers the system Settings when notification
+ * permission was denied for good. A text left null uses the SDK's default.
+ */
+data class SettingsPrompt @JvmOverloads constructor(
+    val title: String? = null,
+    val message: String? = null,
+    val openButton: String? = null,
+    val cancelButton: String? = null,
+)

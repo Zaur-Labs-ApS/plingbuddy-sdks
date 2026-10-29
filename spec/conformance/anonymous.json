@@ -1,0 +1,209 @@
+{
+  "scenarios": [
+    {
+      "name": "anonymous-first-launch-sends-one-put",
+      "rule": "A first launch without a user sends one PUT for a new installation, with a null external id and no push token without permission.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "application_id": "app-1",
+              "external_id": null,
+              "provider_token": null,
+              "is_subscribed": false,
+              "installation_secret": "<secret 1>",
+              "app_version": "1.2.3",
+              "operating_system_version": "15",
+              "device_properties": {}
+            },
+            "absent": [
+              "recipient"
+            ]
+          }
+        ],
+        "state": {
+          "installationId": "<installation 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        },
+        "errors": []
+      }
+    },
+    {
+      "name": "a-relaunch-keeps-the-installation",
+      "rule": "A relaunch keeps the installation and its secret, and checks in with the next revision.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "lifecycle": "relaunch"
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "installation_secret": "<secret 1>"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "installation_secret": "<secret 1>"
+            },
+            "absent": [
+              "recipient"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "tags-set-before-logout-are-still-sent",
+      "rule": "Tags an anonymous user set are sent, and logging out while anonymous sends nothing more.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        },
+        {
+          "call": "logout"
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": null,
+              "recipient": {
+                "tags": {
+                  "plan": "pro"
+                }
+              }
+            }
+          }
+        ],
+        "state": {
+          "externalId": null
+        }
+      }
+    },
+    {
+      "name": "login-from-anonymous-resends-the-record",
+      "rule": "Signing in from anonymous sends the whole record again, because the device may move to a recipient that lacks it.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "recipientData": {
+              "email": "a@example.com"
+            }
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "external_id": null,
+              "recipient": {
+                "email": "a@example.com"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-1",
+              "recipient": {
+                "email": "a@example.com"
+              }
+            }
+          }
+        ],
+        "state": {
+          "externalId": "user-1"
+        }
+      }
+    },
+    {
+      "name": "logout-while-anonymous-changes-nothing",
+      "rule": "Logging out while anonymous changes nothing and sends nothing.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "logout"
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1
+          }
+        ],
+        "errors": []
+      }
+    }
+  ]
+}

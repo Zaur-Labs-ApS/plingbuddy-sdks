@@ -1,0 +1,333 @@
+{
+  "scenarios": [
+    {
+      "name": "the-check-in-happens-once-per-process",
+      "rule": "The device checks in once per process, at its first foreground, even when nothing changed.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "lifecycle": "background"
+        },
+        {
+          "lifecycle": "foreground"
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "lifecycle": "relaunch"
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "absent": [
+              "recipient"
+            ]
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "absent": [
+              "recipient"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-background-start-sends-no-check-in",
+      "rule": "A process started in the background, such as by a push, doesn't check in until the app comes to the foreground.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        },
+        "platform": {
+          "inForeground": false
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "expect": {
+            "puts": []
+          }
+        },
+        {
+          "lifecycle": "foreground"
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-background-start-still-sends-real-changes",
+      "rule": "A process started in the background still sends real changes.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        },
+        "platform": {
+          "inForeground": false
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "recipientData": {
+              "email": "a@example.com"
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "recipient": {
+                "email": "a@example.com"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-later-foreground-picks-up-a-permission-granted-in-settings",
+      "rule": "Later foregrounds read the device facts again and send a change, such as a permission granted in the system Settings.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "lifecycle": "background"
+        },
+        {
+          "platform": {
+            "permission": "granted"
+          }
+        },
+        {
+          "lifecycle": "foreground"
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "provider_token": null,
+              "is_subscribed": false
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "provider_token": "push-token-1",
+              "is_subscribed": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "the-first-put-waits-for-the-token",
+      "rule": "With permission already granted, the first PUT of a process waits for the push token.",
+      "given": {
+        "platform": {
+          "permission": "granted",
+          "tokenDelay": 3000
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "expect": {
+            "puts": []
+          }
+        },
+        {
+          "advance": 3000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "provider_token": "push-token-1",
+              "is_subscribed": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-token-that-never-arrives-sends-the-last-accepted-one",
+      "rule": "When the token source doesn't answer within 15 s, the last accepted token is sent rather than null, which would take the device's pushes away.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null,
+          "lastAcceptedToken": "push-token-0",
+          "lastPermission": "granted"
+        },
+        "platform": {
+          "permission": "granted",
+          "tokenDelay": "never"
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "advance": 14999
+        },
+        {
+          "expect": {
+            "puts": []
+          }
+        },
+        {
+          "advance": 1
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "provider_token": "push-token-0",
+              "is_subscribed": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-denied-permission-sends-no-token",
+      "rule": "Without permission the push token is null and the device is unsubscribed.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null,
+          "lastAcceptedToken": "push-token-0",
+          "lastPermission": "granted"
+        },
+        "platform": {
+          "permission": "denied"
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "provider_token": null,
+              "is_subscribed": false
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

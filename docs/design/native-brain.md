@@ -1,8 +1,8 @@
 # Design: the SDK brain moves to native code
 
-Status: **design decided (2026-10-27), not started.** The agent sets this line to **in progress** with the phase 0 tick, ticks **Progress** (section 12) as phases land, and sets it to **done** in the commit before the final merge (9.2).
+Status: **done** (design decided 2026-10-27, started 2026-10-28, done 2026-10-28; opened as three stacked pull requests, because CodeRabbit reviews at most 150 files per pull request). The agent sets this line to **in progress** with the phase 0 tick, ticks **Progress** (section 12) as phases land, and sets it to **done** in the commit before the pull request is opened (9.2).
 
-This doc is the **guideline** for the one agent that carries out the migration, and for the user who reviews it. It's a **living doc**: it changes as the work teaches us things (9.1). The backend's side is `docs/design/installations-api.md` in the backend repo, `../plingbuddy` ([on GitHub](https://github.com/Zaur-Labs-ApS/plingbuddy/blob/main/docs/design/installations-api.md)), which a separate backend session implements; `installations-api.md` below means that file. Sections 1 to 8 are the design, 9 how the work is done, 10 the agent's rules, 11 the trade-offs and risks, and 12 the progress list.
+This doc is the **guideline** for the one agent that carries out the migration, and for the user who reviews it. It's a **living doc**: it changes as the work teaches us things (9.1). The backend's side is `docs/design/installations-api.md` in the backend repo ([on GitHub](https://github.com/Zaur-Labs-ApS/plingbuddy/blob/main/docs/design/installations-api.md)), which a separate backend session implemented on the backend's `main` on 2026-10-28; `installations-api.md` below means that file. The backend checkout is `../plingbuddy` next to the main checkout of this repo; from a worktree elsewhere (emdash puts them under `~/emdash/worktrees/`), use the main checkout's sibling by its absolute path. "The backend checkout" below means that folder. Sections 1 to 8 are the design, 9 how the work is done, 10 the agent's rules, 11 the trade-offs and risks, and 12 the progress list.
 
 ## 1. Decision
 
@@ -24,7 +24,7 @@ Goals:
 - Flutter keeps its features with no brain of its own.
 - Adding a framework means writing a translation layer against `spec/bridge.md` and nothing else.
 - Identity verification (identity tokens) and tags, which the backend supports and the Flutter SDK doesn't yet.
-- All of it merged into local `main`, with every CI command passing locally.
+- All of it in one pull request to `main`, with every CI command passing locally.
 
 Non-goals: publishing to Maven Central, CocoaPods trunk, SPM tags or pub.dev; a second framework SDK; new product features (in-app messages, inbox, deep-link handlers); changing the backend from this project.
 
@@ -46,10 +46,11 @@ Repo layout:
 Package.swift      the iOS SDK's Swift package `PlingBuddySDK` (SwiftPM reads a manifest only at the repo
                    root); its targets, including the test target, point into ios/
 spec/              api.md, bridge.md, event-queue.md, conformance/*.json: the single source of truth
-android/           the Android SDK: library module :plingbuddy-android, example app, tests, CLAUDE.md, README
-ios/               the iOS SDK: Sources/, Tests/, two podspecs, example app, CLAUDE.md, README
+android/           the Android SDK: library module :plingbuddy-android, example app, tests, README
+ios/               the iOS SDK: Sources/, Tests/, two podspecs, example app, README
 flutter/           the Flutter plugin, as a translation layer
 docs/design/       this doc
+.claude/rules/     android.md, ios.md, flutter.md: each SDK's guidance for Claude Code, loaded by path
 ```
 
 **Names.** No native pod, SPM product, target or module may equal `plingbuddy` or `plingbuddy_extension` ignoring case. The Flutter plugin keeps the name `plingbuddy`, and macOS's default file system ignores case, so two such pods would share build directories.
@@ -77,7 +78,7 @@ On iOS the extension links only `PlingBuddyExtension`, because of the extension'
 
 ### 4.1 State store
 
-It holds the scope (application id + base URL), the installation id and secret (`installations-api.md` §2), the revision, the configuration, the desired state (4.2), the last accepted values, whether the installation has ever been accepted, the last permission status, the last sent push token, and the device anchor (below). It also has a schema `version`. The installation id and secret come from the device's cryptographic random source: Kotlin `SecureRandom` (with `UUID.randomUUID()` for the id), Swift `SecRandomCopyBytes` (with `UUID()`), never a general-purpose random generator.
+It holds the scope (application id + base URL), the installation id and secret (`installations-api.md` §2), the revision, the configuration, the desired state (4.2), the last accepted values, whether the installation has ever been accepted, the last permission status, and the device anchor (below). It also has a schema `version`. The installation id and secret come from the device's cryptographic random source: Kotlin `SecureRandom` (with `UUID.randomUUID()` for the id), Swift `SecRandomCopyBytes` (with `UUID()`), never a general-purpose random generator.
 
 **Storage.** One JSON file, never backed up, written atomically: `<name>.tmp`, sync to disk, rename. One file means everything is restored together or not at all.
 - Android: `noBackupFilesDir`, which is left out of cloud backup and device transfer.
@@ -86,14 +87,14 @@ It holds the scope (application id + base URL), the installation id and secret (
   - Every file is written with `.completeFileProtectionUntilFirstUserAuthentication`, so the extension can read it on a locked phone after the first unlock.
   - Not `UserDefaults` (backed up) and not the keychain (it survives an uninstall). `installations-api.md` §2 names the Keychain; this file plus the device anchor meets the same goal, credentials that are never used from another phone, and this section wins (9.1).
   - The file name contains the host app's bundle id, so two apps sharing one App Group don't share state. The event queue in an App Group is split the same way (`plingbuddy_events/<bundle id>/`). The extension reads the host's bundle id from its containing app (`Bundle(url: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent())`), not by trimming its own id.
-  - If the file is only in Application Support and an App Group now exists (an app update added the extension), it moves into the group. If the App Group disappears, the device starts a new installation.
+  - If the file is only in Application Support and an App Group now exists (an app update added the extension), it moves into the group, and so do the events waiting in the Application Support queue. If the App Group disappears, the device starts a new installation.
 - **The event queue** is never backed up either, as today: Android `noBackupFilesDir/plingbuddy_events/`, iOS with `isExcludedFromBackup` on its directory. A device-to-device transfer can still copy it, so the anchor check below empties it, and the sender removes events stamped with another installation unsent (8).
 
 The current Flutter SDK keeps its ids in `shared_preferences` and App Group `UserDefaults`, which are backed up, so a restore probably puts one device's ids on another phone. This design gives each device its own installation.
 
 **Loading:**
 - A missing file starts a new state.
-- A file that can't be read yet (no permission, or iOS protected data before the first unlock after a reboot) leaves the store unloaded. The brain sends nothing, never writes over it, and loads again on `protectedDataDidBecomeAvailableNotification` (iOS) or at the next `initialize`.
+- A file that can't be read yet (no permission, iOS protected data before the first unlock after a reboot, or Android credential-encrypted storage in direct boot, where the file looks missing) leaves the store unloaded. The brain sends nothing, never writes over it, keeps the `initialize` it couldn't run and the calls that change the state after it, and replays them in order on `protectedDataDidBecomeAvailableNotification` (iOS) or `ACTION_USER_UNLOCKED` (Android), or at the next `initialize`.
 - A file that was read but can't be decoded, or has an unknown version, is renamed `<name>.corrupt`, reported, and a new state starts. The event queue is emptied first, stamped or not, as for another device's anchor (below): without a readable anchor, the device can't tell whether its unstamped events are its own.
 - **Device anchor.** The state records the device it was made on: iOS `identifierForVendor`, Android `Settings.Secure.ANDROID_ID`. Both stay on the device and are never sent.
   - A different anchor on load means the file came over in a device-to-device transfer, which can copy even files excluded from backup. The device then starts a new installation, never accepted, that keeps its desired state, user included, so the user's recipient gets two devices instead of two phones sharing one. The event queue is emptied first, stamped or not: events queued before the first accepted `PUT` carry no installation, and would otherwise go out under the new one.
@@ -116,7 +117,13 @@ The brain doesn't think in requests. It keeps one record of what the backend sho
 - `initialize`'s `recipientData` marks only the keys whose value differs from the record, so an app that passes the same data at every launch sends it once.
 - A `PUT` sends only dirty keys (a removed tag as `null`). When it's accepted, the marks on keys that haven't changed since the snapshot are cleared.
 - **The whole record is marked dirty** when the backend's recipient may not have it: after `login` or `initialize` with an external id from anonymous (the backend may move the device to an existing recipient), after a 201 for an installation that was accepted before (the backend recreated it), and after a new installation (4.3).
-- **The record is cleared** on a user switch and on `logout` from a signed-in user, because the data belongs to that user. A user switch is `login` **or `initialize`** with a non-null id different from the stored non-null one: Flutter signs users in through `init(externalId:)`, so `initialize` follows exactly the same rules as `login`, or user Y's data would be sent to user X. `logout` while anonymous changes nothing.
+- **The record is cleared** on a user switch and on `logout` from a signed-in user, because the data belongs to that user. A user switch is `login` **or `initialize`** with a non-null id different from the stored non-null one: apps sign users in through `initialize(externalId:)` too, so `initialize` follows exactly the same rules as `login`, or user Y's data would be sent to user X. `logout` while anonymous changes nothing.
+
+**Clearing a field** follows the backend's `InstallationRecipientSerializer`:
+- A field the app leaves out (null in the API) is unchanged.
+- `""` clears `email`, `language`, `timezone` and `country`, and the SDK sends it as `""`. The SDK never sends `null` for `email`, `language`, `timezone` or `metadata`, which the backend refuses with a 400.
+- Metadata keys can't be removed, because the backend merges them. A tag is removed with `removeTags`, sent as `null`.
+- Clearing an app-set `language`, `country` or `timezone` while the locale switch is on gives the field back to the device: the next `PUT` sends the detected value, or leaves the field out when there is none. With the switch off it sends `""`.
 
 **App data is checked when the app passes it in.** Lengths are counted in Unicode code points, as the backend counts them: Kotlin `codePointCount`, Swift `unicodeScalars.count`.
 - Tags, by the backend's `clean_tags` rules: at most 100 with a value, keys of 1–64, string, number or boolean values, strings up to 255, no NUL, numbers within 15 digits either side of the point.
@@ -128,9 +135,9 @@ The brain doesn't think in requests. It keeps one record of what the backend sho
 Invalid data is reported and never stored.
 
 **A refused field never blocks the sync.** The backend checks the 100-tag limit after merging, and two devices of one user can each add 60, so not every 400 can be caught on the device. One `PUT` carries everything, so a refused field would otherwise block the token, permission and check-in for good.
-- A 400 keyed by a field under `recipient` that the refused snapshot carried, or by `device_properties`: reported as the app's error naming the field. That field (or the device properties) is removed, and the engine sends again right away.
+- A 400 keyed by a field under `recipient` that the refused snapshot carried, or by `device_properties`: reported as the app's error naming the field. That field (or the device properties) is removed, and the engine sends again right away. Device properties that were already `{}` can't be removed, so when nothing else in the refusal changes the next request, the loop stops until the next `initialize`.
 - A 400 under `recipient` that doesn't name a field the snapshot carried: reported naming every recipient field the snapshot carried as possibly wrong, then handled like any other 400 (below).
-- A 400 keyed `external_id`: the external id reverts to the last accepted one. The login is refused, and the device never falls back to anonymous.
+- A 400 keyed `external_id`: the external id reverts to the last accepted one. The login is refused, and the device never falls back to anonymous. When the refused user is the last accepted one, there's nothing to revert to, so when nothing else in the refusal changes the next request, the loop stops until the next `login`, `logout` or `initialize`.
 - Any other 400 (`application_id` is a configuration error, everything else an SDK bug): reported, and the loop stops until the next `initialize`.
 
 ### 4.3 Sync engine
@@ -138,7 +145,7 @@ Invalid data is reported and never stored.
 ```
 while desired state differs from what was accepted, or a check-in is due:
     snapshot = desired state with revision + 1       (persisted first; never send one that couldn't be)
-    PUT it, retrying transient failures with the same revision; remember its push token as last sent
+    PUT it, retrying transient failures with the same revision
     2xx  → record it as accepted, clear the dirty marks it carried
            (201 for an installation accepted before: mark the whole record dirty and continue)
     409  → take the answered revision, continue (the next snapshot is + 1)
@@ -154,7 +161,7 @@ while desired state differs from what was accepted, or a check-in is due:
 - **Calls made together become one request.** The loop starts after the calling thread's current turn, posted to the end of the main queue or main looper.
   - `initialize` applies, in this order: its configuration (resetting the state on a scope change), then `externalId`, `recipientData` and `deviceProperties`.
   - So a launch that knows its user sends one `PUT`, not an anonymous one followed by a move.
-  - **Every API call returns as soon as its change is saved on the device**, never after the network call. So `await initialize(...)` followed by `await login("X")` still becomes one request: both changes are saved before the loop takes its snapshot. Merging is best effort for calls made from background threads.
+  - **Every API call returns as soon as its change is saved on the device**, never after the network call, and never suspends. So calls made in one turn of the main thread become one request, also native `await initialize(...)` followed by `await login("X")`: neither suspends, so both changes are saved before the loop takes its snapshot. A Flutter `await` is a channel round trip, a turn of its own on the native side, so there the loop runs in between; the READMEs therefore tell apps to pass their user to `initialize`, which is one request everywhere. Merging is best effort for calls made from background threads.
 - **The first `PUT` waits for the token** (up to the 15 s fetch timeout, as today) when permission is already granted, so the first call of an app whose devices were imported from another provider can claim its imported device (`installations-api.md`, section 3). The READMEs tell such apps to pass their user to `initialize`, so the claimed device doesn't pass through an anonymous recipient first.
 - **Check-in**: once per app process, at its first foreground, the engine sends even if nothing changed, because the dashboard uses `last_seen_at` to tell which devices are in use.
   - Android: the process's first `ProcessLifecycleOwner` `ON_START`. Not `initialize`: FCM data messages start the process, and with it `Application.onCreate`, for every push.
@@ -168,7 +175,7 @@ while desired state differs from what was accepted, or a check-in is due:
 - **Identity**:
   - A `PUT` for a signed-in user uses the token from `login`, or asks the app's `identityTokenProvider`.
   - `identity_token_expired` or `_required` asks the provider once and retries.
-  - A second refusal, or `identity_token_invalid` twice, is a setup error until the next `login` or `initialize`. `identity_mismatch` is the app's error and isn't retried.
+  - A second refusal, or `identity_token_invalid` twice, is a setup error until the next `login`, `logout` or `initialize`. `identity_mismatch` is the app's error and isn't retried.
   - A switch from `Y` to `X` needs only `X`'s token, and a logout needs none.
   - The token lives in memory only and is never logged: it's a short-lived bearer credential for the user.
   - With identity verification on, the app must give a provider, because check-ins after a relaunch need a fresh token. The first `identity_token_required` without a provider is reported as a setup error.
@@ -180,7 +187,7 @@ The Dart brain relied on one event loop; native code has threads.
 - **One write at a time, in order, across the HTTP call.**
   - Kotlin: writes run under one `Mutex` (`mutex.withLock`). It stays held across suspension points, so the second write waits for the first one's HTTP call, and it's fair, so writes run in call order. It isn't reentrant: code holding it never calls another locked operation. `limitedParallelism(1)` is not enough, because a coroutine suspended on the network frees the thread.
   - Swift: not an actor alone (actors are reentrant at every `await`), and not a serial `DispatchQueue` with completion handlers (the block ends before the request does). Each operation awaits the previous one's `Task<Void, Never>`, and the chain's tail is replaced under a lock. It's the same idea as Dart's `_queue` future chain.
-- **State has its own short lock.** Record changes, snapshots and every state-file write run under one lock that never waits on the network (Kotlin `ReentrantLock` or `synchronized`, Swift `OSAllocatedUnfairLock` or `NSLock`). The file is serialized and renamed while the lock is held, so two writes can't land out of order, which would lose dirty marks or roll the revision back. The write `Mutex`/task chain covers only the sync loop, so `login` or `setTags` never wait for an HTTP call.
+- **State has its own short lock.** Record changes, snapshots and every state-file write run under one lock that never waits on the network (Kotlin `ReentrantLock` or `synchronized`, Swift `NSLock`, since `OSAllocatedUnfairLock` needs iOS 16 and the SDK supports iOS 15). The file is serialized and renamed while the lock is held, so two writes can't land out of order, which would lose dirty marks or roll the revision back. The write `Mutex`/task chain covers only the sync loop, so `login` or `setTags` never wait for an HTTP call.
 - **Readers in other components** (the iOS extension, the Android messaging service) see the old file or the new one, never a mix, because of the atomic rename. The file carries the installation for event sending only once it has been accepted.
 - **One brain per app on Android.** `Application.onCreate` runs in every process of the app, so `initialize` is a no-op, logged once, unless the process name equals `context.applicationInfo.processName`. Use `Application.getProcessName()` on API 28+ and `ActivityManager.runningAppProcesses` by pid before.
 - **The event queue** stays lock-free (one file per event, atomic rename), as documented in `spec/event-queue.md`.
@@ -193,17 +200,17 @@ The Dart brain relied on one event loop; native code has threads.
     - It receives `onRequestPermissionsResult` itself, so neither apps nor wrappers forward anything.
     - It keeps a pending request across a rotation.
     - It never needs the app's current activity, which a late `initialize` (Flutter) wouldn't have seen.
-  - **Taps**: `ActivityLifecycleCallbacks` registered by `initialize`, plus `PlingBuddy.handleIntent(intent)`, which wrappers call with the launch intent when their activity attaches and from `onNewIntent`. It skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` and removes the extra.
+  - **Taps**: `ActivityLifecycleCallbacks` registered by `initialize`, plus `PlingBuddy.handleIntent(context, intent)`, which wrappers call with the launch intent when their activity attaches and from `onNewIntent`. It skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` and an intent without the SDK's per-install tap key (the launch activity is exported, so any app can start it with a made-up id, but no app can read a `PendingIntent`'s extras), and removes the extras.
   - **`app_opened`** on each `ProcessLifecycleOwner` start; the check-in only at the first (4.3).
 - **iOS**:
   - No swizzling. The app or wrapper forwards the APNs registration callbacks.
-  - The notification delegate keeps today's three-way sharing; its Flutter-specific part (`FlutterAppLifeCycleProvider`) moves into the plugin.
+  - The notification delegate keeps today's three-way sharing; its Flutter-specific part (`FlutterAppLifeCycleProvider`) moves into the plugin, which installs the SDK's delegate at launch through `installNotificationDelegate(leavingAlone:)`.
   - **`app_opened`** at `initialize` unless launched in the background, then on `willEnterForegroundNotification`, never `didBecomeActive`.
-- **One instance per process.** All Flutter engines share it, and there's no teardown. Each brain has an internal `reset` for its own tests.
+- **One instance per process.** All Flutter engines share it, and there's no teardown. Android's has an internal `reset` for its own tests. iOS tests start at `Brain` instead: `PlingBuddy.initialize` touches `UNUserNotificationCenter.current()`, which crashes the Swift package's test host, as it has no app bundle.
 
 ## 5. Public API
 
-`spec/api.md` holds the canonical API. Each SDK names it idiomatically: Kotlin `suspend` plus callback overloads, Swift `async`, Dart `Future`.
+`spec/api.md` holds the canonical API. Every SDK and the bridge use its names; only the calling style is idiomatic: Kotlin `suspend` plus callback overloads, Swift `async`, Dart `Future`.
 
 | Operation | Meaning |
 |---|---|
@@ -217,14 +224,14 @@ The Dart brain relied on one event loop; native code has threads.
 
 - Before the first `initialize`, every other operation in the table reports `not_initialized` and answers its default, keeping nothing. The platform hooks, the extension helper and the native notification handling (showing, taps, dismissals, their events) aren't affected: they work from the persisted state, with or without `initialize` in this process.
 - `spec/api.md` also names the production and staging URL constants.
-- **Platform hooks** for wrappers and native apps: iOS `didRegisterForRemoteNotifications(deviceToken:)`, `didFailToRegisterForRemoteNotifications(error:)`, `handleWillPresent`, `handleDidReceive`, and `PlingBuddyNotificationService`; Android `PlingBuddyMessaging.handleMessage` and `PlingBuddy.handleIntent`.
+- **Platform hooks** for wrappers and native apps: iOS `didRegisterForRemoteNotifications(deviceToken:)`, `didFailToRegisterForRemoteNotifications(error:)`, `handleWillPresent`, `handleDidReceive`, `installNotificationDelegate(leavingAlone:)` and `PlingBuddyNotificationService`; Android `PlingBuddyMessaging.handleMessage` and `PlingBuddy.handleIntent(context, intent)`.
 - **Errors**: nothing throws. Errors go to the platform log (tag `plingbuddy`, `os_log`) and an optional error listener, which the bridge turns into `error` events. Reported errors never carry a credential: no URL, installation id, secret, push token or identity token. Platform errors, whose messages usually include the URL, are wrapped before they're reported.
 
-**Flutter's API:**
-- `init(...)` keeps its role and sends one `initialize` command. A null `externalId` keeps the stored user, as today.
-- `fetchUserLocaleAndTimezone` keeps its name. `SubscriptionData` is replaced by `deviceProperties`.
-- New: `login`, `setRecipientData`, `setTags`, `removeTags`, `permissionStatus`, and the identity token provider.
-- Kept: `PlingBuddy.productionUrl` and `stagingUrl`, `logout`, `askForPermission` and `getToken`. `dispose()` only detaches the Dart listener.
+**Flutter's API** takes the canonical names, a breaking change that costs nothing because no app ships the SDK yet:
+- `init(...)` becomes `initialize(...)` and sends one `initialize` command. A null `externalId` keeps the stored user, as today.
+- `fetchUserLocaleAndTimezone` becomes `fetchLocaleAndTimezone`, and `getToken` becomes `pushToken`. `SubscriptionData` is replaced by `deviceProperties`.
+- New: `login`, `setRecipientData`, `setTags`, `removeTags`, `setDeviceProperties`, `permissionStatus`, and the identity token provider.
+- Kept: `PlingBuddy.productionUrl` and `stagingUrl`, `logout` and `askForPermission`. `dispose()` only detaches the Dart listener.
 - The constructor loses its HTTP parameters.
 
 ## 6. The bridge and future frameworks
@@ -245,7 +252,7 @@ events: (name, JSON payload)
 
 **Adding a framework:**
 1. Forward the commands and events.
-2. Forward the platform hooks the framework owns: iOS app-delegate callbacks and the notification delegate if it claims it; Android `PlingBuddy.handleIntent`.
+2. Forward the platform hooks the framework owns: iOS app-delegate callbacks, `installNotificationDelegate(leavingAlone:)` at launch, and the notification delegate if it claims it; Android `PlingBuddy.handleIntent`.
 3. Write the API in the framework's idiom, mapping onto `spec/api.md`.
 4. Test the translation with one parametrized test over the command table.
 5. Write a README and an example, and add CI.
@@ -253,10 +260,10 @@ events: (name, JSON payload)
 ## 7. Flutter as a translation layer
 
 - **`flutter/lib`**: the public API, its types and forwarding over one method channel. It holds no state, does no HTTP and runs no timers.
-  - On a platform without a native SDK (web, desktop), every call reports an `UnsupportedError` through `FlutterError.reportError` and answers its default, as `init()` does today.
+  - On a platform without a native SDK (web, desktop), every call reports a `PlingBuddyError` with the code `unsupported_platform` (`spec/api.md`) through `FlutterError.reportError` and answers its default.
   - The `http`, `shared_preferences` and `package_info_plus` dependencies go if nothing else needs them.
 - **`flutter/android` and `flutter/ios`**: the channels to the bridge, the platform hooks, and the Flutter-specific delegate logic.
-- **Tests**: translation only (6, step 4). Today's Dart tests are the behaviour spec: every rule they assert that survives becomes a conformance scenario or a native test before they're deleted.
+- **Tests**: translation only (6, step 4). Today's Dart tests are the behaviour spec: every rule they assert that survives becomes a conformance scenario or a native test before they're deleted. `docs/design/dart-test-mapping.md` (written in phase 1) says where each one went; phase 3 checks it and deletes it.
 - **Wiring during development.** A podspec can't depend on a path and a plugin's Gradle file can't include a project, so the host app wires the SDKs in:
   - **Android**: `flutter/example/android/settings.gradle.kts` does `includeBuild("../../../android")`, and the plugin depends on `dk.zaur:plingbuddy-android`. Composite builds substitute by `group` and project name, so the module is `:plingbuddy-android` with `group = "dk.zaur"`. `android/` pins the same Android Gradle Plugin and Kotlin versions as the example. A build needs `ANDROID_HOME` or a gitignored `android/local.properties`.
   - **CocoaPods**: the plugin podspec has `s.dependency 'PlingBuddySDK'`, and the example's Podfile adds `pod 'PlingBuddySDK'` and `pod 'PlingBuddyExtension'` with `:path => '../../../ios'` (the extension pod in the `NotificationService` block too).
@@ -310,12 +317,12 @@ events: (name, JSON payload)
 
 **Conformance suite** (`spec/conformance/*.json`):
 - **Format**: `given` (stored state, configuration, platform facts, scripted backend answers), `when` (API calls, lifecycle events, clock advances) and `then` (the requests in order with their bodies, the stored state, the reported errors).
-- **Runners**: each SDK's test target runs the files against its real brain with fakes for the backend, the clock and the platform. The build passes the directory: on Android a `systemProperty` plus `inputs.dir`, so a changed scenario reruns; on iOS via `#filePath`. Both fail when they find no scenario files.
+- **Runners**: each SDK's test target runs the files against its real brain with fakes for the backend, the clock and the platform. The build passes the directory: on Android a `systemProperty` plus `inputs.dir`, so a changed scenario reruns; on iOS via `#filePath`. Both fail when they find no scenario files, or a file without scenarios.
 - A scenario that passes on one platform and fails on the other is a bug, never a reason to fork it.
 - **Scenarios to include:**
   - **The anonymous path**: one `PUT` with `external_id` null; `setTags` then `logout()` still sends the tags; `login` from anonymous resends the record; a relaunch keeps the installation.
   - `initialize` with a user and data while another user is stored: one `PUT` with the new user's data, and none of the old user's.
-  - `await initialize(...)` then `await login(...)`: one `PUT`.
+  - `initialize(...)` then `login(...)` in one turn of the main thread: one `PUT`.
   - A device with no detectable region sends no `country`.
   - A slow write while `login` is called.
   - The same `recipientData` again isn't sent; an explicit `setTags` with an unchanged value is; an app-set country beats the device's region.
@@ -342,27 +349,26 @@ events: (name, JSON payload)
 
 ### 9.1 One agent, a living doc
 
-- **One agent does the work**: Claude Code in this repo, phase by phase, over as many sessions as it takes. This is **not a multi-agent, one-shot run**. There are no parallel implementation agents and no worktrees. The only other agents are read-only exploration subagents (Sonnet, under the user's rules) and the reviewers `/ultra-reviewer` starts.
+- **One agent does the work**: Claude Code in this repo, phase by phase, over as many sessions as it takes. This is **not a multi-agent, one-shot run**. There are no parallel implementation agents, and the work happens in one checkout of one branch. The only other agents are read-only exploration subagents (Sonnet, under the user's rules) and the reviewers `/ultra-reviewer` starts.
 - **This doc is the guideline, and a living doc.** The agent works from it, and it's the memory between sessions: a new session reads it and carries on from Progress (section 12).
 - **When something turns out differently** from what this doc says (a better design, a wrong assumption, the backend's actual contract, a platform that behaves otherwise), the agent stops and proposes the change to the user. Once the user agrees, it updates this doc in its own commit (`docs: ...`) before going on. The doc and the code never drift apart silently.
-- `installations-api.md` is the backend's contract, in the backend repo. Changes to it go through the user and the backend session. Two lines there are known to be out of date and aren't a reason to stop: §2's Keychain storage, where 4.1 wins, and the status paragraph's "keeps a copy of this file next to it", since this repo no longer has one. The user passes both corrections to the backend session.
+- `installations-api.md` is the backend's design, in the backend repo. It's implemented, and from then on the backend's `SDK_CHANGELOG.md` and `/sdk/v1/schema/` win over it. Changes to the contract go through the user and the backend session. Two lines there are known to be out of date and aren't a reason to stop: §2's Keychain storage, where 4.1 wins, and the status paragraph's "keeps a copy of this file next to it", since this repo no longer has one. The user passes both corrections to the backend session.
 
 ### 9.2 Approval and branches
 
-- **The user commits this doc** on `design/native-brain` (`docs: add the native brain design`); `installations-api.md` is on the backend's `main`. That commit, and the doc fixes after it, say the user wants the plan carried out; phase 0 confirms the specific permissions.
-- The agent branches `native-brain` off `design/native-brain` and works there, phase after phase, with one commit per part.
-- **Every commit leaves `native-brain` working**: Flutter, and every native SDK built so far, build and pass their tests.
-- **The end. Nothing is merged into `main` without the user's go.**
+- **This doc is on `main`** (PR #25), and `installations-api.md` is on the backend's `main`. That, and the doc fixes after it, say the user wants the plan carried out; phase 0 confirms the specific permissions.
+- The agent works on the branch the user checked out for it (`replace-flutter-engine-with-native-engine-ghipj`, off `main`), phase after phase, with one commit per part.
+- **Every commit leaves the branch working**: Flutter, and every native SDK built so far, build and pass their tests.
+- **The end is one pull request to `main`,** so the required checks and CodeRabbit run on it. Nothing is pushed without the user's go.
   1. Phase 6: the agent reports to the user (section 10) and waits.
-  2. Fixes from the user's comments go on `native-brain` in new commits.
+  2. Fixes from the user's comments go on the branch in new commits.
   3. On the user's go, in this order:
-     1. the checks of 9.4 run on `native-brain`;
+     1. the checks of 9.4 run on the branch;
      2. phase 6's tick and the Status line "done" go in one commit;
-     3. if `main` hasn't moved, `git merge --no-ff -m "feat: move the sdk brain to native code"` into local `main`. That's the agent's only commit on `main`.
-  4. Never push.
+     3. on the user's explicit go to push, the agent pushes the branch (outside the sandbox) and opens the pull request with `gh pr create`. The user merges it.
 
-  If `main` has moved or a check fails, stop and ask.
-- **Progress ticks** (`docs: tick phase <n>`) carry the hash of the phase's last commit. Phase 0's tick carries the hash of the latest commit that changed this doc before phase 0. Phase 6's carries none; the agent gives the merge's hash after merging.
+  If a check fails, stop and ask.
+- **Progress ticks** (`docs: tick phase <n>`) carry the hash of the phase's last commit. Phase 6's carries none; the agent gives the pull request's link after opening it.
 
 ### 9.3 Phases
 
@@ -374,8 +380,8 @@ events: (name, JSON payload)
 | 2b | The iOS SDK in `ios/` and the root `Package.swift` (below). |
 | 3 | Flutter becomes the translation layer (below). |
 | 4 | CI and the remaining docs (below). |
-| 5 | `/ultra-reviewer` over `native-brain` against `main`, with this doc and `installations-api.md` passed as guideline files (the latter as a scratchpad copy, read as in phase 0), and fixes in new commits. Then the conformance runs and the end-to-end check (8). The root `CLAUDE.md` contract table is checked against the backend's `SDK_CHANGELOG.md` and `/sdk/v1/schema/`, and `installations-api.md`'s status line is checked to say implemented (the backend session sets it). Phase 5 needs the backend done. |
-| 6 | The report (section 10), the user's review, and the merge on the user's go (9.2). |
+| 5 | `/ultra-reviewer` over the branch against `main`, with this doc and `installations-api.md` passed as guideline files (the latter as a scratchpad copy, read as in phase 0), and fixes in new commits. Then the conformance runs and the end-to-end check (8). The root `CLAUDE.md` contract table is checked against the backend's `SDK_CHANGELOG.md` and `/sdk/v1/schema/`. |
+| 6 | The report (section 10), the user's review, and the pull request on the user's go (9.2). |
 
 The phases run one after the other.
 
@@ -383,15 +389,14 @@ The phases run one after the other.
 
 **Phase 0**:
 - **Preconditions**:
-  - This doc is committed on `design/native-brain` (`git ls-files --error-unmatch docs/design/native-brain.md` succeeds, and `git status --porcelain -- docs/design` is empty).
-  - `installations-api.md` is read from the backend's `main`, not whatever `../plingbuddy` has checked out: `git -C ../plingbuddy fetch`, then `git -C ../plingbuddy show origin/main:docs/design/installations-api.md`. The fetch needs its allow rule (**Permissions** below), so in phase 0 this check runs once the user says the rules are in. Every later phase reads it the same way.
+  - This doc is committed (`git ls-files --error-unmatch docs/design/native-brain.md` succeeds, and `git status --porcelain -- docs/design` is empty).
+  - `installations-api.md` and `SDK_CHANGELOG.md` are read from the backend's `main`, not whatever the backend checkout has checked out: `git -C <backend checkout> fetch`, then `git -C <backend checkout> show origin/main:<file>`. The fetch needs its allow rule (**Permissions** below), so in phase 0 this check runs once the user says the rules are in. Every later phase reads them the same way.
   - If either check fails, stop and ask; the user can paste the file from GitHub.
   - Toolchains: JDK 17 or 21, Xcode, CocoaPods, Flutter 3.41.x, the Android SDK location, Docker (for `act`) and `actionlint`.
-  - Whether the backend already serves the installations API: read `../plingbuddy` and its `SDK_CHANGELOG.md`. If that folder isn't readable in this session, ask the user for the changelog and a running instance's `/sdk/v1/schema/`. A missing backend doesn't block phases 1 to 4, which use fakes.
 - **One question round** (AskUserQuestion). Proceed only on a yes:
-  - the `docs: tick phase <n>` commits of 9.2 (the final merge into `main` waits for a separate go at the end);
+  - the `docs: tick phase <n>` commits of 9.2 (the push and the pull request wait for a separate go at the end);
   - creating `android/CLAUDE.md` and `ios/CLAUDE.md`, with the accepted trade-offs of section 11;
-  - for the end-to-end check: the user runs the local backend (`docker compose up` in `../plingbuddy`) and gives an application id and an admin login, or allows `Bash(docker:*)` so the agent can start it;
+  - for the end-to-end check: the user runs the local backend (`docker compose up` in the backend checkout) and gives an application id and an admin login, or allows `Bash(docker:*)` so the agent can start it;
   - anything else the agent wants confirmed.
 - **Permissions.** The build commands (section 10) run outside the sandbox, and an answer to a question doesn't grant that. The user adds the allow rules below, with matching sandbox exclusions, to their own gitignored `.claude/settings.local.json`, and the agent waits until they say it's done. The agent never edits settings files.
   - `Bash(flutter:*)`
@@ -400,7 +405,8 @@ The phases run one after the other.
   - `Bash(xcrun simctl:*)`
   - `Bash(pod:*)`
   - `Bash(act:*)`
-  - `Bash(git -C ../plingbuddy fetch)`, exactly, without `:*`: a prefix rule would also allow any fetch arguments outside the sandbox.
+  - `Bash(docker:*)`, when the user lets the agent run the backend for the end-to-end check
+  - `Bash(git -C <backend checkout> fetch)`, with the path exactly as the agent runs it and without `:*`: a prefix rule would also allow any fetch arguments outside the sandbox.
 
 **Phase 2a, Android:**
 - **Copy** today's native code from `flutter/android` (don't move it).
@@ -415,7 +421,7 @@ The phases run one after the other.
 
 **Phase 3, Flutter:**
 - Wire the plugin and the Flutter example to the native SDKs (section 7), and in the same part delete `flutter/android`'s and `flutter/ios`'s old native code and the Dart brain.
-- Replace the Dart tests with translation tests, and update the example and the README.
+- Replace the Dart tests with translation tests, after checking `docs/design/dart-test-mapping.md` and adding what it says is missing; the same part deletes that file. Update the example and the README.
 - The README keeps its Privacy section and Data safety table, with the installation id added and the `UserDefaults` entry removed (section 8), and names `android/README.md` and the `ios/` manifests as their source.
 - The plugin becomes CocoaPods-only (section 7).
 - Rewrite `flutter/CLAUDE.md` and the root `CLAUDE.md`'s layout paragraph (below).
@@ -427,7 +433,7 @@ The phases run one after the other.
 4. the platform glue;
 5. the example, README and CLAUDE.md.
 
-**Why copy, then delete in phase 3.** Until phase 3, Flutter keeps running on its own untouched native code, so it stays green without any effort. Wiring the plugin to the SDKs earlier would put two FCM services in one app, and the extension would read a state file the old plugin doesn't write. The history of the copied files is found with `git log --follow -C --find-copies-harder`, which the native CLAUDE.md files say.
+**Why copy, then delete in phase 3.** Until phase 3, Flutter keeps running on its own untouched native code, so it stays green without any effort. Wiring the plugin to the SDKs earlier would put two FCM services in one app, and the extension would read a state file the old plugin doesn't write. The history of the copied files is found with `git log --follow -C --find-copies-harder`, which the Android and iOS rules in `.claude/rules/` say.
 
 **A scenario that turns out wrong** is fixed in `spec/` in its own commit. If the fix changes behaviour this doc describes, it goes through the living-doc rule (9.1) first.
 
@@ -446,27 +452,27 @@ The phases run one after the other.
   The docs rule (apps leave out `baseUrl` for production and use the staging constant) moves into the root `CLAUDE.md`, next to the rule that PlingBuddy is hosted by Zaur Labs.
 
 **Phase 4**:
-- **CI**: jobs for `android/`, `ios/` and `flutter/`.
-  - Path filters: `spec/**` including Markdown, plus `android/**`, `ios/**`, `flutter/**`, `Package.swift` and the workflow file, with Markdown excluded from those. GitHub applies `paths` patterns in order, so `!**/*.md` comes before `spec/**`.
-  - The iOS job runs the SDK's tests, the two root-package builds, and the CocoaPods build and `RunnerTests` through the Flutter example. The Android job runs `android/`'s tests and the plugin's.
-  - Each job gets its own working directory.
-  - It keeps the root `CLAUDE.md` conventions: the triggers (pull requests to `main`, pushes to `main`, `workflow_dispatch`), the concurrency group (cancel PR runs, never `main` runs), the `FLUTTER_VERSION` pin, SHA-pinned actions with version comments, `persist-credentials: false`, `contents: read`, and `timeout-minutes`.
-  - It's checked with `actionlint`, and the Flutter and Android jobs with `act`, using the main checkout's `.actrc`.
+- **CI** keeps the root `CLAUDE.md` design: no `paths` filters, because Flutter, Android and iOS are required checks and a workflow skipped by a filter never reports them.
+  - The `Changes` job's pathspec widens to `android/`, `ios/`, `flutter/` and `Package.swift` with Markdown excluded, plus `spec/` with its Markdown, and the workflow file.
+  - The job names stay **Flutter**, **Android** and **iOS**, so the "Require checks" ruleset doesn't change. The Android job runs `android/`'s tests and the plugin's. The iOS job runs the SDK's tests, the two root-package builds, and the CocoaPods build and `RunnerTests` through the Flutter example.
+  - The Flutter steps keep the workflow's `flutter` working directory; the native SDK steps set their own (`android/`, or the repository root for the Swift package).
+  - It keeps the other root `CLAUDE.md` conventions: the triggers (pull requests to `main`, pushes to `main`, `workflow_dispatch`), the concurrency groups (cancel PR runs, never `main` runs), the `FLUTTER_VERSION` pin, SHA-pinned actions with version comments, `persist-credentials: false`, `contents: read`, and `timeout-minutes`.
+  - It's checked with `actionlint`, and the Flutter and Android jobs with `act`, with the main checkout's `.actrc` settings passed as flags.
 - **Docs**:
-  - the root `CLAUDE.md` CI section, and its contract table, written from the backend's changelog and schema. If the backend isn't ready, mark the table "planned" and check it again in phase 5;
+  - the root `CLAUDE.md` CI section, and its contract table, written from the backend's changelog and schema;
   - the root `README.md`, the SDK READMEs, and `flutter/CHANGELOG.md`; the native SDKs start their own changelogs;
   - the accepted trade-offs of section 11 in the native `CLAUDE.md` files.
 - The repo's own `review-branch` skill was deleted on 2026-10-27, so `/ultra-reviewer` is the review.
 
 ### 9.4 Definition of done
 
-- After the user's go, local `main` holds the native SDKs, the thin Flutter plugin, `spec/` and CI. The Dart brain and Flutter's old native code are gone.
+- After the user's go, a pull request to `main` holds the native SDKs, the thin Flutter plugin, `spec/` and CI, and its required checks pass. The Dart brain and Flutter's old native code are gone.
 - Every CI command passes locally:
   - `flutter analyze` and the Flutter tests;
   - `android/`'s tests and the plugin's;
   - the iOS SDK's tests, the two root-package builds, and the CocoaPods build and `RunnerTests` through the Flutter example;
   - both conformance runs, passing the same scenario set;
-  - `actionlint`, and `act` for the Flutter and Android jobs. The iOS job first runs on GitHub after the user pushes.
+  - `actionlint`, and `act` for the Flutter and Android jobs. The iOS job first runs on GitHub, on the pull request.
 - The example apps register against a local backend.
 - The READMEs, CLAUDE.md files and changelogs describe the new layout.
 - Progress and the Status line are up to date.
@@ -479,14 +485,14 @@ These come from the user's global instructions, and the agent follows them throu
   - One part per commit, made when its tests pass.
   - One lowercase subject line `<type>: <comment>`, with the types `feat`, `bug`, `chore`, `refactor`, `docs`, `test`, `style` and `perf` (`bug`, never `fix`).
   - No body, no trailers, **no `Co-Authored-By` or any AI attribution**, the user's git identity.
-  - Tick commits and the final merge use the same form, with `-m`, and only after phase 0's yes (the merge only after the go at the end).
-  - Never amend, squash, rebase, force or push.
+  - Tick commits use the same form, with `-m`, and only after phase 0's yes.
+  - Never amend, squash, rebase or force. Push only once, at the end, on the user's explicit go.
 - **Naming**: full words, no single letters or cryptic abbreviations, no shadowed built-ins, platform conventions followed.
 - **Comments**: only where the code needs a why. Docstrings on public API.
 - **Tests**: business behaviour, mocked only at the boundaries, one test per rule with parametrized cases. A bug fix, including a review fix, adds a test that reproduces it.
 - **CLAUDE.md upkeep**: each part fixes the CLAUDE.md sections it makes wrong, by editing them. The exception: `flutter/CLAUDE.md` and the root `CLAUDE.md`'s layout are rewritten in phase 3, when the Flutter code changes.
 - **User-facing docs**: PlingBuddy is a service hosted by Zaur Labs, and app owners get an application id from Zaur Labs; never suggest they run it. Production is the default `baseUrl`, and staging uses the constant.
-- **The sandbox**: `flutter`, `xcodebuild`, `xcrun simctl`, `./gradlew` and `pod` write outside the project and download dependencies, `act` (and `docker`) need the Docker socket, and `git -C ../plingbuddy fetch` uses SSH to GitHub, which the sandbox's proxy refuses, so all of them run outside it, on the user's allow rules. Never edit settings files or work around a refused command; tell the user instead.
+- **The sandbox**: `flutter`, `xcodebuild`, `xcrun simctl`, `./gradlew` and `pod` write outside the project and download dependencies, `act` (and `docker`) need the Docker socket, and `git -C <backend checkout> fetch` and `git push` use SSH to GitHub, which the sandbox's proxy refuses, so all of them run outside it, on the user's allow rules (the push on the user's go). Never edit settings files or work around a refused command; tell the user instead.
 - **Reviews**: one `/ultra-reviewer` round at the end of phases 1 to 4 at most, and the full `/ultra-reviewer` in phase 5. Never a loop.
 - **Stop and ask**, with every question in one round, when:
   - the backend differs from `installations-api.md` in a way that matters;
@@ -527,11 +533,11 @@ These come from the user's global instructions, and the agent follows them throu
 
 ## 12. Progress
 
-- [ ] Phase 0: preconditions and the user's go
-- [ ] Phase 1: `spec/` written
-- [ ] Phase 2a: Android SDK
-- [ ] Phase 2b: iOS SDK
-- [ ] Phase 3: Flutter translation layer
-- [ ] Phase 4: CI and docs
-- [ ] Phase 5: review and end-to-end check
-- [ ] Phase 6: merged into local `main`
+- [x] Phase 0: preconditions and the user's go (e9f874b)
+- [x] Phase 1: `spec/` written (af16cfc)
+- [x] Phase 2a: Android SDK (c8101f2)
+- [x] Phase 2b: iOS SDK (4e51d04)
+- [x] Phase 3: Flutter translation layer (fc72a5c)
+- [x] Phase 4: CI and docs (ec9d80e)
+- [x] Phase 5: review and end-to-end check (e3c884b)
+- [x] Phase 6: pull request to `main` opened

@@ -1,0 +1,25 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+  <application>
+    <!-- Android delivers FCM messages to only one such service per app; an app with its own calls PlingBuddyMessaging.handleMessage (README). -->
+    <service
+        android:name="dk.zaur.plingbuddy.sdk.PlingBuddyMessagingService"
+        android:exported="false">
+      <intent-filter>
+        <action android:name="com.google.firebase.MESSAGING_EVENT" />
+      </intent-filter>
+    </service>
+    <!-- Shows the permission prompt or the Settings dialog; only the SDK starts it. -->
+    <activity
+        android:name="dk.zaur.plingbuddy.sdk.PlingBuddyPermissionActivity"
+        android:exported="false"
+        android:excludeFromRecents="true"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    <!-- Gets the delete intent of the SDK's notifications, to report them dismissed. -->
+    <receiver
+        android:name="dk.zaur.plingbuddy.sdk.NotificationDismissedReceiver"
+        android:exported="false" />
+  </application>
+</manifest>
