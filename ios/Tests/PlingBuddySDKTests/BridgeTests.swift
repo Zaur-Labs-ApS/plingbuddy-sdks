@@ -138,13 +138,47 @@ final class BridgeTests: XCTestCase {
     XCTAssertEqual(value, "token-a")
   }
 
-  func testAnUnansweredIdentityTokenRequestCountsAsNoTokenAfterTenSeconds() async throws {
+  func testAReplyTellsATokenNoTokenAndAFailureApart() async {
+    let cases = [(#""token": "token-a""#, "token-a"), (#""token": null"#, "no token"), (#""failed": true, "token": "ignored""#, "failed")]
+    for (reply, expected) in cases {
+      let bridge = Bridge(target: target, clock: SystemClock())
+      _ = await handle(bridge, "initialize", #"{"applicationId": "app-1", "hasIdentityTokenProvider": true}"#)
+      let provider = target.provider!
+      let answer = Task { @MainActor () -> String in
+        do {
+          return try await provider("user-1") ?? "no token"
+        } catch is IdentityTokenRequestFailed {
+          return "failed"
+        } catch {
+          return "threw \(error)"
+        }
+      }
+      for _ in 0..<20 { await Task.yield() }
+      var requests: [String] = []
+      bridge.setEventListener { _, payload in requests.append(payload) }
+      let requestId = Json.object(from: requests.last ?? "")?["requestId"] as? String ?? ""
+
+      _ = await handle(bridge, "provideIdentityToken", "{\"requestId\": \"\(requestId)\", \(reply)}")
+
+      let outcome = await answer.value
+      XCTAssertEqual(outcome, expected, reply)
+    }
+  }
+
+  func testAnUnansweredIdentityTokenRequestFailsAfterTenSeconds() async {
     let activity = Activity()
     let clock = FakeClock(start: Date(), activity: activity)
     let bridge = Bridge(target: target, clock: clock)
     _ = await handle(bridge, "initialize", #"{"applicationId": "app-1", "hasIdentityTokenProvider": true}"#)
     let provider = target.provider!
-    let token = Task { @MainActor in try await provider("user-1") }
+    let token = Task { @MainActor () -> Error? in
+      do {
+        _ = try await provider("user-1")
+        return nil
+      } catch {
+        return error
+      }
+    }
     for _ in 0..<20 { await Task.yield() }
 
     clock.set(milliseconds: 9_999)
@@ -152,8 +186,8 @@ final class BridgeTests: XCTestCase {
     clock.set(milliseconds: 10_000)
     XCTAssertTrue(clock.wakeDue())
 
-    let value = try await token.value
-    XCTAssertNil(value)
+    let failure = await token.value
+    XCTAssertTrue(failure is IdentityTokenRequestFailed, "so the SDK asks again later")
     bridge.setEventListener { [unowned self] in self.events.append(($0, $1)) }
     XCTAssertTrue(events.isEmpty, "an expired request isn't delivered")
   }

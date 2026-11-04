@@ -170,8 +170,9 @@ class Bridge internal constructor(
             "provideIdentityToken" -> {
                 val requestId = arguments.requiredString("requestId")
                 val token = arguments.string("token")
+                val failed = arguments.bool("failed") ?: false
                 val request = synchronized(lock) { openRequest?.takeIf { it.id == requestId } }
-                request?.answer?.complete(token)
+                if (failed) request?.answer?.completeExceptionally(IdentityTokenRequestFailed()) else request?.answer?.complete(token)
                 done(null)
             }
             else -> callback.onResult(null, NOT_IMPLEMENTED, "Unknown command $command")
@@ -181,7 +182,8 @@ class Bridge internal constructor(
     /**
      * The provider behind `hasIdentityTokenProvider`: raises
      * `identityTokenRequested` and waits up to 10 s for the matching
-     * `provideIdentityToken`. No answer in time counts as no token.
+     * `provideIdentityToken`. A reply with `failed` and no answer in time
+     * throw [IdentityTokenRequestFailed], so the SDK asks again later.
      */
     private suspend fun requestIdentityToken(externalId: String): String? {
         val request = OpenRequest(UUID.randomUUID().toString(), externalId, CompletableDeferred())
@@ -191,7 +193,10 @@ class Bridge internal constructor(
         }
         listener?.onEvent(IDENTITY_TOKEN_REQUESTED, requestPayload(request))
         return try {
-            withTimeoutOrNull(IDENTITY_TOKEN_TIMEOUT_MILLIS) { request.answer.await() }
+            // Wrapped, so a timeout (null) differs from a reply of no token.
+            val answer = withTimeoutOrNull(IDENTITY_TOKEN_TIMEOUT_MILLIS) { Result.success(request.answer.await()) }
+                ?: throw IdentityTokenRequestFailed()
+            answer.getOrNull()
         } finally {
             synchronized(lock) { if (openRequest === request) openRequest = null }
         }

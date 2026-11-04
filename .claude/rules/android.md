@@ -85,7 +85,7 @@ All from `android/`.
   - The default dialog texts are duplicated in the iOS SDK; keep them in step.
 - **Taps:** `Taps` registers `ActivityLifecycleCallbacks` and looks at each activity's intent when it's created and resumed. `PlingBuddy.handleIntent(context, intent)` is for `onNewIntent`. It removes the extras and skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`, and an intent without the `TapKey`: a random key per install, in `noBackupFilesDir`, that `NotificationDisplayer` puts in every tap intent. The launch activity is exported, so another app could start it with a made-up tap, but no app can read a `PendingIntent`'s extras. Not `SeenNotificationIds`: it keeps only 100 ids, so a tap on an older notification still in the tray would be lost.
 
-**Bridge** (`Bridge.kt`): `spec/bridge.md`. JSON text in and out, results and events on the main thread. Events wait in a buffer of at most 50 while no listener is attached; an open identity token request is kept apart and expires after 10 s.
+**Bridge** (`Bridge.kt`): `spec/bridge.md`. JSON text in and out, results and events on the main thread. Events wait in a buffer of at most 50 while no listener is attached; an open identity token request is kept apart and expires after 10 s. A reply with `failed: true`, or no reply in time, makes the provider throw `IdentityTokenRequestFailed`, which `askProvider` counts as a failure without reporting it again (the wrapper reported it).
 
 **Notifications** (`PlingBuddyMessaging.kt`, `NotificationDisplayer.kt`, `PushMessage.kt`, `NotificationImageLoader.kt`, `SeenNotificationIds.kt`, `NotificationDismissedReceiver.kt`, `AppForeground.kt`). The backend sends FCM data-only messages, which Android doesn't show by itself, so the SDK does, with no app code:
 

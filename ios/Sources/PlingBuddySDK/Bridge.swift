@@ -37,7 +37,7 @@ public final class Bridge {
   private struct OpenRequest {
     let id: String
     let externalId: String
-    let continuation: CheckedContinuation<String?, Never>
+    let continuation: CheckedContinuation<String?, Error>
   }
 
   private let target: BridgeTarget
@@ -89,7 +89,7 @@ public final class Bridge {
     switch command {
     case "initialize":
       let provider: IdentityTokenProvider? = try arguments.bool("hasIdentityTokenProvider") == true
-        ? { [weak self] externalId in await self?.requestIdentityToken(externalId) ?? nil } : nil
+        ? { [weak self] externalId in try await self?.requestIdentityToken(externalId) ?? nil } : nil
       let configuration = Configuration(
         applicationId: try arguments.requiredString("applicationId"),
         baseUrl: try arguments.string("baseUrl") ?? PlingBuddy.productionUrl,
@@ -135,9 +135,14 @@ public final class Bridge {
     case "provideIdentityToken":
       let requestId = try arguments.requiredString("requestId")
       let token = try arguments.string("token")
+      let failed = try arguments.bool("failed") ?? false
       if let request = openRequest, request.id == requestId {
         openRequest = nil
-        request.continuation.resume(returning: token)
+        if failed {
+          request.continuation.resume(throwing: IdentityTokenRequestFailed())
+        } else {
+          request.continuation.resume(returning: token)
+        }
       }
       done(nil)
     default:
@@ -147,19 +152,21 @@ public final class Bridge {
 
   /// The provider behind `hasIdentityTokenProvider`: raises
   /// `identityTokenRequested` and waits up to 10 s for the matching
-  /// `provideIdentityToken`. No answer in time counts as no token.
-  private func requestIdentityToken(_ externalId: String) async -> String? {
+  /// `provideIdentityToken`. A reply with `failed`, no answer in time and a
+  /// request replaced by a newer one throw `IdentityTokenRequestFailed`, so
+  /// the SDK asks again later.
+  private func requestIdentityToken(_ externalId: String) async throws -> String? {
     let id = UUID().uuidString.lowercased()
     let clock = clock
     let timer = Task { @MainActor [weak self] in
       do { try await clock.sleep(milliseconds: Self.identityTokenTimeout) } catch { return }
       guard let self, let request = self.openRequest, request.id == id else { return }
       self.openRequest = nil
-      request.continuation.resume(returning: nil)
+      request.continuation.resume(throwing: IdentityTokenRequestFailed())
     }
     defer { timer.cancel() }
-    return await withCheckedContinuation { continuation in
-      if let earlier = openRequest { earlier.continuation.resume(returning: nil) }
+    return try await withCheckedThrowingContinuation { continuation in
+      if let earlier = openRequest { earlier.continuation.resume(throwing: IdentityTokenRequestFailed()) }
       let request = OpenRequest(id: id, externalId: externalId, continuation: continuation)
       openRequest = request
       listener?(Self.identityTokenRequested, requestPayload(request))

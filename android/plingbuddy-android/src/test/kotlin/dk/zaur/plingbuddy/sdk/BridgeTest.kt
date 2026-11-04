@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
+import kotlin.test.assertIs
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -161,13 +161,36 @@ internal class BridgeTest {
     }
 
     @Test
-    fun anUnansweredIdentityTokenRequestCountsAsNoTokenAfterTenSeconds() = runTest {
+    fun aReplyTellsATokenNoTokenAndAFailureApart() = runTest {
+        val cases = listOf(
+            """"token": "token-a"""" to "token-a",
+            """"token": null""" to "no token",
+            """"failed": true, "token": "ignored"""" to "failed",
+        )
+        for ((reply, expected) in cases) {
+            val bridge = bridge()
+            handle(bridge, "initialize", """{"applicationId": "app-1", "hasIdentityTokenProvider": true}""")
+            val answer = async { runCatching { target.provider!!.identityToken("user-1") } }
+            runCurrent()
+            events.clear()
+            bridge.setEventListener { name, payload -> events.add(name to payload) }
+            val requestId = JSONObject(events.single().second).getString("requestId")
+
+            handle(bridge, "provideIdentityToken", """{"requestId": "$requestId", $reply}""")
+
+            val outcome = answer.await().fold({ it ?: "no token" }, { if (it is IdentityTokenRequestFailed) "failed" else "threw $it" })
+            assertEquals(expected, outcome, reply)
+        }
+    }
+
+    @Test
+    fun anUnansweredIdentityTokenRequestFailsAfterTenSeconds() = runTest {
         val bridge = bridge()
         handle(bridge, "initialize", """{"applicationId": "app-1", "hasIdentityTokenProvider": true}""")
-        val token = async { target.provider!!.identityToken("user-1") }
+        val token = async { runCatching { target.provider!!.identityToken("user-1") } }
         advanceTimeBy(10_001)
 
-        assertNull(token.await())
+        assertIs<IdentityTokenRequestFailed>(token.await().exceptionOrNull(), "so the SDK asks again later")
         bridge.setEventListener { name, payload -> events.add(name to payload) }
         assertEquals(emptyList(), events, "an expired request isn't delivered")
     }

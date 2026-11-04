@@ -249,7 +249,7 @@ events: (name, JSON payload)
 - **JSON only**, so every framework can pass it: Flutter channels, React Native TurboModules, Capacitor, and Unity, which sends it as a string.
 - **`spec/bridge.md`** lists every command, with its arguments, defaults, results and error codes: `initialize`, `login`, `logout`, `setRecipientData`, `setTags`, `removeTags`, `setDeviceProperties`, `askForPermission`, `permissionStatus`, `pushToken` and `provideIdentityToken`. It also lists the events: `error` and `identityTokenRequested`. An unknown command answers `not_implemented`, and an unknown argument is ignored.
 - **The bridge validates and applies defaults**, so wrappers don't repeat the rules.
-- **Callbacks** are an event plus a reply command: `identityTokenRequested {requestId, externalId}`, answered by `provideIdentityToken {requestId, token|null}` within 10 s. No reply counts as no token.
+- **Callbacks** are an event plus a reply command: `identityTokenRequested {requestId, externalId}`, answered by `provideIdentityToken {requestId, token|null}`, or `{requestId, failed: true}` when the app's provider threw, within 10 s. A failure or no reply in time counts as a provider failure, which the catch-up asks again; only a null token counts as no token.
 - **Event buffering**: events raised before a listener attaches are kept and delivered on attach, at most 50, oldest dropped. The buffer exists only once a wrapper has created the bridge.
   - `identityTokenRequested` isn't in that buffer, so `error` events can't push it out. There's at most one open request (one write at a time); it's kept apart and delivered on attach while its 10 s run, and dropped when they're over.
 
