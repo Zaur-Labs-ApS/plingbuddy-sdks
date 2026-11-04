@@ -399,7 +399,7 @@ await plingBuddy.setNotificationPreference(NotificationPreference.required);
 ```
 
 - It belongs to the user, like tags: when they're signed in on several devices, the last choice sent from any of them applies. A user the service was never told about gets all notifications.
-- `RecipientData(notificationPreference: ...)` sets it too, also through `initialize`.
+- `RecipientData(notificationPreference: ...)` sets it too, also through `initialize`. But a preference passed to `initialize` is your choice for whoever is signed in at that launch, so it's sent again for the signed-in user at the next `initialize` after a login.
 - Signing in from anonymous doesn't send the device's choice, so a user who already exists keeps theirs. To apply the choice made before signing in, call `setNotificationPreference` again after `login`.
 - The SDK doesn't read the preference back from the service, so keep the value your settings screen shows yourself.
 
@@ -490,7 +490,7 @@ The SDK sends data to PlingBuddy, the notification service hosted by Zaur Labs, 
 
 All of it is linked to the recipient and never used for tracking. The events are also used for analytics: the dashboard's numbers on how the app's notifications are received and opened.
 
-**Provided by your app:** the external id, everything in `RecipientData` (email, country, language, time zone, metadata), tags and device properties. You decide whether to send these, so you declare them. With `fetchLocaleAndTimezone: true` the country, language and time zone count as collected by the SDK instead.
+**Provided by your app:** the external id, everything in `RecipientData` (email, country, language, time zone, metadata, notification preference), tags and device properties. You decide whether to send these, so you declare them. With `fetchLocaleAndTimezone: true` the country, language and time zone count as collected by the SDK instead.
 
 **Kept on the device:** the SDK's state (the installation id and its secret, the configuration, the user and the data waiting to be sent) is one file, in Android's no-backup directory, and on iOS in the App Group (or else Application Support) in a directory excluded from backup, readable after the first unlock. It's never in `UserDefaults`, the keychain or a backup. A device-to-device transfer can still copy it, so the SDK notices a file made on another phone and starts a new installation, never using that phone's. Events wait in the same place until they're sent, for at most 30 days. On iOS the SDK also remembers which notifications it reported as shown. The installation's secret is a credential that only leaves the device in requests to the service, and isn't declared as collected data. The device id the SDK keeps to notice a state file copied from another phone (`ANDROID_ID`, `identifierForVendor`) is never sent, nor declared.
 

@@ -146,8 +146,9 @@ internal class State(
     /**
      * The app's user becomes [newExternalId] (non-null), as for `login`: from
      * anonymous the whole record is marked dirty, because the device may move
-     * to a recipient that lacks it; from another user the record is cleared,
-     * because it belonged to that user.
+     * to a recipient that lacks it, except the notification preference, which
+     * is dropped so an existing user keeps theirs; from another user the
+     * record is cleared, because it belonged to that user.
      */
     fun logIn(newExternalId: String) {
         val previous = externalId

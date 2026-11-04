@@ -71,8 +71,9 @@ extension State {
 
   /// The app's user becomes `newExternalId`, as for `login`: from anonymous the
   /// whole record is marked dirty, because the device may move to a recipient
-  /// that lacks it; from another user the record is cleared, because it
-  /// belonged to that user.
+  /// that lacks it, except the notification preference, which is dropped so an
+  /// existing user keeps theirs; from another user the record is cleared,
+  /// because it belonged to that user.
   func logIn(_ newExternalId: String) {
     let previous = externalId
     guard previous != newExternalId else { return }

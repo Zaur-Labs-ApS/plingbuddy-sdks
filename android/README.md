@@ -96,7 +96,7 @@ PlingBuddy.setNotificationPreference(NotificationPreference.REQUIRED)
 ```
 
 - It belongs to the user, like tags: when they're signed in on several devices, the last choice sent from any of them applies. A user the service was never told about gets all notifications.
-- `RecipientData(notificationPreference = ...)` sets it too, also through `initialize`.
+- `RecipientData(notificationPreference = ...)` sets it too, also through `initialize`. But a preference passed to `initialize` is your choice for whoever is signed in at that launch, so it's sent again for the signed-in user at the next `initialize` after a login.
 - Signing in from anonymous doesn't send the device's choice, so a user who already exists keeps theirs. To apply the choice made before signing in, call `setNotificationPreference` again after `login`.
 - The SDK doesn't read the preference back from the service, so keep the value your settings screen shows yourself.
 

@@ -209,6 +209,74 @@
       }
     },
     {
+      "name": "initialize-sends-its-preference-again-after-a-login",
+      "rule": "A notification preference passed to initialize is sent for whoever is signed in: after a login from anonymous dropped it, the next initialize that passes it sends it for the user.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "recipientData": {
+              "notificationPreference": "required"
+            }
+          }
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-1"
+          }
+        },
+        {
+          "lifecycle": "relaunch"
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "recipientData": {
+              "notificationPreference": "required"
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "external_id": null,
+              "recipient": {
+                "notification_preference": "required"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-1"
+            },
+            "absent": [
+              "recipient"
+            ]
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": "user-1",
+              "recipient": {
+                "notification_preference": "required"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "a-refused-preference-is-reported-by-its-api-name",
       "rule": "A 400 on notification_preference drops it, reports field_refused naming notificationPreference, and sends the rest again right away.",
       "given": {

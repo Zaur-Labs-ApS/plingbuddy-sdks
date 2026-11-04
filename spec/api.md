@@ -63,6 +63,7 @@ Each `initialize`:
 - **Same user as stored:** only a non-null `identityToken` is kept.
 - **From anonymous:** stores the user and marks the whole record dirty. The backend gives the anonymous recipient the external id, or moves the device to an existing recipient, which may not have the record.
   - The notification preference is the exception: it's removed from the record, sent or not, so an existing user keeps the preference the backend has for them. An app that wants the device's choice to apply sets it again after `login`.
+  - A preference that `initialize`'s `recipientData` carries is the app's choice for whoever is signed in at that call: after such a login the record doesn't hold it, so the next `initialize` that passes it sends it for the signed-in user.
 - **Another signed-in user (a user switch):** stores the user and clears the record, because it belonged to the other user.
 - `identityToken`, when given, is kept in memory for this user (*Identity*).
 

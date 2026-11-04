@@ -411,6 +411,23 @@ files["notification-preference"] = [
         },
     ),
     scenario(
+        "initialize-sends-its-preference-again-after-a-login",
+        "A notification preference passed to initialize is sent for whoever is signed in: after a login from anonymous dropped it, the next initialize that passes it sends it for the user.",
+        [
+            call("initialize", recipientData={"notificationPreference": "required"}),
+            call("login", externalId="user-1"),
+            {"lifecycle": "relaunch"},
+            call("initialize", recipientData={"notificationPreference": "required"}),
+        ],
+        {
+            "puts": [
+                put(1, external_id=None, recipient={"notification_preference": "required"}),
+                put(2, external_id="user-1", absent=["recipient"]),
+                put(3, external_id="user-1", recipient={"notification_preference": "required"}),
+            ],
+        },
+    ),
+    scenario(
         "a-refused-preference-is-reported-by-its-api-name",
         "A 400 on notification_preference drops it, reports field_refused naming notificationPreference, and sends the rest again right away.",
         [call("initialize", recipientData={"email": "a@example.com", "notificationPreference": "required"})],

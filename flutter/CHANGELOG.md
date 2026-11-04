@@ -8,7 +8,7 @@ Unreleased.
   * Talks to the production service, `https://app.plingbuddy.com/`, unless the configuration names another `baseUrl`, such as `PlingBuddy.stagingUrl`. Plain `http` only for a local development backend.
 * API, with the names every PlingBuddy SDK uses:
   * `initialize(Configuration(...), externalId:, recipientData:, deviceProperties:)`. The configuration has `applicationId`, `baseUrl`, `showNotificationsInForeground`, `fetchLocaleAndTimezone` and `identityTokenProvider`.
-  * `login`, `logout`, `setRecipientData`, `setTags`, `removeTags`, `setDeviceProperties`.
+  * `login`, `logout`, `setRecipientData`, `setNotificationPreference`, `setTags`, `removeTags`, `setDeviceProperties`.
   * `askForPermission(settingsPrompt:)`, `permissionStatus()`, `pushToken()`.
   * Every call returns once its change is saved on the device; the SDK sends it itself and sends again later when the service can't be reached.
 * Errors never throw: they go to `FlutterError.onError` as a `PlingBuddyError` with a `code`, silent when they pass by themselves. Other platforms report `unsupported_platform`.

@@ -62,7 +62,7 @@ let allowed = await PlingBuddy.askForPermission()
 They work the same as on Android, with the same names:
 - `login(_:identityToken:)`, `logout()`;
 - `setRecipientData(_:)`, `setTags(_:)`, `removeTags(_:)`, `setDeviceProperties(_:)`;
-- `setNotificationPreference(.all)` or `(.required)`: the user's choice between all notifications and only the required ones. A promotional campaign leaves out the users who chose required only. Signing in from anonymous doesn't send the device's choice, so a user who already exists keeps theirs; call it again after `login` to apply it;
+- `setNotificationPreference(.all)` or `(.required)`: the user's choice between all notifications and only the required ones. A promotional campaign leaves out the users who chose required only. Signing in from anonymous doesn't send the device's choice, so a user who already exists keeps theirs; call it again after `login` to apply it. A preference passed to `initialize` in `RecipientData` is your choice for whoever is signed in at that launch, so it's sent again for the signed-in user at the next `initialize` after a login;
 - an `identityTokenProvider` in `Configuration` for applications with identity verification, which throws when it can't get a token right now and answers nil only when there's no token for the user;
 - `setErrorListener(_:)`, which receives every error, `transient` for those that pass by themselves. Errors never contain the device's credentials or push token.
 
