@@ -1723,6 +1723,23 @@ files["deletion"] = [
         given={"state": accepted_state()},
     ),
     scenario(
+        "a-pending-delete-keeps-its-own-scopes-identity-provider",
+        "An initialize for another scope while a deletion is pending is held, its identity token provider too: the deletion's token comes from the provider of the backend it goes to.",
+        [
+            call("initialize", identityTokenProvider=["token-x", "token-y"]),
+            {"backend": {"answers": [answer("delete", 401, body={"error": "Identity refused.", "error_code": "identity_token_expired"}, hold=True)]}},
+            call("deleteRecipient"),
+            call("initialize", baseUrl="https://example.com/", identityTokenProvider=["token-other"]),
+            {"release": True},
+        ],
+        {
+            "deletes": [delete(authorization="token-x"), delete(authorization="token-y")],
+            "results": {"2": "deleted"},
+            "identityTokenRequests": ["user-x", "user-x"],
+        },
+        given={"state": DELETED_USER},
+    ),
+    scenario(
         "a-delete-before-initialize-is-refused",
         "deleteRecipient before initialize reports not_initialized, sends nothing and answers refused.",
         [call("deleteRecipient")],

@@ -44,7 +44,10 @@ final class Brain {
     engine = SyncEngine(
       store: store, queue: queue, client: client, platform: platform, clock: clock, reporter: reporter, events: events,
       deviceEvents: deviceEvents)
-    engine.deletionEnded = { [weak self] in self?.applyHeldCalls() }
+    engine.endDeletion = { [weak self] end in
+      guard let self else { return end() }
+      self.endDeletion(end)
+    }
   }
 
   /// Applies, in this order, `configuration` (a new scope resets the state),
@@ -92,15 +95,17 @@ final class Brain {
       NSLog("plingbuddy: the SDK's state can't be read yet; nothing is sent until it can")
       return false
     }
-    engine.identityTokenProvider = configuration.identityTokenProvider
     // A deletion an earlier process saved holds the calls after it too.
     if heldCalls == nil && store.read({ $0.deletion != nil }) == true { heldCalls = [] }
     if heldCalls != nil {
-      // The deletion goes under the stored scope and user, so only that scope's configuration applies now.
-      store.update { state in
-        guard state.applicationId == applicationId && state.baseUrl == baseUrl else { return }
-        state.showNotificationsInForeground = configuration.showNotificationsInForeground
-        state.fetchLocaleAndTimezone = configuration.fetchLocaleAndTimezone
+      // The deletion goes under the stored scope and user, so only that scope's configuration applies now:
+      // another scope's identity token provider would give tokens for another backend.
+      if store.read({ $0.applicationId == applicationId && $0.baseUrl == baseUrl }) == true {
+        engine.identityTokenProvider = configuration.identityTokenProvider
+        store.update { state in
+          state.showNotificationsInForeground = configuration.showNotificationsInForeground
+          state.fetchLocaleAndTimezone = configuration.fetchLocaleAndTimezone
+        }
       }
       heldCalls?.append { [self] in
         _ = applyInitialize(
@@ -111,6 +116,7 @@ final class Brain {
       startLifecycle()
       return true
     }
+    engine.identityTokenProvider = configuration.identityTokenProvider
     let before = store.read { [$0.applicationId, $0.baseUrl, $0.externalId] }
     let after = store.updateInScope(applicationId: applicationId, baseUrl: baseUrl) { state -> [String?] in
       state.showNotificationsInForeground = configuration.showNotificationsInForeground
@@ -260,11 +266,16 @@ final class Brain {
     return engine.deletionRequested()
   }
 
-  /// A pending deletion ended: applies the calls held meanwhile, in order.
+  /// Ends a pending deletion with `end`, which changes the state and answers
+  /// the callers, then applies the calls held meanwhile, in order. All of it
+  /// under `operationLock`, the lock `deleteRecipient` saves a deletion under,
+  /// so a new deletion can't be saved in between and lose its held calls or
+  /// get this one's answer.
   @MainActor
-  private func applyHeldCalls() {
+  private func endDeletion(_ end: () -> Void) {
     operationLock.lock()
     defer { operationLock.unlock() }
+    end()
     guard let calls = heldCalls else { return }
     heldCalls = nil
     for call in calls { call() }

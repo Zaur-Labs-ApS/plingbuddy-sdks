@@ -62,7 +62,7 @@ internal class Brain(
     private var heldCalls: MutableList<() -> Unit>? = null
 
     init {
-        engine.deletionEnded = ::applyHeldCalls
+        engine.endDeletion = ::endDeletion
     }
 
     /**
@@ -114,13 +114,15 @@ internal class Brain(
             Log.i(TAG, "The SDK's state can't be read yet; nothing is sent until it can")
             return false
         }
-        engine.identityTokenProvider = configuration.identityTokenProvider
         // A deletion an earlier process saved holds the calls after it too.
         if (heldCalls == null && store.read { it.deletion != null } == true) heldCalls = mutableListOf()
         heldCalls?.let { held ->
-            // The deletion goes under the stored scope and user, so only that scope's configuration applies now.
-            store.update { state ->
-                if (state.applicationId == applicationId && state.baseUrl == baseUrl) {
+            // The deletion goes under the stored scope and user, so only that scope's configuration applies now:
+            // another scope's identity token provider would give tokens for another backend.
+            val sameScope = store.read { it.applicationId == applicationId && it.baseUrl == baseUrl } == true
+            if (sameScope) {
+                engine.identityTokenProvider = configuration.identityTokenProvider
+                store.update { state ->
                     state.showNotificationsInForeground = configuration.showNotificationsInForeground
                     state.fetchLocaleAndTimezone = configuration.fetchLocaleAndTimezone
                 }
@@ -130,6 +132,7 @@ internal class Brain(
             startLifecycle()
             return true
         }
+        engine.identityTokenProvider = configuration.identityTokenProvider
         val before = store.read { listOf(it.applicationId, it.baseUrl, it.externalId) }
         val after = store.updateInScope(applicationId, baseUrl) { state ->
             state.showNotificationsInForeground = configuration.showNotificationsInForeground
@@ -191,8 +194,15 @@ internal class Brain(
         if (held != null) held += change else change()
     }
 
-    /** A pending deletion ended: applies the calls held meanwhile, in order. */
-    private fun applyHeldCalls() = operationLock.withLock {
+    /**
+     * Ends a pending deletion with [end], which changes the state and answers
+     * the callers, then applies the calls held meanwhile, in order. All of it
+     * under [operationLock], the lock `deleteRecipient` saves a deletion
+     * under, so a new deletion can't be saved in between and lose its held
+     * calls or get this one's answer.
+     */
+    private fun endDeletion(end: () -> Unit) = operationLock.withLock {
+        end()
         val calls = heldCalls ?: return@withLock
         heldCalls = null
         calls.forEach { it() }

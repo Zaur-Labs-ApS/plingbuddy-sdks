@@ -9,7 +9,7 @@ The work is done by the PlingBuddy SDKs for Android (`../android`) and iOS (`../
 
 The SDK:
 - asks the user for notification permission. If the user turned notifications off for good, it offers to open the app's settings instead.
-- registers this install of the app with the service, and keeps its push token, permission, app and OS versions and data in sync. Every call returns once its change is saved on the device; the SDK sends it itself, combining changes made together, and sends again later when the service can't be reached.
+- registers this install of the app with the service, and keeps its push token, permission, app and OS versions and data in sync. Every call returns once its change is saved on the device, except `deleteRecipient`, which answers how its first attempt ended; the SDK sends it itself, combining changes made together, and sends again later when the service can't be reached.
 - knows the app's signed-in user, and moves the device between users when they sign in and out.
 - shows the service's notifications on Android, where they arrive as data messages that Android doesn't show by itself. See [Android notifications](#android-notifications).
 - ships a helper for an optional iOS Notification Service Extension. See [iOS notification service extension](#ios-notification-service-extension).

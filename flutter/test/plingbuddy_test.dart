@@ -349,16 +349,17 @@ void main() {
             await plingBuddy.askForPermission(),
             await plingBuddy.permissionStatus(),
             await plingBuddy.pushToken(),
+            await plingBuddy.deleteRecipient(),
           ];
         });
         debugDefaultTargetPlatformOverride = null;
 
-        expect(answers, [false, PermissionStatus.notDetermined, null]);
+        expect(answers, [false, PermissionStatus.notDetermined, null, DeletionOutcome.refused]);
         expect(
           reported.map((details) => (details.exception as PlingBuddyError).code),
           everyElement('unsupported_platform'),
         );
-        expect(reported, hasLength(4));
+        expect(reported, hasLength(5));
         expect(bridge.received, isEmpty);
       });
     }

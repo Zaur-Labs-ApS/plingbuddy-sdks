@@ -109,11 +109,13 @@ internal class SyncEngine(
     var identityTokenProvider: IdentityTokenProvider? = null
 
     /**
-     * Called once a pending deletion ended, deleted or refused, after the
-     * state changed, so the brain applies the calls it held meanwhile.
+     * Runs the end of a pending deletion, deleted or refused: the brain runs
+     * it under its operation lock and then applies the calls it held
+     * meanwhile, so a `deleteRecipient` from another thread lands wholly
+     * before the end or wholly after it. Without a brain, the end runs alone.
      */
     @Volatile
-    var deletionEnded: (() -> Unit)? = null
+    var endDeletion: ((() -> Unit) -> Unit)? = null
 
     /**
      * The app called `deleteRecipient`, and the pending deletion is saved.
@@ -369,7 +371,7 @@ internal class SyncEngine(
      * new installation waits for the next foreground. The events left are
      * about the user it erased.
      */
-    private fun deleted() {
+    private fun deleted() = finishDeletion {
         store.update { it.forgetDeletedUser() }
         queue.clear()
         synchronized(lock) {
@@ -381,15 +383,15 @@ internal class SyncEngine(
             failedCatchUps = 0
         }
         answerWaiters(DeletionOutcome.DELETED)
-        deletionEnded?.invoke()
     }
 
     /** The deletion won't happen: it's dropped, and nothing else on the device changes. */
-    private fun deletionRefused() {
+    private fun deletionRefused() = finishDeletion {
         store.update { it.deletion = null }
         answerWaiters(DeletionOutcome.REFUSED)
-        deletionEnded?.invoke()
     }
+
+    private fun finishDeletion(end: () -> Unit) = endDeletion?.invoke(end) ?: end()
 
     private suspend fun readFacts(): DeviceFacts? {
         val lastAcceptedToken = (store.read { arrayOf(it.lastAcceptedToken) } ?: return null).single()

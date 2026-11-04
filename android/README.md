@@ -42,7 +42,7 @@ class App : Application() {
 
 - Leave out `baseUrl` for the production service. For staging, pass `baseUrl = PlingBuddy.STAGING_URL`.
 - `initialize` can be called again; each call replaces the whole configuration, so pass every setting again, `baseUrl` included. A configuration without it goes to production, which starts a new installation there.
-- Every call returns as soon as its change is saved on the device. The SDK sends it itself, combines changes made together into one request, and sends again later when the service can't be reached.
+- Every call returns as soon as its change is saved on the device, except `deleteRecipient`, which answers how its first attempt ended. The SDK sends it itself, combines changes made together into one request, and sends again later when the service can't be reached.
 - `initialize` only does something in the app's main process; in any other process it's ignored.
 
 Then ask for permission when the app wants to offer notifications:

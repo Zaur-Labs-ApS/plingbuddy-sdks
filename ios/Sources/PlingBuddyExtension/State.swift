@@ -78,6 +78,7 @@ public struct PendingDeletion: Equatable {
   /// The user it deletes, or nil for an anonymous one.
   public let externalId: String?
 
+  /// Creates a pending deletion of the user `externalId`, or of an anonymous one when nil.
   public init(externalId: String?) {
     self.externalId = externalId
   }

@@ -1157,6 +1157,97 @@
       }
     },
     {
+      "name": "a-pending-delete-keeps-its-own-scopes-identity-provider",
+      "rule": "An initialize for another scope while a deletion is pending is held, its identity token provider too: the deletion's token comes from the provider of the backend it goes to.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-x",
+          "recipient": {
+            "email": "x@example.com"
+          },
+          "deviceProperties": {
+            "theme": "dark"
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "identityTokenProvider": [
+              "token-x",
+              "token-y"
+            ]
+          }
+        },
+        {
+          "backend": {
+            "answers": [
+              {
+                "request": "delete",
+                "status": 401,
+                "body": {
+                  "error": "Identity refused.",
+                  "error_code": "identity_token_expired"
+                },
+                "hold": true
+              }
+            ]
+          }
+        },
+        {
+          "call": "deleteRecipient"
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "baseUrl": "https://example.com/",
+            "identityTokenProvider": [
+              "token-other"
+            ]
+          }
+        },
+        {
+          "release": true
+        }
+      ],
+      "then": {
+        "deletes": [
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": "token-x"
+          },
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": "token-y"
+          }
+        ],
+        "results": {
+          "2": "deleted"
+        },
+        "identityTokenRequests": [
+          "user-x",
+          "user-x"
+        ]
+      }
+    },
+    {
       "name": "a-delete-before-initialize-is-refused",
       "rule": "deleteRecipient before initialize reports not_initialized, sends nothing and answers refused.",
       "given": {},

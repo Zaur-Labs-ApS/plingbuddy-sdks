@@ -157,10 +157,15 @@ object PlingBuddy {
     internal fun requestDeletion(): Deferred<DeletionOutcome> =
         brainOrReport()?.deleteRecipient() ?: CompletableDeferred(DeletionOutcome.REFUSED)
 
-    /** [deleteRecipient] for callers without coroutines; [callback] runs on the main thread. */
+    /**
+     * [deleteRecipient] for callers without coroutines; [callback] runs on the
+     * main thread. The deletion is saved before this returns, so a call made
+     * right after it, such as [logout], is held until the deletion ends.
+     */
     @JvmStatic
     fun deleteRecipient(callback: (DeletionOutcome) -> Unit) {
-        scope.launch { callback(deleteRecipient()) }
+        val outcome = requestDeletion()
+        scope.launch { callback(outcome.await()) }
     }
 
     /**

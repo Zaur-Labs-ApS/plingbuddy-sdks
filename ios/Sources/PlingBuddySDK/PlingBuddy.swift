@@ -108,6 +108,7 @@ public enum PlingBuddy {
   ///
   /// - Returns: How the first attempt ended: `.deleted`, `.pending` (the SDK
   ///   keeps trying) or `.refused` (reported to the error listener).
+  @MainActor
   public static func deleteRecipient() async -> DeletionOutcome {
     await requestDeletion().value
   }

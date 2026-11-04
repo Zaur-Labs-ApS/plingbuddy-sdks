@@ -127,10 +127,12 @@ final class SyncEngine {
   private var deletionWaiters: [(number: Int64, waiter: DeletionWaiter)] = []
   private var lastWaiterNumber: Int64 = 0
 
-  /// Called once a pending deletion ended, deleted or refused, after the state
-  /// changed, so the brain applies the calls it held meanwhile. Set once, by
-  /// the brain that owns the engine.
-  var deletionEnded: (@MainActor () -> Void)?
+  /// Runs the end of a pending deletion, deleted or refused: the brain runs it
+  /// under its operation lock and then applies the calls it held meanwhile, so
+  /// a `deleteRecipient` from another thread lands wholly before the end or
+  /// wholly after it. Set once, by the brain that owns the engine; without
+  /// one, the end runs alone.
+  var endDeletion: (@MainActor (_ end: () -> Void) -> Void)?
 
   init(
     store: StateStore, queue: EventQueue, client: BackendClient, platform: DevicePlatform, clock: Clock,
@@ -400,26 +402,33 @@ final class SyncEngine {
   /// the user it erased.
   @MainActor
   private func deleted() {
-    store.update { $0.forgetDeletedUser() }
-    queue.clear()
-    locked {
-      clearIdentityTokens()
-      refusedDeviceFields.removeAll()
-      generation += 1
-      catchUpTask?.cancel()
-      catchUpTask = nil
-      failedCatchUps = 0
+    finishDeletion { [self] in
+      store.update { $0.forgetDeletedUser() }
+      queue.clear()
+      locked {
+        clearIdentityTokens()
+        refusedDeviceFields.removeAll()
+        generation += 1
+        catchUpTask?.cancel()
+        catchUpTask = nil
+        failedCatchUps = 0
+      }
+      answerWaiters(.deleted)
     }
-    answerWaiters(.deleted)
-    deletionEnded?()
   }
 
   /// The deletion won't happen: it's dropped, and nothing else on the device changes.
   @MainActor
   private func deletionRefused() {
-    store.update { $0.deletion = nil }
-    answerWaiters(.refused)
-    deletionEnded?()
+    finishDeletion { [self] in
+      store.update { $0.deletion = nil }
+      answerWaiters(.refused)
+    }
+  }
+
+  @MainActor
+  private func finishDeletion(_ end: () -> Void) {
+    if let endDeletion { endDeletion(end) } else { end() }
   }
 
   @MainActor
