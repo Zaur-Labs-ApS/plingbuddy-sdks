@@ -150,8 +150,8 @@ enum DeletionOutcome {
   /// after a relaunch.
   pending,
 
-  /// The service won't delete it, and nothing changed; the reported error
-  /// says why.
+  /// The service won't delete it; the user and their data stay as they
+  /// were, and the reported error says why.
   refused,
 }
 

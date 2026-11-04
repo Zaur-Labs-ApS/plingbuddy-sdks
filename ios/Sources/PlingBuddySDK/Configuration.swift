@@ -87,7 +87,7 @@ public enum DeletionOutcome: String {
   case deleted
   /// It couldn't be done yet, for example offline; the SDK keeps trying, also after a relaunch.
   case pending
-  /// The service won't delete it, and nothing changed; the reported error says why.
+  /// The service won't delete it; the user and their data stay as they were, and the reported error says why.
   case refused
 }
 

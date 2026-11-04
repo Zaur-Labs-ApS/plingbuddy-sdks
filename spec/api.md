@@ -25,7 +25,7 @@ The **scope** is the pair (`applicationId`, normalized `baseUrl`). A different s
 
 ## Operations
 
-Every operation returns as soon as its change is saved on the device, never after a network call, except `deleteRecipient`, which waits for the backend's answer to its first attempt. Nothing throws: errors are reported (*Errors*) and the operation answers its default.
+Every operation returns as soon as its change is saved on the device, never after a network call, except `deleteRecipient`, which waits for the backend's answer to its first attempt. Nothing throws: errors are reported (*Errors*) and the operation answers its default. `deleteRecipient` is the exception for a failure it keeps retrying: that answers `pending`, not its default `refused`.
 
 | Operation | Answers | Meaning |
 |---|---|---|
@@ -106,7 +106,7 @@ For the app's "delete my account" (GDPR Art. 17, App Store guideline 5.1.1(v)). 
 - It answers when the first attempt ends:
   - `deleted`: the backend erased the recipient, and the device forgot the user (below);
   - `pending`: a transient failure. The SDK keeps trying, at the catch-up and at every later `initialize`;
-  - `refused`: the backend won't delete it. That's reported as an error, and nothing on the device changed. A signed-in user can only be deleted when the application verifies identities: otherwise the answer is `refused` with `identity_verification_required`, and the app's backend has to erase the user another way.
+  - `refused`: the backend won't delete it. That's reported as an error. The user and their data stay on the device as they were; the pending deletion is dropped and the calls held meanwhile are applied. A signed-in user can only be deleted when the application verifies identities: otherwise the answer is `refused` with `identity_verification_required`, and the app's backend has to erase the user another way.
 - Calling it again while a deletion is pending joins that deletion and starts an attempt now. A call that can't run yet because the state can't be read (before the first unlock) answers `pending` and runs once it can; until then it waits in memory, like the other calls made then, so a restart before the unlock loses it.
 - **Calls made while a deletion is pending** (every operation that changes the state, and `initialize`'s user, data and scope) are held in memory and applied in order once the deletion ends, deleted or refused. They aren't saved, so a relaunch before then loses them; the app passes its user and data to the next `initialize` anyway. `initialize`'s configuration in the same scope (foreground presentation, the locale switch, the identity token provider) applies at once.
 - **Once deleted**, the device forgets everything it held for the user: it gets new installation credentials and revision, no accepted values, anonymous with an empty record, no device properties, no identity tokens and an empty event queue. The new installation isn't sent until the next foreground, or sooner when the app changes something.
@@ -255,7 +255,7 @@ The backend deletes the recipient the installation is on **in the backend**. So 
 | `400 application_id`; another `400` or a `3xx` | `refused` with `invalid_application`; `request_refused`. |
 | A `401` or `403` without an identity `error_code`, a `429`, a network error, a timeout, a 5xx or anything else | `pending`, reported like the same answer to a `PUT`, and sent again by the catch-up. |
 
-- `refused` drops the pending deletion. Nothing on the device changes, and the held calls are applied.
+- `refused` drops the pending deletion. The user and their data stay as they were, and the held calls are applied.
 - A deletion restarts a stopped sync, as `initialize` does.
 - While it's pending, no events are sent: the retrying sender skips its rounds, and the one-shot reporters only queue (`spec/event-queue.md`). After `refused` they're sent as usual; after `deleted` they're gone with the queue.
 

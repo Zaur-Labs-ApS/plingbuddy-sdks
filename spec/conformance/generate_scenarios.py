@@ -1511,7 +1511,7 @@ DELETED_USER = accepted_state(externalId="user-x", recipient={"email": "x@exampl
 
 
 def delete_refusal_scenario(name, rule, refusal, error):
-    """A deletion the backend refuses with `refusal`: reported as `error`, nothing on the device changes, and a call held while it was pending is applied afterwards."""
+    """A deletion the backend refuses with `refusal`: reported as `error`, the user and their data stay, and a call held while it was pending is applied afterwards."""
     return scenario(
         name,
         rule,
