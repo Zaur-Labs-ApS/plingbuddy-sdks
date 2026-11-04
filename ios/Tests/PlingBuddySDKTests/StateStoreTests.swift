@@ -167,7 +167,7 @@ final class StateStoreTests: XCTestCase {
     XCTAssertTrue(queue.pending().isEmpty)
   }
 
-  func testReportersGetCredentialsOnlyOnceTheInstallationWasAccepted() {
+  func testReportersGetCredentialsOnlyForAnAcceptedInstallationWhoseRecipientIsntBeingDeleted() {
     let store = store()
     _ = store.load()
     store.updateInScope(applicationId: "application-id", baseUrl: "https://example.com/") { _ in }
@@ -176,6 +176,10 @@ final class StateStoreTests: XCTestCase {
     store.update { $0.accepted = AcceptedValues(externalId: nil, providerToken: nil, appVersion: "1.0", operatingSystemVersion: "17.5", environment: nil, deviceProperties: "{}", locale: [:]) }
 
     XCTAssertEqual(EventCredentials.from(StateFile.read(file))?.applicationId, "application-id")
+
+    store.update { $0.deletion = PendingDeletion(externalId: nil) }
+
+    XCTAssertNil(EventCredentials.from(StateFile.read(file)), "nothing may reach the backend under it after the delete")
   }
 
   func testCredentialsComeInTheBackendsFormat() {

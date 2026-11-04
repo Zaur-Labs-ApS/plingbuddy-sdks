@@ -57,7 +57,7 @@ The cost is accepted:
 Two senders read the queue.
 
 **The one-shot reporter** (Android messaging service, dismiss receiver and tap handling; the iOS extension and notification delegate):
-- It reads the state file. With an accepted installation it stamps the event with it; without one it stamps `null`.
+- It reads the state file. With an accepted installation it stamps the event with it; without one, or while a deletion of the recipient is pending (`spec/api.md`, *Deleting the recipient*), it stamps `null`, so nothing goes out under an installation that's about to be deleted.
 - It queues the event (or a notification's events together), then sends them once, without retrying, with 10 s timeouts.
 - A 2xx removes them, and so does a 400, which the backend answers for a batch it will never take. Anything else (network error, 5xx, 429) keeps them for the retrying sender.
 - It sends even if queuing failed.
@@ -72,6 +72,7 @@ Two senders read the queue.
 - An event stamped with any other installation is removed unsent. The installation it happened under was replaced, either after a `404` or by another device's state that a transfer copied.
 
 **The queue is emptied, stamped and unstamped alike,** when:
+- the backend deleted the recipient (`deleteRecipient`): the events are about the user it erased;
 - the scope changes (another application id or base URL);
 - the state file is corrupt and set aside;
 - the state file carries another device's anchor.

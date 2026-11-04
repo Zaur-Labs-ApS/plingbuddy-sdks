@@ -80,6 +80,18 @@ enum class NotificationPreference(internal val wireName: String) {
     }
 }
 
+/** How [PlingBuddy.deleteRecipient]'s first attempt ended. */
+enum class DeletionOutcome(internal val wireName: String) {
+    /** The service erased the user's recipient, and the device forgot the user. */
+    DELETED("deleted"),
+
+    /** It couldn't be done yet, for example offline; the SDK keeps trying, also after a relaunch. */
+    PENDING("pending"),
+
+    /** The service won't delete it, and nothing changed; the reported error says why. */
+    REFUSED("refused"),
+}
+
 /** Notification permission, as [PlingBuddy.permissionStatus] reports it. */
 enum class PermissionStatus(internal val wireName: String) {
     GRANTED("granted"),

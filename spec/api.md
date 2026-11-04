@@ -25,7 +25,7 @@ The **scope** is the pair (`applicationId`, normalized `baseUrl`). A different s
 
 ## Operations
 
-Every operation returns as soon as its change is saved on the device, never after a network call. Nothing throws: errors are reported (*Errors*) and the operation answers its default.
+Every operation returns as soon as its change is saved on the device, never after a network call, except `deleteRecipient`, which waits for the backend's answer to its first attempt. Nothing throws: errors are reported (*Errors*) and the operation answers its default.
 
 | Operation | Answers | Meaning |
 |---|---|---|
@@ -37,6 +37,7 @@ Every operation returns as soon as its change is saved on the device, never afte
 | `setTags(tags)` | nothing | Sets tags of the current user's recipient. |
 | `removeTags(keys)` | nothing | Removes tags of the current user's recipient. |
 | `setDeviceProperties(properties)` | nothing | Replaces the device's properties. |
+| `deleteRecipient()` | `deleted`, `pending` or `refused`; default `refused` | Erases the current user's recipient on the backend, with all their devices and history (the right to erasure), then forgets the user on the device. |
 | `askForPermission(settingsPrompt?)` | bool, default false | Prompts for notification permission if the system still allows it, or offers the system Settings when it was denied for good. Answers whether notifications are allowed afterwards. |
 | `permissionStatus()` | `granted`, `provisional`, `denied` or `notDetermined`; default `notDetermined` | The current permission, without prompting. `provisional` is iOS only. |
 | `pushToken()` | string or null, default null | The push token, only while notifications are allowed. |
@@ -96,6 +97,20 @@ Users choose in the app whether they want all notifications, or only the require
 ### `setDeviceProperties(properties)`
 
 Replaces the device's properties with the JSON object given. They're sent in full on every `PUT`, and the backend merges them into what it has, so a key left out isn't removed there.
+
+### `deleteRecipient()`
+
+For the app's "delete my account" (GDPR Art. 17, App Store guideline 5.1.1(v)). The backend deletes the recipient this installation is on, every device of that user (this one and the others), the notifications sent to them and every event about them. It can't be undone.
+
+- The call saves a **pending deletion** of the current user, signed in or anonymous, in the state file, so it survives a relaunch and is sent until the backend answers it for good (*Sync*, *Deleting the recipient*).
+- It answers when the first attempt ends:
+  - `deleted`: the backend erased the recipient, and the device forgot the user (below);
+  - `pending`: a transient failure. The SDK keeps trying, at the catch-up and at every later `initialize`;
+  - `refused`: the backend won't delete it. That's reported as an error, and nothing on the device changed. A signed-in user can only be deleted when the application verifies identities: otherwise the answer is `refused` with `identity_verification_required`, and the app's backend has to erase the user another way.
+- Calling it again while a deletion is pending joins that deletion and starts an attempt now. A call that can't run yet because the state can't be read (before the first unlock) answers `pending` and runs later.
+- **Calls made while a deletion is pending** (every operation that changes the state, and `initialize`'s user, data and scope) are held in memory and applied in order once the deletion ends, deleted or refused. They aren't saved, so a relaunch before then loses them; the app passes its user and data to the next `initialize` anyway. `initialize`'s configuration in the same scope (foreground presentation, the locale switch, the identity token provider) applies at once.
+- **Once deleted**, the device forgets everything it held for the user: it gets new installation credentials and revision, no accepted values, anonymous with an empty record, no device properties, no identity tokens and an empty event queue. The new installation isn't sent until the next foreground, or sooner when the app changes something.
+- The user's other devices aren't told. Their next `PUT` makes their installation again (`201`), on the same user if the app is still signed in there. Signing the user out on their other devices is the app's job.
 
 ### `askForPermission(settingsPrompt?)`
 
@@ -197,6 +212,27 @@ while the desired state differs from what was accepted, or a check-in is due:
 - A second `404` before the next `initialize` is reported as `setup_error` (a wrong `baseUrl`, or a backend without the endpoint), and the loop stops until the next `initialize`.
 - The bound lives in memory, so a relaunch's `initialize` allows one new installation again.
 
+### Deleting the recipient
+
+The backend deletes the recipient the installation is on **in the backend**. So the device must be on the user being deleted when the delete arrives, and nothing may reach the backend under the installation after it (a late `PUT` would make the installation again, or move it to another user who'd be deleted instead). While a deletion is pending, each run of the loop does this before anything else, and sends no other `PUT`, no check-in included:
+
+1. **The stored user is no longer the deletion's user** (the backend refused the login and the user reverted, *Refusals*): the deletion is `refused`.
+2. **Finishing `PUT`.** When the backend may hold the device on someone else, the desired state is sent first, as any snapshot, with the usual answers. That's when the deletion's user is signed in and isn't the last accepted user (a login not sent yet, or an installation never accepted), or when the deletion's user is anonymous and the last accepted user isn't (a logout not sent yet). A `PUT` that stops the loop makes the deletion `refused`; one that schedules the catch-up leaves it `pending`.
+3. **The delete:** `POST sdk/v1/installations/<installation id>/delete-recipient/` with `{"application_id", "installation_secret"}` and nothing else. For a signed-in user it carries `Authorization: Bearer <token>`, got as for a `PUT` (*Identity*). It's on the `registration` budget, with the `PUT`'s timeout and in-call retries.
+
+| Answer to the delete | What happens |
+|---|---|
+| `204`, or `404` (also what a retry of a delete that went through gets) | `deleted`. The device forgets the user (*`deleteRecipient()`*), and the queue is emptied. The `404` doesn't count against the bound on new installations. |
+| `401 identity_token_expired`, `identity_token_required`, `identity_token_invalid` | The provider is asked once and the delete sent again, as for a `PUT`. A second refusal, or no token, is `refused` with `identity_setup_error`; a provider that fails leaves it `pending` for the catch-up. |
+| `403 identity_mismatch` | `refused` with `identity_mismatch`. |
+| `403 identity_verification_required` | `refused` with `identity_verification_required`: the user has an external id and the application doesn't verify identities, so nothing proves the caller is that user. |
+| `400 application_id`; another `400` or a `3xx` | `refused` with `invalid_application`; `request_refused`. |
+| A `401` or `403` without an identity `error_code`, a `429`, a network error, a timeout, a 5xx or anything else | `pending`, reported like the same answer to a `PUT`, and sent again by the catch-up. |
+
+- `refused` drops the pending deletion. Nothing on the device changes, and the held calls are applied.
+- A deletion restarts a stopped sync, as `initialize` does.
+- While it's pending, no events are sent: the retrying sender skips its rounds, and the one-shot reporters only queue (`spec/event-queue.md`). After `refused` they're sent as usual; after `deleted` they're gone with the queue.
+
 **When the loop runs:**
 - Changes made together become one request. The loop starts after the calling thread's current turn: posted to the end of the main queue or main looper. Operations never suspend, so `initialize(...)` followed by `login("X")` in one turn, also as native `await`s, sends one `PUT`, not an anonymous one followed by a move. A framework call that crosses a channel is a turn of its own, so there only the user passed to `initialize` is sure to go in the first `PUT`.
 - **The first `PUT` of a process waits for the token** (up to 15 s) when permission is already granted. Then the first call of an app whose devices were imported from another provider can claim its imported device.
@@ -204,6 +240,7 @@ while the desired state differs from what was accepted, or a check-in is due:
   - Android: the process's first `ProcessLifecycleOwner` `ON_START`; an observer added after the start gets it replayed. Never `initialize` itself, because an FCM message starts the process, and with it `Application.onCreate`, for every push.
   - iOS: `initialize`, unless `applicationState == .background`; then the first `willEnterForegroundNotification`.
 - A background start sends real changes only.
+- **After a deletion** the new installation waits: nothing is sent until the next foreground, or until an operation changes the state (also one held during the deletion), whichever comes first. The flag is in the state file, so a background start after a relaunch keeps waiting too.
 - Later foregrounds read the device facts and locale again, and send only when they, the device properties or a dirty key differ from what was accepted.
 
 **Transient failures:**
@@ -214,7 +251,7 @@ while the desired state differs from what was accepted, or a check-in is due:
   - A newer failure replaces the timer, and an accepted `PUT` cancels it and resets the doubling.
   - The timer lives in memory.
 - **`Retry-After`** is whole seconds. A missing or unreadable value means **60 s**, and the value is kept within **1 s** and **1 hour**.
-- **Rate-limit budgets:** two, `registration` (the `PUT`) and `events` (both events endpoints).
+- **Rate-limit budgets:** two, `registration` (the `PUT` and the delete) and `events` (both events endpoints).
   - A `429` pauses its budget for the wait. While paused, that budget's requests fail as rate limited with the remaining wait (at least 1 s), without being sent.
   - The other budget is unaffected.
   - A shorter wait never cuts a longer one short.
@@ -313,6 +350,7 @@ A reported error never carries a credential: no URL, installation id, secret, pu
 | `setup_error` | false | A second `404` before the next `initialize`. |
 | `identity_setup_error` | false | Identity tokens keep being refused, or none can be had (*Identity*). |
 | `identity_mismatch` | false | The identity token is for another user. |
+| `identity_verification_required` | false | `deleteRecipient` for a signed-in user, while the application doesn't verify identities. The app's backend has to erase the user another way. |
 | `storage_error` | false | The state file can't be written, or a corrupt one was set aside. |
 | `permission_error` | false | The platform failed while prompting or reading the token. |
 

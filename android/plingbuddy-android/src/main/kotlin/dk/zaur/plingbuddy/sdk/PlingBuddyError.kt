@@ -36,6 +36,7 @@ internal enum class ErrorCode(val wireName: String, val transient: Boolean = fal
     SETUP_ERROR("setup_error"),
     IDENTITY_SETUP_ERROR("identity_setup_error"),
     IDENTITY_MISMATCH("identity_mismatch"),
+    IDENTITY_VERIFICATION_REQUIRED("identity_verification_required"),
     STORAGE_ERROR("storage_error"),
     PERMISSION_ERROR("permission_error"),
 }

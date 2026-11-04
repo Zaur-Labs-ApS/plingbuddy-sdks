@@ -104,9 +104,11 @@ public struct EventCredentials: Equatable {
     self.installationSecret = installationSecret
   }
 
-  /// The credentials in `state`, or nil while its installation was never accepted.
+  /// The credentials in `state`, or nil while its installation was never
+  /// accepted, or while its recipient's deletion is pending: nothing may reach
+  /// the backend under it after the delete.
   public static func from(_ state: State?) -> EventCredentials? {
-    guard let state, state.isAccepted else { return nil }
+    guard let state, state.isAccepted, state.deletion == nil else { return nil }
     return EventCredentials(
       applicationId: state.applicationId, baseUrl: state.baseUrl, installationId: state.installationId,
       installationSecret: state.installationSecret)

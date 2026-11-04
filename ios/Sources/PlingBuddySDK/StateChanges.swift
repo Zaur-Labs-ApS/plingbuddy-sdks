@@ -63,6 +63,23 @@ extension State {
     markWholeRecordDirty()
   }
 
+  /// The backend deleted the recipient: forgets everything held for the user.
+  /// A new installation that waits for the next foreground, no accepted
+  /// values, anonymous, an empty record and no device properties.
+  func forgetDeletedUser() {
+    installationId = Credentials.newInstallationId()
+    installationSecret = Credentials.newInstallationSecret()
+    revision = 0
+    accepted = nil
+    lastAcceptedToken = nil
+    lastPermission = nil
+    externalId = nil
+    record.clear()
+    deviceProperties = [:]
+    deletion = nil
+    awaitingForeground = true
+  }
+
   /// Marks every entry dirty, for a recipient on the backend that may not have the record.
   func markWholeRecordDirty() {
     let mark = newMark()

@@ -5,7 +5,8 @@ import PlingBuddyExtension
 /// desired state, the sync engine and the event sender. One per process.
 ///
 /// Every operation returns as soon as its change is saved on the device, never
-/// after a network call, and never throws: errors go to the `ErrorReporter`.
+/// after a network call (except `deleteRecipient`, whose outcome is awaited),
+/// and never throws: errors go to the `ErrorReporter`.
 final class Brain {
   private let store: StateStore
   private let platform: DevicePlatform
@@ -25,6 +26,13 @@ final class Brain {
   /// in order once it can, nil while nothing waits. Each answers false when the
   /// state still can't be read. Guarded by `operationLock`.
   private var deferredCalls: [@MainActor () -> Bool]?
+  /// The calls made while a deletion of the recipient is pending, applied in
+  /// order once it ends, deleted or refused; nil while none is pending.
+  /// Nothing may reach the backend under the installation after the delete,
+  /// so none of them may change the state before then. Guarded by
+  /// `operationLock`, so a call can't slip in between the deletion ending and
+  /// the calls held before it.
+  private var heldCalls: [@MainActor () -> Void]?
 
   @MainActor
   init(store: StateStore, queue: EventQueue, platform: DevicePlatform, client: BackendClient, reporter: ErrorReporter, clock: Clock) {
@@ -36,6 +44,7 @@ final class Brain {
     engine = SyncEngine(
       store: store, queue: queue, client: client, platform: platform, clock: clock, reporter: reporter, events: events,
       deviceEvents: deviceEvents)
+    engine.deletionEnded = { [weak self] in self?.applyHeldCalls() }
   }
 
   /// Applies, in this order, `configuration` (a new scope resets the state),
@@ -84,6 +93,24 @@ final class Brain {
       return false
     }
     engine.identityTokenProvider = configuration.identityTokenProvider
+    // A deletion an earlier process saved holds the calls after it too.
+    if heldCalls == nil && store.read({ $0.deletion != nil }) == true { heldCalls = [] }
+    if heldCalls != nil {
+      // The deletion goes under the stored scope and user, so only that scope's configuration applies now.
+      store.update { state in
+        guard state.applicationId == applicationId && state.baseUrl == baseUrl else { return }
+        state.showNotificationsInForeground = configuration.showNotificationsInForeground
+        state.fetchLocaleAndTimezone = configuration.fetchLocaleAndTimezone
+      }
+      heldCalls?.append { [self] in
+        _ = applyInitialize(
+          configuration, applicationId: applicationId, baseUrl: baseUrl, externalId: validExternalId,
+          recipientData: validRecipientData, deviceProperties: validProperties)
+      }
+      engine.initialized()
+      startLifecycle()
+      return true
+    }
     let before = store.read { [$0.applicationId, $0.baseUrl, $0.externalId] }
     let after = store.updateInScope(applicationId: applicationId, baseUrl: baseUrl) { state -> [String?] in
       state.showNotificationsInForeground = configuration.showNotificationsInForeground
@@ -91,11 +118,18 @@ final class Brain {
       if let validExternalId { state.logIn(validExternalId) }
       if let validRecipientData { state.setRecipientData(fields: validRecipientData.fields, metadata: validRecipientData.metadata, onlyChanged: true) }
       if let validProperties { state.deviceProperties = validProperties }
+      if validExternalId != nil || validRecipientData != nil || validProperties != nil { state.awaitingForeground = false }
       return [state.applicationId, state.baseUrl, state.externalId]
     }
     guard let after else { return true }
     if before != after { engine.userChanged() }
     engine.initialized()
+    startLifecycle()
+    return true
+  }
+
+  @MainActor
+  private func startLifecycle() {
     lock.lock()
     let startLifecycle = !lifecycleStarted
     lifecycleStarted = true
@@ -105,7 +139,6 @@ final class Brain {
         onForeground: { [weak self] in self?.onForeground() }, onBackground: {},
         onEventsQueued: { [weak self] in self?.engine.requestSync() })
     }
-    return true
   }
 
   func login(_ externalId: String, identityToken: String?) {
@@ -120,6 +153,7 @@ final class Brain {
       let changed = store.update { state -> Bool in
         let before = state.externalId
         state.logIn(valid)
+        if before != valid { state.awaitingForeground = false }
         return before != valid
       }
       guard let changed else { return }
@@ -131,14 +165,22 @@ final class Brain {
   func logout() {
     guard isInitialized() else { return }
     runOrDefer { [self] in
-      if store.update({ $0.logOut() }) == true { engine.loggedOut() }
+      let changed = store.update { state -> Bool in
+        guard state.logOut() else { return false }
+        state.awaitingForeground = false
+        return true
+      }
+      if changed == true { engine.loggedOut() }
     }
   }
 
   func setRecipientData(_ recipientData: RecipientData) {
     guard isInitialized(), let valid = checked({ try Self.validate(recipientData) }) else { return }
     runOrDefer { [self] in
-      store.update { $0.setRecipientData(fields: valid.fields, metadata: valid.metadata, onlyChanged: false) }
+      store.update { state in
+        state.setRecipientData(fields: valid.fields, metadata: valid.metadata, onlyChanged: false)
+        state.awaitingForeground = false
+      }
       engine.requestSync()
     }
   }
@@ -150,7 +192,12 @@ final class Brain {
   func setTags(_ tags: [String: Any]) {
     guard isInitialized(), let valid = checked({ try DataRules.tags(tags) }) else { return }
     runOrDefer { [self] in
-      guard store.update({ $0.setTags(valid) }) != false else {
+      let stored = store.update { state -> Bool in
+        guard state.setTags(valid) else { return false }
+        state.awaitingForeground = false
+        return true
+      }
+      guard stored != false else {
         reporter.report(.invalidArgument, "A recipient can have at most \(DataRules.maxTags) tags", field: "tags")
         return
       }
@@ -161,7 +208,10 @@ final class Brain {
   func removeTags(_ keys: [String]) {
     guard isInitialized(), let valid = checked({ try DataRules.tagKeys(keys) }) else { return }
     runOrDefer { [self] in
-      store.update { $0.removeTags(valid) }
+      store.update { state in
+        state.removeTags(valid)
+        state.awaitingForeground = false
+      }
       engine.requestSync()
     }
   }
@@ -169,9 +219,55 @@ final class Brain {
   func setDeviceProperties(_ properties: [String: Any]) {
     guard isInitialized(), let valid = checked({ try DataRules.jsonObject("deviceProperties", properties) }) else { return }
     runOrDefer { [self] in
-      store.update { $0.deviceProperties = valid }
+      store.update { state in
+        state.deviceProperties = valid
+        state.awaitingForeground = false
+      }
       engine.requestSync()
     }
+  }
+
+  /// Erases the current user's recipient on the backend, with all their
+  /// devices and history, then forgets the user on the device (`spec/api.md`,
+  /// *`deleteRecipient()`*). The pending deletion is saved before this
+  /// returns, so it's sent until the backend answers it for good, also after a
+  /// relaunch, and calls made after this one are held until it ends. Answers
+  /// the outcome of the first attempt, to await; a call while a deletion is
+  /// pending joins it.
+  func deleteRecipient() -> DeletionWaiter {
+    guard isInitialized() else { return DeletionWaiter(answered: .refused) }
+    operationLock.lock()
+    defer { operationLock.unlock() }
+    if deferredCalls != nil {
+      // The state can't be read yet: it's saved and sent once it can.
+      deferredCalls?.append { [self] in
+        _ = requestDeletion()
+        return true
+      }
+      return DeletionWaiter(answered: .pending)
+    }
+    return requestDeletion() ?? DeletionWaiter(answered: .refused)
+  }
+
+  /// With `operationLock` held: saves a deletion of the current user unless
+  /// one is pending, and holds the calls after it. Nil without a state.
+  private func requestDeletion() -> DeletionWaiter? {
+    let saved = store.update { (state: State) -> Void in
+      if state.deletion == nil { state.deletion = PendingDeletion(externalId: state.externalId) }
+    }
+    guard saved != nil else { return nil }
+    if heldCalls == nil { heldCalls = [] }
+    return engine.deletionRequested()
+  }
+
+  /// A pending deletion ended: applies the calls held meanwhile, in order.
+  @MainActor
+  private func applyHeldCalls() {
+    operationLock.lock()
+    defer { operationLock.unlock() }
+    guard let calls = heldCalls else { return }
+    heldCalls = nil
+    for call in calls { call() }
   }
 
   /// Prompts, or offers the system Settings; answers whether notifications are allowed afterwards.
@@ -225,12 +321,24 @@ final class Brain {
     deferredCalls = nil
   }
 
-  /// Runs `change` now, or after the deferred calls while there are any.
+  /// Runs `change` now, or after the deferred calls while there are any, or once a pending deletion ends.
   private func runOrDefer(_ change: @escaping () -> Void) {
     operationLock.lock()
     defer { operationLock.unlock() }
     if deferredCalls != nil {
-      deferredCalls?.append({ change(); return true })
+      deferredCalls?.append { [self] in
+        runOrHold(change)
+        return true
+      }
+    } else {
+      runOrHold(change)
+    }
+  }
+
+  /// With `operationLock` held.
+  private func runOrHold(_ change: @escaping () -> Void) {
+    if heldCalls != nil {
+      heldCalls?.append(change)
     } else {
       change()
     }

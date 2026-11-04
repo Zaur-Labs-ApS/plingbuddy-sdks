@@ -135,6 +135,29 @@ object PlingBuddy {
     }
 
     /**
+     * Erases the current user's recipient on the service, with all their
+     * devices, notifications and events, for the app's "delete my account".
+     * It can't be undone. Once deleted, the device forgets the user and their
+     * data, and is anonymous.
+     *
+     * The deletion is saved on the device and sent until the service answers
+     * it for good, also after a relaunch. Calls made meanwhile are applied
+     * after it. A signed-in user can only be deleted when the application
+     * verifies identities.
+     *
+     * @return How the first attempt ended: [DeletionOutcome.DELETED],
+     *   [DeletionOutcome.PENDING] (the SDK keeps trying) or
+     *   [DeletionOutcome.REFUSED] (reported to the error listener).
+     */
+    suspend fun deleteRecipient(): DeletionOutcome = brainOrReport()?.deleteRecipient()?.await() ?: DeletionOutcome.REFUSED
+
+    /** [deleteRecipient] for callers without coroutines; [callback] runs on the main thread. */
+    @JvmStatic
+    fun deleteRecipient(callback: (DeletionOutcome) -> Unit) {
+        scope.launch { callback(deleteRecipient()) }
+    }
+
+    /**
      * Prompts for notification permission if Android still can, or offers the
      * system Settings when it was denied for good. Answers whether
      * notifications are allowed afterwards.

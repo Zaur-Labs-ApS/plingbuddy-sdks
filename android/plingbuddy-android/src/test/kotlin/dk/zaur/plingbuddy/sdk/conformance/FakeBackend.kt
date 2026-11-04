@@ -16,16 +16,21 @@ import java.net.URL
  * (`spec/conformance/README.md`, *given.backend*).
  */
 internal class FakeBackend : HttpTransport {
-    /** A request the SDK sent; [kind] is `put`, `notifications` or `devices`. */
+    /** A request the SDK sent; [kind] is `put`, `delete`, `notifications` or `devices`. */
     class Recorded(val url: String, val body: JSONObject, val headers: Map<String, String>) {
         val path: String = URL(url).path
         val kind: String = when {
+            path.endsWith("/delete-recipient/") -> "delete"
             path.contains("/sdk/v1/installations/") -> "put"
             path.endsWith("/sdk/v1/events/notifications/") -> "notifications"
             else -> "devices"
         }
         val installationId: String
-            get() = if (kind == "put") path.substringAfter("/sdk/v1/installations/").trimEnd('/') else body.optString("installation_id")
+            get() = when (kind) {
+                "put" -> path.substringAfter("/sdk/v1/installations/").trimEnd('/')
+                "delete" -> path.substringAfter("/sdk/v1/installations/").removeSuffix("/delete-recipient/")
+                else -> body.optString("installation_id")
+            }
     }
 
     private class Installation(val secret: String, var revision: Long, val createdRevision: Long)
@@ -39,7 +44,7 @@ internal class FakeBackend : HttpTransport {
         var times: Int,
         val hold: Boolean,
     ) {
-        fun matches(kind: String) = times > 0 && (request == kind || (request == "events" && kind != "put"))
+        fun matches(kind: String) = times > 0 && (request == kind || (request == "events" && kind in EVENT_KINDS))
     }
 
     val requests = mutableListOf<Recorded>()
@@ -95,7 +100,18 @@ internal class FakeBackend : HttpTransport {
             }
             if (answer.status != null) return HttpResponse(answer.status, answer.body, answer.headers)
         }
-        return if (recorded.kind == "put") installationModel(recorded) else eventsModel(recorded)
+        return when (recorded.kind) {
+            "put" -> installationModel(recorded)
+            "delete" -> deleteModel(recorded)
+            else -> eventsModel(recorded)
+        }
+    }
+
+    private fun deleteModel(request: Recorded): HttpResponse {
+        val installation = installations[request.installationId]
+        if (installation == null || installation.secret != request.body.optString("installation_secret")) return HttpResponse(404, "{}")
+        installations.remove(request.installationId)
+        return HttpResponse(204, "")
     }
 
     private fun installationModel(request: Recorded): HttpResponse {
@@ -123,6 +139,7 @@ internal class FakeBackend : HttpTransport {
     }
 
     private companion object {
+        val EVENT_KINDS = setOf("notifications", "devices")
         val VERSION_4 = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}")
     }
 }

@@ -222,6 +222,8 @@ extension StateCodec {
       "lastAcceptedToken": state.lastAcceptedToken ?? NSNull(),
       "lastPermission": state.lastPermission ?? NSNull(),
       "nextMark": state.nextMark,
+      "deletion": state.deletion.map { ["externalId": $0.externalId ?? NSNull()] as [String: Any] } ?? NSNull(),
+      "awaitingForeground": state.awaitingForeground,
     ]
     if let accepted = state.accepted {
       json["accepted"] = [

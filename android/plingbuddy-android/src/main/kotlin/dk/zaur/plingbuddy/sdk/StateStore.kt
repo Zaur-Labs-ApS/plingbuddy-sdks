@@ -199,9 +199,13 @@ internal data class EventCredentials(
     val installationSecret: String,
 ) {
     companion object {
-        /** The credentials in [state], or null while its installation was never accepted. */
+        /**
+         * The credentials in [state], or null while its installation was never
+         * accepted, or while its recipient's deletion is pending: nothing may
+         * reach the backend under it after the delete.
+         */
         fun from(state: State?): EventCredentials? =
-            if (state == null || !state.isAccepted) null
+            if (state == null || !state.isAccepted || state.deletion != null) null
             else EventCredentials(state.applicationId, state.baseUrl, state.installationId, state.installationSecret)
     }
 }

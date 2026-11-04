@@ -31,6 +31,49 @@ struct Snapshot {
   let wasAccepted: Bool
 }
 
+/// The answer to a `deleteRecipient` call: given once, to any number of
+/// callers awaiting it, from any thread.
+final class DeletionWaiter: @unchecked Sendable {
+  private let lock = NSLock()
+  private var outcome: DeletionOutcome?
+  private var waiting: [CheckedContinuation<DeletionOutcome, Never>] = []
+
+  /// A waiter that's answered already with `outcome`, or not yet when nil.
+  init(answered outcome: DeletionOutcome? = nil) {
+    self.outcome = outcome
+  }
+
+  /// Gives the outcome; a later answer is ignored.
+  func answer(_ value: DeletionOutcome) {
+    lock.lock()
+    guard outcome == nil else {
+      lock.unlock()
+      return
+    }
+    outcome = value
+    let continuations = waiting
+    waiting = []
+    lock.unlock()
+    for continuation in continuations { continuation.resume(returning: value) }
+  }
+
+  /// The outcome, once it's given.
+  var value: DeletionOutcome {
+    get async {
+      await withCheckedContinuation { continuation in
+        lock.lock()
+        if let outcome {
+          lock.unlock()
+          continuation.resume(returning: outcome)
+        } else {
+          waiting.append(continuation)
+          lock.unlock()
+        }
+      }
+    }
+  }
+}
+
 /// Reconciles the desired state with the backend through one idempotent `PUT`
 /// (`spec/api.md`, *Sync*): while the desired state differs from what was
 /// accepted, or a check-in is due, it takes a snapshot with the next revision,
@@ -80,6 +123,14 @@ final class SyncEngine {
   private var tokenGeneration = 0
   private var refusedDeviceFields: Set<String> = []
   private var provider: IdentityTokenProvider?
+  /// The callers of `deleteRecipient` waiting for its outcome, numbered in order.
+  private var deletionWaiters: [(number: Int64, waiter: DeletionWaiter)] = []
+  private var lastWaiterNumber: Int64 = 0
+
+  /// Called once a pending deletion ended, deleted or refused, after the state
+  /// changed, so the brain applies the calls it held meanwhile. Set once, by
+  /// the brain that owns the engine.
+  var deletionEnded: (@MainActor () -> Void)?
 
   init(
     store: StateStore, queue: EventQueue, client: BackendClient, platform: DevicePlatform, clock: Clock,
@@ -105,6 +156,34 @@ final class SyncEngine {
   var identityTokenProvider: IdentityTokenProvider? {
     get { locked { provider } }
     set { locked { provider = newValue } }
+  }
+
+  /// The app called `deleteRecipient`, and the pending deletion is saved.
+  /// Restarts a stopped sync, and answers the outcome of the next attempt:
+  /// deleted or refused when the deletion ends, pending when the attempt fails
+  /// for now. A request in flight can no longer stop the sync, so its refusal
+  /// is met again by the deletion's own run.
+  func deletionRequested() -> DeletionWaiter {
+    let waiter = DeletionWaiter()
+    locked {
+      lastWaiterNumber += 1
+      deletionWaiters.append((lastWaiterNumber, waiter))
+      stop = nil
+      generation += 1
+    }
+    requestSync()
+    return waiter
+  }
+
+  /// Answers the waiters numbered up to `upTo`, or all of them when nil.
+  private func answerWaiters(_ outcome: DeletionOutcome, upTo: Int64? = nil) {
+    let due = locked { () -> [DeletionWaiter] in
+      let isDue = { (number: Int64) in upTo.map { number <= $0 } ?? true }
+      let due = deletionWaiters.filter { isDue($0.number) }.map(\.waiter)
+      deletionWaiters.removeAll { isDue($0.number) }
+      return due
+    }
+    for waiter in due { waiter.answer(outcome) }
   }
 
   /// Every `initialize` allows one new installation again and restarts a stopped sync.
@@ -149,7 +228,8 @@ final class SyncEngine {
     tokenGeneration += 1
   }
 
-  /// The app came to the foreground; the first time in the process, a check-in is due.
+  /// The app came to the foreground; the first time in the process, a
+  /// check-in is due. It ends the wait of an installation made by a deletion.
   func foreground() {
     locked {
       if !checkedIn {
@@ -157,6 +237,7 @@ final class SyncEngine {
         checkInDue = true
       }
     }
+    if store.read({ $0.awaitingForeground }) == true { store.update { $0.awaitingForeground = false } }
     requestSync()
   }
 
@@ -185,19 +266,160 @@ final class SyncEngine {
 
   @MainActor
   private func runLoop() async {
+    // Callers who asked before this run get its outcome; a later caller's own run attempts again.
+    let waitingBefore = locked { lastWaiterNumber }
+    await loop()
+    answerWaiters(.pending, upTo: waitingBefore)
+  }
+
+  @MainActor
+  private func loop() async {
     while true {
       if locked({ stop }) != nil { return }
+      guard let step = store.read({ deletionStep($0) }) else { return }
+      if step == .refused {
+        deletionRefused()
+        continue
+      }
+      if step == .delete {
+        guard await delete(startedIn: locked { generation }) else { return }
+        continue
+      }
       guard let facts = await readFacts() else { return }
       deviceEvents.recordPermission(facts.permission)
       let (due, refused, startedIn) = locked { (checkInDue, refusedDeviceFields, generation) }
-      guard let needed = store.read({ needsSending($0, facts: facts, checkInDue: due, refused: refused) }), needed else { return }
+      if step == .noDeletion {
+        guard let needed = store.read({ needsSending($0, facts: facts, checkInDue: due, refused: refused) }), needed else { return }
+      }
       guard let snapshot = store.updateSaved({ takeSnapshot($0, facts: facts, refused: refused) }) else {
         scheduleCatchUp(nil)
         return
       }
       let result = await put(snapshot, startedIn: startedIn)
-      guard handle(snapshot, result: result, startedIn: startedIn) else { return }
+      guard handle(snapshot, result: result, startedIn: startedIn) else {
+        // The PUT the deletion waited for stopped the sync, so the device never got on the user to delete.
+        if step == .finishingPut && locked({ stop }) != nil { deletionRefused() }
+        return
+      }
     }
+  }
+
+  /// What a pending deletion needs next (`spec/api.md`, *Deleting the recipient*).
+  private enum DeletionStep { case noDeletion, refused, finishingPut, delete }
+
+  private func deletionStep(_ state: State) -> DeletionStep {
+    guard let deletion = state.deletion else { return .noDeletion }
+    // The backend refused the login, and the user reverted: the device never got on the user to delete.
+    if state.externalId != deletion.externalId { return .refused }
+    // The backend deletes the recipient the device is on there, which must be the user to delete.
+    return state.accepted?.externalId != deletion.externalId ? .finishingPut : .delete
+  }
+
+  /// Sends the pending deletion with the installation's credentials, and the
+  /// user's identity token when there's one. Answers whether the loop goes on.
+  @MainActor
+  private func delete(startedIn: Int64) async -> Bool {
+    guard
+      let request = store.read({ state in
+        (
+          url: state.baseUrl + "sdk/v1/installations/\(state.installationId)/delete-recipient/",
+          body: Json.objectText(["application_id": state.applicationId, "installation_secret": state.installationSecret]),
+          externalId: state.deletion?.externalId
+        )
+      })
+    else { return false }
+    let sent = await sendWithIdentity(externalId: request.externalId, startedIn: startedIn) { headers in
+      HttpRequest(method: "POST", url: request.url, body: request.body, headers: headers)
+    }
+    switch sent {
+    case .answered(let result):
+      return deletionAnswered(result)
+    case .refused(let code, let message):
+      reporter.report(code, message)
+      deletionRefused()
+      return true
+    case .providerFailed:
+      scheduleCatchUp(nil)
+      return false
+    case .superseded:
+      // An initialize since it started may have brought another provider: the next turn of the loop sends again.
+      return true
+    }
+  }
+
+  /// Handles the answer to a delete; answers whether the loop goes on.
+  @MainActor
+  private func deletionAnswered(_ result: BackendResult) -> Bool {
+    let response: HttpResponse
+    switch result {
+    case .unreachable:
+      reporter.report(.unreachable, "The service couldn't be reached; the SDK sends the deletion again later")
+      scheduleCatchUp(nil)
+      return false
+    case .rateLimited(let wait):
+      reporter.report(.rateLimited, "The service rate limited the deletion; it's sent again after the wait")
+      scheduleCatchUp(wait)
+      return false
+    case .answered(let answered):
+      response = answered
+    }
+    switch response.status {
+    // A 404 is also what a retry of a delete that went through gets.
+    case 200...299, 404:
+      deleted()
+      return true
+    case 400:
+      if Json.object(from: response.body)?["application_id"] != nil {
+        reporter.report(.invalidApplication, "The service doesn't know the application id", field: "applicationId")
+      } else {
+        reporter.report(.requestRefused, "The service refused the deletion")
+      }
+    case 300...399:
+      reporter.report(.requestRefused, "The service redirected the deletion; check the base URL")
+    case 403 where Json.object(from: response.body)?["error_code"] as? String == "identity_verification_required":
+      reporter.report(
+        .identityVerificationRequired,
+        "A signed-in user can only be deleted when the application verifies identities; the app's backend has to erase them another way")
+    case 401, 403:
+      reporter.report(
+        .accessDenied,
+        "The service answered \(response.status) without an identity error; check for a proxy or firewall in between. The SDK sends the deletion again later")
+      scheduleCatchUp(nil)
+      return false
+    default:
+      reporter.report(.serverError, "The service answered \(response.status); the SDK sends the deletion again later")
+      scheduleCatchUp(nil)
+      return false
+    }
+    deletionRefused()
+    return true
+  }
+
+  /// The backend deleted the recipient: the device forgets the user, and its
+  /// new installation waits for the next foreground. The events left are about
+  /// the user it erased.
+  @MainActor
+  private func deleted() {
+    store.update { $0.forgetDeletedUser() }
+    queue.clear()
+    locked {
+      clearIdentityTokens()
+      refusedDeviceFields.removeAll()
+      generation += 1
+      catchUpTask?.cancel()
+      catchUpTask = nil
+      failedCatchUps = 0
+    }
+    answerWaiters(.deleted)
+    deletionEnded?()
+  }
+
+  /// The deletion won't happen: it's dropped, and nothing else on the device changes.
+  @MainActor
+  private func deletionRefused() {
+    store.update { $0.deletion = nil }
+    answerWaiters(.refused)
+    deletionEnded?()
   }
 
   @MainActor
@@ -220,6 +442,7 @@ final class SyncEngine {
   }
 
   private func needsSending(_ state: State, facts: DeviceFacts, checkInDue: Bool, refused: Set<String>) -> Bool {
+    if state.awaitingForeground { return false }
     guard let accepted = state.accepted else { return true }
     return checkInDue
       || state.externalId != accepted.externalId
@@ -323,7 +546,44 @@ final class SyncEngine {
   /// when an identity refusal ended the run.
   @MainActor
   private func put(_ snapshot: Snapshot, startedIn: Int64) async -> BackendResult? {
-    let externalId = snapshot.externalId
+    let url = snapshot.baseUrl + "sdk/v1/installations/\(snapshot.installationId)/"
+    let body = Json.objectText(snapshot.body)
+    let sent = await sendWithIdentity(externalId: snapshot.externalId, startedIn: startedIn) { headers in
+      HttpRequest(method: "PUT", url: url, body: body, headers: headers)
+    }
+    switch sent {
+    case .answered(let result):
+      return result
+    case .refused(let code, let message):
+      reporter.report(code, message)
+      stopSync(.untilLogin, startedIn: startedIn)
+      return nil
+    case .providerFailed:
+      // It may have one later, e.g. once the app's backend is reachable: the catch-up asks again.
+      scheduleCatchUp(nil)
+      return nil
+    case .superseded:
+      return nil
+    }
+  }
+
+  /// How a request sent with the identity flow ended.
+  private enum IdentitySend {
+    /// An answer that isn't an identity refusal, or no answer.
+    case answered(BackendResult)
+    /// An identity refusal a new token can't fix, to report as the code.
+    case refused(ErrorCode, String)
+    /// The provider failed after a refusal; it may have a token later.
+    case providerFailed
+    /// A login or initialize since the request started may have fixed what was refused; its own run sends again.
+    case superseded
+  }
+
+  /// Sends the request `build` makes, with `externalId`'s identity token when
+  /// there's one, asking the provider again once after a refusal of the token
+  /// (`spec/api.md`, *Identity*).
+  @MainActor
+  private func sendWithIdentity(externalId: String?, startedIn: Int64, build: ([String: String]) -> HttpRequest) async -> IdentitySend {
     var token: String?
     if let externalId {
       if let held = locked({ identityTokens[externalId] }) {
@@ -333,55 +593,39 @@ final class SyncEngine {
       }
     }
     var askedAgain = false
-    let url = snapshot.baseUrl + "sdk/v1/installations/\(snapshot.installationId)/"
-    let body = Json.objectText(snapshot.body)
     while true {
       let headers = token.map { ["Authorization": "Bearer \($0)"] } ?? [:]
-      let result = await client.send(HttpRequest(method: "PUT", url: url, body: body, headers: headers), budget: .registration)
-      guard case .answered(let response) = result, response.status == 401 || response.status == 403 else { return result }
+      let result = await client.send(build(headers), budget: .registration)
+      guard case .answered(let response) = result, response.status == 401 || response.status == 403 else { return .answered(result) }
       let code = Json.object(from: response.body)?["error_code"] as? String
       // Without an identity error_code, the refusal came from something in between, such as a proxy: the token
-      // stays for the catch-up's resend, and handle() reports access_denied.
-      guard let code, Self.identityErrorCodes.contains(code) else { return result }
+      // stays for the catch-up's resend, and the caller reports access_denied.
+      guard let code, Self.identityErrorCodes.contains(code) else { return .answered(result) }
       let sentToken = token
-      // A login or initialize since the request started may have fixed what was refused; its own run sends again.
       let superseded = locked { () -> Bool in
         if let externalId, identityTokens[externalId] == sentToken { identityTokens[externalId] = nil }
         return generation != startedIn
       }
-      switch code {
-      case "identity_mismatch":
-        if superseded { return nil }
-        reporter.report(.identityMismatch, "The identity token is for another user than the one signed in")
-        stopSync(.untilLogin, startedIn: startedIn)
-        return nil
-      case "identity_token_expired", "identity_token_required", "identity_token_invalid":
-        if superseded { return nil }
-        guard let externalId, identityTokenProvider != nil, !askedAgain else {
-          let message = identityTokenProvider == nil
-            ? "The application verifies identities, but no identity token provider was given"
-            : "The service keeps refusing the identity tokens the provider gives"
-          reporter.report(.identitySetupError, message)
-          stopSync(.untilLogin, startedIn: startedIn)
-          return nil
-        }
-        askedAgain = true
-        // Sending without a token would only be refused again, so only a token sends it.
-        switch await askProvider(externalId) {
-        case .token(let answer):
-          token = answer
-        case .failed:
-          // It may have one later, e.g. once the app's backend is reachable: the catch-up asks again.
-          scheduleCatchUp(nil)
-          return nil
-        case .noToken:
-          if locked({ generation != startedIn }) { return nil }
-          reporter.report(.identitySetupError, "The identity token provider gave no token for the signed-in user")
-          stopSync(.untilLogin, startedIn: startedIn)
-          return nil
-        }
-      default:
-        return result
+      if superseded { return .superseded }
+      if code == "identity_mismatch" {
+        return .refused(.identityMismatch, "The identity token is for another user than the one signed in")
+      }
+      guard let externalId, identityTokenProvider != nil, !askedAgain else {
+        let message = identityTokenProvider == nil
+          ? "The application verifies identities, but no identity token provider was given"
+          : "The service keeps refusing the identity tokens the provider gives"
+        return .refused(.identitySetupError, message)
+      }
+      askedAgain = true
+      // Sending without a token would only be refused again, so only a token sends it.
+      switch await askProvider(externalId) {
+      case .token(let answer):
+        token = answer
+      case .failed:
+        return .providerFailed
+      case .noToken:
+        if locked({ generation != startedIn }) { return .superseded }
+        return .refused(.identitySetupError, "The identity token provider gave no token for the signed-in user")
       }
     }
   }

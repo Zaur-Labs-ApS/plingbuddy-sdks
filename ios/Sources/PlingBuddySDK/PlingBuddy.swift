@@ -96,6 +96,23 @@ public enum PlingBuddy {
     await brainOrReport()?.pushToken()
   }
 
+  /// Erases the current user's recipient on the service, with all their
+  /// devices, notifications and events, for the app's "delete my account". It
+  /// can't be undone. Once deleted, the device forgets the user and their
+  /// data, and is anonymous.
+  ///
+  /// The deletion is saved on the device and sent until the service answers it
+  /// for good, also after a relaunch. Calls made meanwhile are applied after
+  /// it. A signed-in user can only be deleted when the application verifies
+  /// identities.
+  ///
+  /// - Returns: How the first attempt ended: `.deleted`, `.pending` (the SDK
+  ///   keeps trying) or `.refused` (reported to the error listener).
+  public static func deleteRecipient() async -> DeletionOutcome {
+    guard let waiter = brainOrReport()?.deleteRecipient() else { return .refused }
+    return await waiter.value
+  }
+
   /// Receives every error the SDK reports, on the main thread; nil removes the listener.
   public static func setErrorListener(_ listener: ((PlingBuddyError) -> Void)?) {
     reporter.listener = listener

@@ -87,6 +87,14 @@ internal data class AcceptedValues(
 )
 
 /**
+ * A deletion of the recipient the app asked for, waiting to be sent
+ * (`spec/api.md`, *Deleting the recipient*).
+ *
+ * @property externalId The user it deletes, or null for an anonymous one.
+ */
+internal data class PendingDeletion(val externalId: String?)
+
+/**
  * Everything the brain persists (`docs/design/native-brain.md` 4.1): the scope,
  * the installation, the configuration, the desired state and what the backend
  * accepted. Only touched under [StateStore]'s lock.
@@ -119,6 +127,12 @@ internal class State(
     /** The last dirty mark handed out. */
     var nextMark: Long = 0
 
+    /** The deletion of the recipient waiting to be sent, or null. */
+    var deletion: PendingDeletion? = null
+
+    /** After a deletion: the new installation isn't sent until the next foreground or a change. */
+    var awaitingForeground: Boolean = false
+
     val isAccepted: Boolean get() = accepted != null
 
     fun newMark(): Long = ++nextMark
@@ -136,6 +150,25 @@ internal class State(
         // The new installation's first reading is reported, like a device's first.
         lastPermission = null
         markWholeRecordDirty()
+    }
+
+    /**
+     * The backend deleted the recipient: forgets everything held for the
+     * user. A new installation that waits for the next foreground, no
+     * accepted values, anonymous, an empty record and no device properties.
+     */
+    fun forgetDeletedUser() {
+        installationId = Credentials.newInstallationId()
+        installationSecret = Credentials.newInstallationSecret()
+        revision = 0
+        accepted = null
+        lastAcceptedToken = null
+        lastPermission = null
+        externalId = null
+        record.clear()
+        deviceProperties = JSONObject()
+        deletion = null
+        awaitingForeground = true
     }
 
     fun markWholeRecordDirty() {
@@ -256,6 +289,8 @@ internal object StateCodec {
         .put("lastAcceptedToken", state.lastAcceptedToken ?: JSONObject.NULL)
         .put("lastPermission", state.lastPermission ?: JSONObject.NULL)
         .put("nextMark", state.nextMark)
+        .put("deletion", state.deletion?.let { JSONObject().put("externalId", it.externalId ?: JSONObject.NULL) } ?: JSONObject.NULL)
+        .put("awaitingForeground", state.awaitingForeground)
 
     /** Reads a state file's JSON, or throws [JSONException] for one this version can't read. */
     fun decode(json: JSONObject): State {
@@ -280,6 +315,9 @@ internal object StateCodec {
         state.lastAcceptedToken = json.optStringOrNull("lastAcceptedToken")
         state.lastPermission = json.optStringOrNull("lastPermission")
         state.nextMark = json.getLong("nextMark")
+        // Both are newer than the file format, so a file without them reads as no deletion.
+        state.deletion = json.optJSONObject("deletion")?.let { PendingDeletion(it.optStringOrNull("externalId")) }
+        state.awaitingForeground = json.optBoolean("awaitingForeground")
         return state
     }
 
