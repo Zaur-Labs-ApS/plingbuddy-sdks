@@ -41,9 +41,6 @@ public struct Configuration {
 /// that stops the sync until the next `login`, `logout` or `initialize`.
 public typealias IdentityTokenProvider = (_ externalId: String) async throws -> String?
 
-/// A framework's provider that failed or didn't answer in time; the framework reported it already.
-struct IdentityTokenRequestFailed: Error {}
-
 /// Optional fields of the current user's recipient. A field left nil is
 /// unchanged; an empty string clears `email`, `country`, `language` or `timezone`.
 public struct RecipientData {

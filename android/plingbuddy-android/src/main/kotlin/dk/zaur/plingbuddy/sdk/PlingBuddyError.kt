@@ -42,3 +42,6 @@ internal enum class ErrorCode(val wireName: String, val transient: Boolean = fal
 
 /** Data an app passed in that breaks a data rule; [field] is its API name. */
 internal class InvalidArgument(val field: String, message: String) : Exception(message)
+
+/** A framework's provider that failed or didn't answer in time; the framework reported it already. */
+internal class IdentityTokenRequestFailed : Exception()

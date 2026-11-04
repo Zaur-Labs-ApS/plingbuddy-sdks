@@ -39,9 +39,6 @@ fun interface IdentityTokenProvider {
     suspend fun identityToken(externalId: String): String?
 }
 
-/** A framework's provider that failed or didn't answer in time; the framework reported it already. */
-internal class IdentityTokenRequestFailed : Exception()
-
 /**
  * Optional fields of the current user's recipient, for
  * [PlingBuddy.setRecipientData] and [PlingBuddy.initialize]. A field left null
