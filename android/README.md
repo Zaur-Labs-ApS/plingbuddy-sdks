@@ -42,7 +42,7 @@ class App : Application() {
 
 - Leave out `baseUrl` for the production service. For staging, pass `baseUrl = PlingBuddy.STAGING_URL`.
 - `initialize` can be called again; each call replaces the whole configuration, so pass every setting again, `baseUrl` included. A configuration without it goes to production, which starts a new installation there.
-- Every call returns as soon as its change is saved on the device, except `deleteRecipient`, which answers how its first attempt ended. The SDK sends it itself, combines changes made together into one request, and sends again later when the service can't be reached.
+- Every call returns as soon as its change is saved on the device, except `deleteRecipient`, which answers how its first attempt ended, and calls made while a deletion is pending, which wait in memory until it ends ([Deleting the user](#deleting-the-user)). The SDK sends it itself, combines changes made together into one request, and sends again later when the service can't be reached.
 - `initialize` only does something in the app's main process; in any other process it's ignored.
 
 Then ask for permission when the app wants to offer notifications:
@@ -107,14 +107,16 @@ For your app's "delete my account" (GDPR's right to erasure, App Store guideline
 ```kotlin
 when (PlingBuddy.deleteRecipient()) {
     DeletionOutcome.DELETED -> showAccountDeleted()
-    DeletionOutcome.PENDING -> showDeletionWillFinishWhenOnline()
+    DeletionOutcome.PENDING -> showDeletionPending()
     DeletionOutcome.REFUSED -> showDeletionFailed()
 }
 ```
 
 - It answers how the first attempt ended: `deleted` (the device then forgets the user and their data, and is anonymous), `pending` (it couldn't be sent yet, for example offline; the SDK keeps trying, also after a relaunch) or `refused` (the service won't delete it, and nothing changed; the reported error says why).
+- `pending` doesn't promise the deletion will go through: a later attempt can still be refused, for example with `identity_verification_required`, and that's reported to the error listener. Show the user that the deletion is pending, not that it's done.
+- Before the device's first unlock after a restart, the SDK can't read its state yet: the call then answers `pending` and waits in memory until the unlock, so a restart before it loses the request.
 - **A signed-in user can only be deleted when the application verifies identities**, since otherwise anyone who knows the external id could erase that user. Without it, the answer is `refused` with `identity_verification_required`, and your backend has to erase the user another way. An anonymous user can always be deleted.
-- Calls made while the deletion is pending wait for it and are applied after it.
+- Calls made while the deletion is pending wait for it in memory and are applied after it. They aren't saved, so a relaunch before the deletion ends loses them; pass your user and data to `initialize` at every launch, as usual.
 - The user's other devices aren't told: they register again with their next update, still signed in if your app keeps them so. Sign the user out there yourself.
 - Erasing the user in your own backend is up to you; the SDK only erases what PlingBuddy holds.
 
