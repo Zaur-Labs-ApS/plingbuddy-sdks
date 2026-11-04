@@ -177,19 +177,20 @@ class PlingBuddy {
   }
 
   static Future<void> _answerIdentityTokenRequest(String requestId, String externalId) async {
-    String? token;
+    Map<String, Object?> reply;
     try {
-      token = await _identityTokenProvider?.call(externalId);
+      reply = {'requestId': requestId, 'token': await _identityTokenProvider?.call(externalId)};
     } catch (error) {
       // Only the type: the provider's own error can hold its credentials, such as a request's Authorization header.
       _report(
         PlingBuddyError(
           code: 'identity_setup_error',
-          message: 'The identity token provider failed with ${error.runtimeType}; the request goes without a token',
+          message: 'The identity token provider failed with ${error.runtimeType}; the SDK asks again later',
         ),
       );
+      reply = {'requestId': requestId, 'failed': true};
     }
-    await _send('provideIdentityToken', {'requestId': requestId, 'token': token});
+    await _send('provideIdentityToken', reply);
   }
 
   static void _report(Object error, [StackTrace? stackTrace]) {

@@ -6,9 +6,14 @@ const productionUrl = 'https://app.plingbuddy.com/';
 /// PlingBuddy's staging service, for trying an app against test data.
 const stagingUrl = 'https://staging.plingbuddy.com/';
 
-/// Answers an identity token for the signed-in user [externalId], or null
-/// when there's none. The SDK asks when the application verifies identities
-/// and it needs a token, and waits at most 10 seconds for the answer.
+/// Answers an identity token for the signed-in user [externalId]. The SDK
+/// asks when the application verifies identities and it needs a token, and
+/// waits at most 10 seconds for the answer.
+///
+/// Throw when there's none right now, for example while your backend is
+/// unreachable: the SDK asks again later. Answer null only when there's no
+/// token for this user; after the service refused a request for identity,
+/// that stops the sync until the next `login`, `logout` or `initialize`.
 typedef IdentityTokenProvider = Future<String?> Function(String externalId);
 
 /// How the SDK runs, passed to `PlingBuddy.initialize`.

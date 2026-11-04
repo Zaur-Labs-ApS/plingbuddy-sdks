@@ -295,7 +295,7 @@ void main() {
     expect(bridge.received.last.arguments, {'requestId': 'r1', 'token': 'jwt-for-user-1'});
   });
 
-  test('a provider that fails is reported by its type only, and answers no token', () async {
+  test('a provider that fails is reported by its type only, and answers a failure, not no token', () async {
     await plingBuddy.initialize(
       Configuration(
         applicationId: 'app',
@@ -312,7 +312,7 @@ void main() {
     expect(error.message, contains('StateError'));
     expect(reported.single.toString(), isNot(contains('app-session-secret')));
     expect(bridge.received.last.command, 'provideIdentityToken');
-    expect(bridge.received.last.arguments, {'requestId': 'r1'});
+    expect(bridge.received.last.arguments, {'requestId': 'r1', 'failed': true});
   });
 
   group('on a platform without a native SDK', () {
