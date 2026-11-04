@@ -407,6 +407,75 @@
       }
     },
     {
+      "name": "a-provider-that-fails-is-asked-again-later",
+      "rule": "A provider that throws, say while the app's backend is down, isn't a setup error: the request goes without a token, the catch-up asks again after an identity refusal, and the report names only the error's type, never its message.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 401,
+              "body": {
+                "error": "Identity refused.",
+                "error_code": "identity_token_required"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-1",
+            "identityTokenProvider": [
+              {
+                "fails": "Authorization: Bearer app-session-secret"
+              },
+              {
+                "fails": "Authorization: Bearer app-session-secret"
+              },
+              "token-b"
+            ]
+          }
+        },
+        {
+          "advance": 30000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "authorization": null
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "authorization": "token-b"
+          }
+        ],
+        "errors": [
+          {
+            "code": "identity_setup_error"
+          },
+          {
+            "code": "identity_setup_error"
+          }
+        ],
+        "errorTextExcludes": [
+          "app-session-secret"
+        ],
+        "identityTokenRequests": [
+          "user-1",
+          "user-1",
+          "user-1"
+        ]
+      }
+    },
+    {
       "name": "an-identity-mismatch-is-not-retried",
       "rule": "identity_mismatch is the app's error: reported and not retried.",
       "given": {

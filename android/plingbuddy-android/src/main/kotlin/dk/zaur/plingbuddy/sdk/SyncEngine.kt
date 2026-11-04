@@ -387,7 +387,10 @@ internal class SyncEngine(
         /** No provider, an answer of null, or a token that breaks the data rules (reported). */
         data object NoToken : ProviderAnswer
 
-        /** It threw (reported by type) or didn't answer in time: it may have one when asked later. */
+        /**
+         * It threw (reported by type), a framework's provider failed (reported by the framework), or it didn't
+         * answer in time: it may have one when asked later.
+         */
         data object Failed : ProviderAnswer
     }
 
@@ -400,6 +403,8 @@ internal class SyncEngine(
         } catch (error: CancellationException) {
             // Only the SDK's own cancellation ends the run; a provider's own cancellation counts as a failure.
             if (!currentCoroutineContext().isActive) throw error
+            return ProviderAnswer.Failed
+        } catch (error: IdentityTokenRequestFailed) {
             return ProviderAnswer.Failed
         } catch (error: Exception) {
             // Only the type: the provider's own error can hold its credentials, such as a request's Authorization header.

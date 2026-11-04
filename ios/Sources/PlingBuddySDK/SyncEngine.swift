@@ -389,7 +389,8 @@ final class SyncEngine {
     case token(String)
     /// No provider, an answer of nil, or a token that breaks the data rules (reported).
     case noToken
-    /// It didn't answer in time: it may have one when asked later.
+    /// It threw (reported by type), a framework's provider failed (reported by
+    /// the framework), or it didn't answer in time: it may have one when asked later.
     case failed
   }
 
@@ -397,9 +398,22 @@ final class SyncEngine {
   private func askProvider(_ externalId: String) async -> ProviderAnswer {
     guard let provider = identityTokenProvider else { return .noToken }
     let askedIn = locked { tokenGeneration }
-    // withTimeout answers nil for a timeout, and .some(nil) for a provider that answers nil.
-    guard let answered = await withTimeout(milliseconds: Self.identityTokenTimeout, clock: clock, { await provider(externalId) }) else {
+    // withTimeout answers nil for a timeout, and the provider's own outcome otherwise.
+    let outcome = await withTimeout(milliseconds: Self.identityTokenTimeout, clock: clock) { () async -> Result<String?, Error> in
+      do { return .success(try await provider(externalId)) } catch { return .failure(error) }
+    }
+    let answered: String?
+    switch outcome {
+    case nil:
       return .failed
+    case .failure(is IdentityTokenRequestFailed), .failure(is CancellationError):
+      return .failed
+    case .failure(let error):
+      // Only the type: the provider's own error can hold its credentials, such as a request's Authorization header.
+      reporter.report(.identitySetupError, "The identity token provider failed with \(type(of: error))")
+      return .failed
+    case .success(let value):
+      answered = value
     }
     guard let answer = answered else { return .noToken }
     do {

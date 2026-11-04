@@ -62,7 +62,7 @@ let allowed = await PlingBuddy.askForPermission()
 They work the same as on Android, with the same names:
 - `login(_:identityToken:)`, `logout()`;
 - `setRecipientData(_:)`, `setTags(_:)`, `removeTags(_:)`, `setDeviceProperties(_:)`;
-- an `identityTokenProvider` in `Configuration` for applications with identity verification;
+- an `identityTokenProvider` in `Configuration` for applications with identity verification, which throws when it can't get a token right now and answers nil only when there's no token for the user;
 - `setErrorListener(_:)`, which receives every error, `transient` for those that pass by themselves. Errors never contain the device's credentials or push token.
 
 When the app knows its user at launch, pass it to `initialize(_:externalId:)`, so the first request already names the user.

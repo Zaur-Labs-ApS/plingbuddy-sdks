@@ -120,11 +120,11 @@ final class BridgeTests: XCTestCase {
     XCTAssertEqual(last["transient"] as? Bool, false)
   }
 
-  func testAnIdentityTokenRequestIsAnsweredByItsReply() async {
+  func testAnIdentityTokenRequestIsAnsweredByItsReply() async throws {
     let bridge = Bridge(target: target, clock: SystemClock())
     _ = await handle(bridge, "initialize", #"{"applicationId": "app-1", "hasIdentityTokenProvider": true}"#)
     let provider = target.provider!
-    let token = Task { @MainActor in await provider("user-1") }
+    let token = Task { @MainActor in try await provider("user-1") }
     for _ in 0..<20 { await Task.yield() }
 
     bridge.setEventListener { [unowned self] in self.events.append(($0, $1)) }
@@ -134,17 +134,17 @@ final class BridgeTests: XCTestCase {
     _ = await handle(bridge, "provideIdentityToken", #"{"requestId": "another-request", "token": "wrong"}"#)
     _ = await handle(bridge, "provideIdentityToken", #"{"requestId": "\#(request["requestId"] as? String ?? "")", "token": "token-a"}"#)
 
-    let value = await token.value
+    let value = try await token.value
     XCTAssertEqual(value, "token-a")
   }
 
-  func testAnUnansweredIdentityTokenRequestCountsAsNoTokenAfterTenSeconds() async {
+  func testAnUnansweredIdentityTokenRequestCountsAsNoTokenAfterTenSeconds() async throws {
     let activity = Activity()
     let clock = FakeClock(start: Date(), activity: activity)
     let bridge = Bridge(target: target, clock: clock)
     _ = await handle(bridge, "initialize", #"{"applicationId": "app-1", "hasIdentityTokenProvider": true}"#)
     let provider = target.provider!
-    let token = Task { @MainActor in await provider("user-1") }
+    let token = Task { @MainActor in try await provider("user-1") }
     for _ in 0..<20 { await Task.yield() }
 
     clock.set(milliseconds: 9_999)
@@ -152,7 +152,7 @@ final class BridgeTests: XCTestCase {
     clock.set(milliseconds: 10_000)
     XCTAssertTrue(clock.wakeDue())
 
-    let value = await token.value
+    let value = try await token.value
     XCTAssertNil(value)
     bridge.setEventListener { [unowned self] in self.events.append(($0, $1)) }
     XCTAssertTrue(events.isEmpty, "an expired request isn't delivered")

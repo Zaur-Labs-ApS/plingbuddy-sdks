@@ -70,6 +70,8 @@ PlingBuddy.logout()           // the user signed out
 - When the app knows its user at launch, pass it to `initialize(..., externalId = "user-42")`, so the first request already names the user.
 - The SDK remembers the user, so `initialize` without an `externalId` keeps it.
 - If the application has identity verification turned on, give `Configuration` an `identityTokenProvider` that gets a token for the user from your own backend. You can also pass one to `login`. Tokens are kept in memory only.
+  - Throw when you can't get a token right now, for example while your backend is unreachable: the SDK asks again later.
+  - Return null only when there's no token for this user. After the service refused a request for identity, that stops the sync until the next `login`, `logout` or `initialize`.
 
 ### Recipient data, tags and device properties
 

@@ -963,6 +963,25 @@ files["identity"] = [
         given={"backend": {"answers": [identity_answer(401, "identity_token_expired")]}},
     ),
     scenario(
+        "a-provider-that-fails-is-asked-again-later",
+        "A provider that throws, say while the app's backend is down, isn't a setup error: the request goes without a token, the catch-up asks again after an identity refusal, and the report names only the error's type, never its message.",
+        [
+            call(
+                "initialize",
+                externalId="user-1",
+                identityTokenProvider=[{"fails": "Authorization: Bearer app-session-secret"}, {"fails": "Authorization: Bearer app-session-secret"}, "token-b"],
+            ),
+            {"advance": 30000},
+        ],
+        {
+            "puts": [put(1, authorization=None), put(2, authorization="token-b")],
+            "errors": [{"code": "identity_setup_error"}, {"code": "identity_setup_error"}],
+            "errorTextExcludes": ["app-session-secret"],
+            "identityTokenRequests": ["user-1", "user-1", "user-1"],
+        },
+        given={"backend": {"answers": [identity_answer(401, "identity_token_required")]}},
+    ),
+    scenario(
         "an-identity-mismatch-is-not-retried",
         "identity_mismatch is the app's error: reported and not retried.",
         [call("initialize"), call("login", externalId="user-1", identityToken="token-a"), {"advance": 3600000}],

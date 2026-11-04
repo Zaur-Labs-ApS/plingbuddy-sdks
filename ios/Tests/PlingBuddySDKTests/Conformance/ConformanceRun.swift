@@ -168,13 +168,15 @@ final class ConformanceRun {
   private func configuration(_ arguments: [String: Any]) -> Configuration {
     var provider: IdentityTokenProvider?
     if let answers = arguments["identityTokenProvider"] as? [Any] {
-      var remaining = answers.map { $0 as? String }
+      var remaining = answers
       provider = { [weak self] externalId in
-        await MainActor.run {
+        let answer = await MainActor.run { () -> Any? in
           self?.activity.bump()
           self?.identityTokenRequests.append(externalId)
           return remaining.isEmpty ? nil : remaining.removeFirst()
         }
+        if let failure = answer as? [String: Any], let message = failure["fails"] as? String { throw ProviderFailure(message: message) }
+        return answer as? String
       }
     }
     return Configuration(
@@ -345,4 +347,9 @@ final class ConformanceRun {
       remaining.remove(at: index)
     }
   }
+}
+
+/// What a scenario's provider throws for an answer of `{"fails": "<message>"}`.
+private struct ProviderFailure: Error {
+  let message: String
 }
