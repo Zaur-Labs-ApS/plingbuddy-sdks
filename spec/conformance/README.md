@@ -140,7 +140,7 @@ The steps run in order. After each one, the runner **settles**: it runs posted m
 
 | Step | Meaning |
 |---|---|
-| `{"call": "<operation>", "arguments": {…}}` | Calls the public API. The arguments are those of `spec/bridge.md`. For `initialize`, `"identityTokenProvider": ["token-a", null]` gives a provider that answers those values in order, then null. |
+| `{"call": "<operation>", "arguments": {…}}` | Calls the public API. The arguments are those of `spec/bridge.md`. For `initialize`, `"identityTokenProvider": ["token-a", null]` gives a provider that answers those values in order, then null; an answer of `{"fails": "<message>"}` makes it throw an error with that message instead. |
 | `{"together": [steps]}` | Runs the `call` steps in one turn of the main thread, then settles once. |
 | `{"lifecycle": "foreground"}`, `{"lifecycle": "background"}` | The app comes to the foreground (Android `ProcessLifecycleOwner` `ON_START`, iOS `willEnterForegroundNotification`) or goes to the background. |
 | `{"lifecycle": "relaunch", "inForeground": true}` | The process ends and a new one starts. Memory, timers and held requests are gone; the stored state, the queue and the backend stay. The new process starts in the foreground unless `inForeground` is false. The scenario calls `initialize` again itself. |

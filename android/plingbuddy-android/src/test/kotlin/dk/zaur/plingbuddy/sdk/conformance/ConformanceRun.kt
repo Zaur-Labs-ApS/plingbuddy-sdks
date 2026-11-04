@@ -33,6 +33,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -173,12 +174,15 @@ internal class ConformanceRun(private val context: Context, private val scenario
 
     private fun configuration(arguments: JSONObject): Configuration {
         val answers = arguments.optJSONArray("identityTokenProvider")?.let { json ->
-            ArrayDeque((0 until json.length()).map { if (json.isNull(it)) null else json.getString(it) })
+            ArrayDeque((0 until json.length()).map { if (json.isNull(it)) null else json.get(it) })
         }
-        val provider = answers?.let { tokens ->
+        val provider = answers?.let { remaining ->
             IdentityTokenProvider { externalId ->
                 identityTokenRequests.add(externalId)
-                tokens.removeFirstOrNull()
+                when (val answer = remaining.removeFirstOrNull()) {
+                    is JSONObject -> throw IOException(answer.getString("fails"))
+                    else -> answer as String?
+                }
             }
         }
         return Configuration(

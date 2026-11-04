@@ -30,8 +30,11 @@ data class Configuration @JvmOverloads constructor(
  */
 fun interface IdentityTokenProvider {
     /**
-     * Returns an identity token for [externalId], or null if there's none, in
-     * which case the request is sent without one.
+     * Returns an identity token for [externalId]. Throw when there's none
+     * right now, for example while your backend is unreachable: the SDK asks
+     * again later. Return null only when there's no token for this user; after
+     * the service refused the request for identity, that stops the sync until
+     * the next `login`, `logout` or `initialize`.
      */
     suspend fun identityToken(externalId: String): String?
 }

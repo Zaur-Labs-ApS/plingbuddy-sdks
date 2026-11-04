@@ -40,7 +40,7 @@ A command that can't be run answers an error instead of a result.
 | `askForPermission` | `settingsPrompt` (object or null: `title`, `message`, `openButton`, `cancelButton`, each string or null) | bool |
 | `permissionStatus` | none | `"granted"`, `"provisional"`, `"denied"` or `"notDetermined"` |
 | `pushToken` | none | string or null |
-| `provideIdentityToken` | `requestId` (string, required); `token` (string or null) | `null` |
+| `provideIdentityToken` | `requestId` (string, required); `token` (string or null); `failed` (bool, default false; with `true`, `token` is ignored) | `null` |
 
 - `initialize` with `hasIdentityTokenProvider: true` gives the SDK a provider that raises `identityTokenRequested` and waits for the matching `provideIdentityToken`.
 - `provideIdentityToken` for an unknown or expired `requestId` is ignored and answers `null`.
@@ -53,7 +53,9 @@ A command that can't be run answers an error instead of a result.
 | `identityTokenRequested` | `{"requestId", "externalId"}` |
 
 **Identity token requests:**
-- A request is answered with `provideIdentityToken {requestId, token}` within **10 s**. No answer in time counts as no token (`null`).
+- A request is answered with `provideIdentityToken` within **10 s**: `{requestId, token}` with the provider's answer, token or null, or `{requestId, failed: true}` when the app's provider threw.
+- `failed: true` is a provider failure (`spec/api.md`, *Identity*): after an identity refusal, the SDK asks again later. So is no answer in time, and a request a newer one replaced. The wrapper reports the app's error itself, naming only its type; the SDK doesn't report it again.
+- A `null` token is no token for this user: after an identity refusal, the sync stops until the next `login`, `logout` or `initialize`.
 - There's at most one open request, because the SDK runs one write at a time.
 
 **Buffering:**

@@ -42,3 +42,6 @@ struct InvalidArgument: Error {
   let field: String
   let message: String
 }
+
+/// A framework's provider that failed or didn't answer in time; the framework reported it already.
+struct IdentityTokenRequestFailed: Error {}

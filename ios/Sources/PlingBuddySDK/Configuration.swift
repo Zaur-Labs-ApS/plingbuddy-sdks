@@ -33,9 +33,13 @@ public struct Configuration {
 }
 
 /// Gives the SDK an identity token for a signed-in user, made by the app's own
-/// backend after the user signed in there; nil sends the request without one.
-/// The SDK never makes one itself.
-public typealias IdentityTokenProvider = (_ externalId: String) async -> String?
+/// backend after the user signed in there. The SDK never makes one itself.
+///
+/// Throw when there's none right now, for example while your backend is
+/// unreachable: the SDK asks again later. Answer nil only when there's no
+/// token for this user; after the service refused the request for identity,
+/// that stops the sync until the next `login`, `logout` or `initialize`.
+public typealias IdentityTokenProvider = (_ externalId: String) async throws -> String?
 
 /// Optional fields of the current user's recipient. A field left nil is
 /// unchanged; an empty string clears `email`, `country`, `language` or `timezone`.

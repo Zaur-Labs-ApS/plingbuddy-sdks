@@ -19,7 +19,7 @@ Passed to `initialize`. Persisted in the state file, except `identityTokenProvid
 | `baseUrl` | string | `productionUrl` | The service's root: an absolute `https` URL with a host. It may have a path prefix (`https://example.com/push`). A trailing slash is added, and endpoints are resolved relative to it (`sdk/v1/...`), so the prefix is kept. `http` is accepted only for a local development backend: `localhost`, a loopback address (`127.0.0.0/8`, `::1`), the Android emulator's `10.0.2.2`, or a private network address (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`). The secret and identity tokens travel in every request, so they must never cross the internet in cleartext. |
 | `showNotificationsInForeground` | bool or null | null | Whether the service's notifications are shown while the app is in the foreground. Null is the platform default: Android shows them, iOS hides them. |
 | `fetchLocaleAndTimezone` | bool | false | Whether the device's language, region and time zone fill in the recipient fields the app hasn't set (below). |
-| `identityTokenProvider` | callback `(externalId) → token or null` | none | Asked for an identity token when the brain needs one for a signed-in user (*Identity*). |
+| `identityTokenProvider` | callback `(externalId) → token or null`, which throws for a transient failure | none | Asked for an identity token when the brain needs one for a signed-in user (*Identity*). |
 
 The **scope** is the pair (`applicationId`, normalized `baseUrl`). A different scope than the stored one starts a new installation, resets the desired state and empties the event queue.
 
@@ -241,7 +241,7 @@ Only applications with identity verification on refuse a call for identity; with
 | `403 identity_mismatch` | Reported as `identity_mismatch`, the app's error: the token is for another user. Not retried. |
 
 - A `401` or `403` without one of these `error_code`s comes from something in between, such as a proxy or firewall: reported as `access_denied`, never handled as identity (the held token is kept), and sent again by the catch-up.
-- A provider that fails, by throwing (Android) or not answering in time, isn't a setup error by itself: it may have a token later. A throw is reported as `identity_setup_error` naming only the error's type, since its message can hold the app's credentials. Before the first send, the request goes without a token; after an identity refusal, the catch-up asks the provider again later. Only a provider that answers with no token after a refusal stops the loop.
+- A provider that fails, by throwing or not answering in time, isn't a setup error by itself: it may have a token later. A throw is reported as `identity_setup_error` naming only the error's type, since its message can hold the app's credentials. Before the first send, the request goes without a token; after an identity refusal, the catch-up asks the provider again later. Only a provider that answers with no token after a refusal stops the loop.
 - A setup error is reported as `identity_setup_error`, and the loop stops until the next `login`, `logout` or `initialize`. A logout needs no token, so it always restarts it.
 - A refusal of a request sent before a later `login`, `logout` or `initialize` neither reports nor stops anything (a `logout` while anonymous changes nothing, so it doesn't count): that call's own sync sends again, with its token. Every stop works this way.
 - A switch from `Y` to `X` needs only `X`'s token, and a logout needs none.

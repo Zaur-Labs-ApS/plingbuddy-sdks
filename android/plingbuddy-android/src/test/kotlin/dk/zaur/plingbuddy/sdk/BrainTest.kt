@@ -3,20 +3,17 @@ package dk.zaur.plingbuddy.sdk
 import android.app.Application
 import dk.zaur.plingbuddy.sdk.conformance.FakeBackend
 import dk.zaur.plingbuddy.sdk.conformance.FakePlatform
-import dk.zaur.plingbuddy.sdk.conformance.Placeholders
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
-import org.json.JSONArray
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -174,35 +171,5 @@ internal class BrainTest {
         assertTrue(loginWaited, "the login waits while initialize is still loading the state")
         assertFalse(loggingIn.isAlive)
         assertEquals("user-2", store.read { it.externalId }, "and is applied once it's loaded, not lost")
-    }
-
-    @Test
-    fun aProviderThatFailsAfterAnIdentityRefusalIsAskedAgainLater_notTreatedAsASetupError() {
-        val application: Application = RuntimeEnvironment.getApplication()
-        val scheduler = TestCoroutineScheduler()
-        val clock = { scheduler.currentTime }
-        val queue = EventQueue(application, clock = clock)
-        val reported = mutableListOf<PlingBuddyError>()
-        val reporter = ErrorReporter { it.run() }.apply { listener = { reported += it } }
-        val store = StateStore(stateFile(application), queue, { "device-a" }, reporter)
-        val backend = FakeBackend()
-        backend.addAnswers(
-            JSONArray("""[{"request": "put", "status": 401, "body": {"error": "Expired.", "error_code": "identity_token_expired"}}]"""),
-            Placeholders(),
-        )
-        val scope = CoroutineScope(StandardTestDispatcher(scheduler) + SupervisorJob())
-        val brain = Brain(store, queue, FakePlatform(null), BackendClient(backend, clock), reporter, scope, clock)
-        // The app's backend is unreachable for the refresh after the first token, then back.
-        val answers = ArrayDeque(listOf<() -> String>({ "token-a" }, { throw IOException("offline") }, { "token-b" }))
-        val provider = IdentityTokenProvider { answers.removeFirst()() }
-
-        brain.initialize(Configuration(applicationId = "app-1", identityTokenProvider = provider), "user-1", null, null)
-        scheduler.runCurrent()
-        scheduler.advanceTimeBy(30_001)
-        scheduler.runCurrent()
-
-        val puts = backend.requests.filter { it.kind == "put" }
-        assertEquals(listOf("Bearer token-a", "Bearer token-b"), puts.map { it.headers["Authorization"] }, "the catch-up asks again and sends")
-        assertTrue(reported.none { "gave no token" in it.message }, "a failure isn't a missing token")
     }
 }
