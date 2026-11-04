@@ -67,7 +67,8 @@ The modules mirror the Android SDK's; `.claude/rules/android.md` describes each.
 
 - **Concurrency.**
   - **The loop:** the brain's async work runs on the main actor. `SyncEngine.requestSync()` replaces the tail of a `Task` chain under an `NSLock`. Each run awaits the previous run's task, so writes go one at a time, in order, across the HTTP call. An actor alone wouldn't do: actors are reentrant at every `await`.
-  - **Operations:** `Brain`'s changes to the state run one at a time under `operationLock` (an `NSRecursiveLock` that callers wait on), which also guards `deferredCalls`, so a call from another thread never overtakes their replay.
+  - **Operations:** `Brain`'s changes to the state run one at a time under `operationLock` (an `NSRecursiveLock` that callers wait on), which also guards `deferredCalls` and `heldCalls` (the calls held while a deletion is pending), so a call from another thread never overtakes their replay.
+  - **Deletion outcome:** `Brain.deleteRecipient()` saves the deletion synchronously and returns a `DeletionWaiter`, a lock-guarded set of continuations answered once. iOS 15 has no way to start a `Task` immediately, so the save can't wait for one: the bridge needs it done before `handle` returns.
   - **State:** `StateStore`'s `NSLock` (`OSAllocatedUnfairLock` needs iOS 16) guards every read and change of the state and the file write, and is never held across an `await`. The engine's flags have their own lock, so API calls from any thread are safe.
   - **Timeouts:** `withTimeout` races the operation against `Clock.sleep` with unstructured main-actor tasks. Unlike a task group, it never waits for a slow callback, such as the app's identity token provider, to notice its cancellation.
 - **State file:**
@@ -131,6 +132,7 @@ Deliberate choices that reviews shouldn't raise again.
   - An app with imported devices that doesn't pass its user to `initialize` moves its claimed device through a new anonymous recipient once.
   - A removed App Group starts a new installation.
   - The credentials are in the state file, excluded from backup, not in the Keychain the backend's changelog suggests (design 4.1): one file restores everything together or nothing, the extension reads it without Keychain sharing, and the device anchor makes sure a copy on another phone is never used.
+- Calls held while a deletion is pending live in memory, so a relaunch before it ends loses them; the app passes its user and data to the next `initialize` anyway.
 - The event queue has no lock, so the app, its extension and the retrying sender can send the same event, and two adds at the cap can each drop an old event. The backend accepts duplicates, and a lock in the App Group risks `0xdead10cc`.
 - The event queue orders and expires events by the device clock at creation.
 - The one-shot reporters send an event once even if it couldn't be queued, and ignore `Retry-After`: at most one request per push.

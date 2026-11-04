@@ -222,6 +222,7 @@ The Dart brain relied on one event loop; native code has threads.
 | `login(externalId, identityToken?)` | The signed-in user. |
 | `logout()` | No user: a signed-in device moves to a new anonymous recipient. |
 | `setRecipientData(...)`, `setNotificationPreference(preference)`, `setTags(map)`, `removeTags(keys)`, `setDeviceProperties(map)` | Checked locally, sent as changes (4.2). |
+| `deleteRecipient() → deleted, pending or refused` | Erases the user's recipient on the backend (the right to erasure), then forgets the user on the device. Saved and sent before anything else; calls made meanwhile are held (`spec/api.md`, *Deleting the recipient*). |
 | `askForPermission(settingsPrompt?) → Bool` | Prompts if it still can, or offers Settings. |
 | `permissionStatus()` | `granted`, `provisional`, `denied` or `notDetermined`, without prompting. |
 | `pushToken() → String?` | Only when notifications are allowed. |
@@ -248,7 +249,7 @@ events: (name, JSON payload)
 ```
 
 - **JSON only**, so every framework can pass it: Flutter channels, React Native TurboModules, Capacitor, and Unity, which sends it as a string.
-- **`spec/bridge.md`** lists every command, with its arguments, defaults, results and error codes: `initialize`, `login`, `logout`, `setRecipientData`, `setNotificationPreference`, `setTags`, `removeTags`, `setDeviceProperties`, `askForPermission`, `permissionStatus`, `pushToken` and `provideIdentityToken`. It also lists the events: `error` and `identityTokenRequested`. An unknown command answers `not_implemented`, and an unknown argument is ignored.
+- **`spec/bridge.md`** lists every command, with its arguments, defaults, results and error codes: `initialize`, `login`, `logout`, `setRecipientData`, `setNotificationPreference`, `setTags`, `removeTags`, `setDeviceProperties`, `deleteRecipient`, `askForPermission`, `permissionStatus`, `pushToken` and `provideIdentityToken`. It also lists the events: `error` and `identityTokenRequested`. An unknown command answers `not_implemented`, and an unknown argument is ignored.
 - **The bridge validates and applies defaults**, so wrappers don't repeat the rules.
 - **Callbacks** are an event plus a reply command: `identityTokenRequested {requestId, externalId}`, answered by `provideIdentityToken {requestId, token|null}`, or `{requestId, failed: true}` when the app's provider threw, within 10 s. A failure or no reply in time counts as a provider failure, which the catch-up asks again; only a null token counts as no token.
 - **Event buffering**: events raised before a listener attaches are kept and delivered on attach, at most 50, oldest dropped. The buffer exists only once a wrapper has created the bridge.

@@ -39,6 +39,7 @@ class _MyAppState extends State<MyApp> {
   bool _busy = false;
   String? _token;
   String? _signedInAs;
+  DeletionOutcome? _deletion;
 
   @override
   void initState() {
@@ -77,6 +78,14 @@ class _MyAppState extends State<MyApp> {
   Future<void> _logout() => _run(() async {
         await _plingBuddy.logout();
         _signedInAs = null;
+      });
+
+  /// Erases the current user's recipient on the service and forgets the user
+  /// on the device.
+  Future<void> _deleteRecipient() => _run(() async {
+        final outcome = await _plingBuddy.deleteRecipient();
+        _deletion = outcome;
+        if (outcome == DeletionOutcome.deleted) _signedInAs = null;
       });
 
   Future<void> _askForPermission() => _run(() => _plingBuddy.askForPermission());
@@ -130,6 +139,9 @@ class _MyAppState extends State<MyApp> {
                 OutlinedButton(onPressed: canAct ? _logout : null, child: const Text('Log out')),
               ],
             ),
+            const SizedBox(height: 24),
+            if (_deletion != null) Text('Deletion: ${_deletion!.name}'),
+            OutlinedButton(onPressed: canAct ? _deleteRecipient : null, child: const Text('Delete recipient')),
           ],
         ),
       ),

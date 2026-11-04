@@ -10,8 +10,10 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.os.UserManagerCompat
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -149,7 +151,11 @@ object PlingBuddy {
      *   [DeletionOutcome.PENDING] (the SDK keeps trying) or
      *   [DeletionOutcome.REFUSED] (reported to the error listener).
      */
-    suspend fun deleteRecipient(): DeletionOutcome = brainOrReport()?.deleteRecipient()?.await() ?: DeletionOutcome.REFUSED
+    suspend fun deleteRecipient(): DeletionOutcome = requestDeletion().await()
+
+    /** [deleteRecipient] without waiting: the deletion is saved before it returns. For the bridge. */
+    internal fun requestDeletion(): Deferred<DeletionOutcome> =
+        brainOrReport()?.deleteRecipient() ?: CompletableDeferred(DeletionOutcome.REFUSED)
 
     /** [deleteRecipient] for callers without coroutines; [callback] runs on the main thread. */
     @JvmStatic
@@ -260,6 +266,7 @@ internal class PlingBuddyBridgeTarget(private val context: Context) : BridgeTarg
     override fun setTags(tags: Map<String, Any?>) = PlingBuddy.setTags(tags)
     override fun removeTags(keys: List<String>) = PlingBuddy.removeTags(keys)
     override fun setDeviceProperties(properties: Map<String, Any?>) = PlingBuddy.setDeviceProperties(properties)
+    override fun deleteRecipient() = PlingBuddy.requestDeletion()
     override suspend fun askForPermission(settingsPrompt: SettingsPrompt?) = PlingBuddy.askForPermission(settingsPrompt)
     override fun permissionStatus() = PlingBuddy.permissionStatus()
     override suspend fun pushToken() = PlingBuddy.pushToken()

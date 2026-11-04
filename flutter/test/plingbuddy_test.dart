@@ -242,6 +242,13 @@ void main() {
             resultJson: '"abc123"',
             answer: 'abc123',
           ),
+          (
+            description: 'deleteRecipient',
+            call: (sdk) => sdk.deleteRecipient(),
+            expected: (command: 'deleteRecipient', arguments: {}),
+            resultJson: '"pending"',
+            answer: DeletionOutcome.pending,
+          ),
         ];
 
     for (final testCase in cases) {
@@ -266,10 +273,11 @@ void main() {
         await plingBuddy.askForPermission(),
         await plingBuddy.permissionStatus(),
         await plingBuddy.pushToken(),
+        await plingBuddy.deleteRecipient(),
       ];
     });
 
-    expect(answers, [false, PermissionStatus.notDetermined, null]);
+    expect(answers, [false, PermissionStatus.notDetermined, null, DeletionOutcome.refused]);
     expect(
       reported.map((details) => (details.exception as PlatformException).code),
       everyElement('malformed_arguments'),

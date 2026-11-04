@@ -141,6 +141,20 @@ class SettingsPrompt {
   };
 }
 
+/// How [PlingBuddy.deleteRecipient]'s first attempt ended.
+enum DeletionOutcome {
+  /// The service erased the user's recipient, and the device forgot the user.
+  deleted,
+
+  /// It couldn't be done yet, for example offline; the SDK keeps trying, also
+  /// after a relaunch.
+  pending,
+
+  /// The service won't delete it, and nothing changed; the reported error
+  /// says why.
+  refused,
+}
+
 /// Whether the user allows notifications.
 enum PermissionStatus {
   /// Notifications are allowed.

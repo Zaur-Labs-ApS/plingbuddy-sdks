@@ -63,6 +63,7 @@ They work the same as on Android, with the same names:
 - `login(_:identityToken:)`, `logout()`;
 - `setRecipientData(_:)`, `setTags(_:)`, `removeTags(_:)`, `setDeviceProperties(_:)`;
 - `setNotificationPreference(.all)` or `(.required)`: the user's choice between all notifications and only the required ones. A promotional campaign leaves out the users who chose required only. Signing in from anonymous doesn't send the device's choice, so a user who already exists keeps theirs; call it again after `login` to apply it. A preference passed to `initialize` in `RecipientData` is your choice for whoever is signed in at that launch, so it's sent again for the signed-in user at the next `initialize` after a login;
+- `deleteRecipient() async -> DeletionOutcome`, for the app's "delete my account" (App Store guideline 5.1.1(v)): it erases the current user's recipient on the service, with all their devices, notifications and events, then forgets the user on the device. It answers `.deleted`, `.pending` (the SDK keeps trying, also after a relaunch) or `.refused` (nothing changed; the reported error says why). A signed-in user can only be deleted when the application verifies identities; otherwise it's `.refused` with `identity_verification_required`, and your backend has to erase the user another way. Calls made meanwhile are applied after it, and the user's other devices aren't told: sign them out yourself;
 - an `identityTokenProvider` in `Configuration` for applications with identity verification, which throws when it can't get a token right now and answers nil only when there's no token for the user;
 - `setErrorListener(_:)`, which receives every error, `transient` for those that pass by themselves. Errors never contain the device's credentials or push token.
 
@@ -153,6 +154,8 @@ The SDK ships privacy manifests that declare it:
 - **Product Interaction:** what the user did (opened a notification or the app, changed the permission), also for *Analytics*.
 - **Other Usage Data:** delivery receipts and token refreshes, also for *Analytics*.
 - **Other Data Types:** the rest.
+
+Users can have this data deleted with `deleteRecipient()`, which erases it on the service.
 
 The SDK uses no required-reason API. Add the data your app passes in (external id, recipient data, tags, device properties) to your own privacy details.
 

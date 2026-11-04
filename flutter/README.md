@@ -403,6 +403,21 @@ await plingBuddy.setNotificationPreference(NotificationPreference.required);
 - Signing in from anonymous doesn't send the device's choice, so a user who already exists keeps theirs. To apply the choice made before signing in, call `setNotificationPreference` again after `login`.
 - The SDK doesn't read the preference back from the service, so keep the value your settings screen shows yourself.
 
+### Deleting the user
+
+For your app's "delete my account" (GDPR's right to erasure, App Store guideline 5.1.1(v)), `deleteRecipient` erases the current user's recipient on the service: every device of theirs (this one and the others), the notifications sent to them and every event about them. It can't be undone.
+
+```dart
+final outcome = await plingBuddy.deleteRecipient();
+if (outcome == DeletionOutcome.deleted) showAccountDeleted();
+```
+
+- It answers how the first attempt ended: `deleted` (the device then forgets the user and their data, and is anonymous), `pending` (it couldn't be sent yet, for example offline; the SDK keeps trying, also after a relaunch) or `refused` (the service won't delete it, and nothing changed; the reported error says why).
+- **A signed-in user can only be deleted when the application verifies identities**, since otherwise anyone who knows the external id could erase that user. Without it, the answer is `refused` with `identity_verification_required`, and your backend has to erase the user another way. An anonymous user can always be deleted.
+- Calls made while the deletion is pending wait for it and are applied after it.
+- The user's other devices aren't told: they register again with their next update, still signed in if your app keeps them so. Sign the user out there yourself.
+- Erasing the user in your own backend is up to you; the SDK only erases what PlingBuddy holds.
+
 ### Country, language and time zone
 
 With `fetchLocaleAndTimezone: true`, the SDK reads the recipient's country, language and time zone from the device, instead of the app setting them:
@@ -427,7 +442,7 @@ await plingBuddy.initialize(const Configuration(
 Nothing throws, so the SDK can't crash your app. Every call returns, and every error goes to `FlutterError.onError` with `library == 'plingbuddy'`, as a `PlingBuddyError` with a `code`, a `message`, the `field` it concerns if any, and `transient`:
 
 - Errors that pass by themselves (`transient`: `unreachable`, `rate_limited`, `server_error`, and `access_denied`, a `401` or `403` from something between the app and the service, such as a proxy or firewall) are reported as `silent`, so by default they're only printed in debug builds. The SDK sends again by itself: after the wait the service asked for, or after 30 seconds, doubling up to 15 minutes.
-- Everything else is reported normally, and is usually a mistake to fix in the app: `invalid_argument` (data the app passed in breaks a rule; `field` names it), `not_initialized` (a call before `initialize`), `invalid_application` (a wrong application id), `field_refused` and `external_id_refused` (the service refused a value), `request_refused`, `setup_error`, `identity_setup_error` and `identity_mismatch` (identity verification), `storage_error` and `permission_error`. On web and desktop, the plugin itself reports `unsupported_platform`.
+- Everything else is reported normally, and is usually a mistake to fix in the app: `invalid_argument` (data the app passed in breaks a rule; `field` names it), `not_initialized` (a call before `initialize`), `invalid_application` (a wrong application id), `field_refused` and `external_id_refused` (the service refused a value), `request_refused`, `setup_error`, `identity_setup_error` and `identity_mismatch` (identity verification), `identity_verification_required` (`deleteRecipient` for a signed-in user without identity verification), `storage_error` and `permission_error`. On web and desktop, the plugin itself reports `unsupported_platform`.
 - Errors never contain the device's credentials, push token or identity token.
 
 To act on the errors yourself, wrap the handler that is already set, so a crash reporter that installed its own still gets every report. Set this after the crash reporter's setup:
@@ -519,6 +534,8 @@ Android has no SDK privacy manifest, so this table is the source for your Data s
 ¹ The hosted notification service processes the data on the app's behalf, as a service provider, which Play doesn't count as sharing.
 
 ² They're the device's settings, not its physical location, so they aren't *Location → Approximate location*.
+
+Users can have this data deleted: [`deleteRecipient`](#deleting-the-user) erases it on the service, for the form's data deletion question and App Store guideline 5.1.1(v).
 
 When a notification has a picture, the device downloads it from the picture's URL, so the server hosting the picture sees the device's IP address, as with any web request.
 

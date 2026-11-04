@@ -3,6 +3,7 @@ package dk.zaur.plingbuddy.sdk
 import android.content.Context
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -20,6 +21,9 @@ internal interface BridgeTarget {
     fun setTags(tags: Map<String, Any?>)
     fun removeTags(keys: List<String>)
     fun setDeviceProperties(properties: Map<String, Any?>)
+
+    /** Saves the deletion before it returns, so a command after it is held; the outcome is awaited. */
+    fun deleteRecipient(): Deferred<DeletionOutcome>
     suspend fun askForPermission(settingsPrompt: SettingsPrompt?): Boolean
     fun permissionStatus(): PermissionStatus
     suspend fun pushToken(): String?
@@ -169,6 +173,10 @@ class Bridge internal constructor(
                     )
                 }
                 scope.launch { done(target.askForPermission(prompt)) }
+            }
+            "deleteRecipient" -> {
+                val outcome = target.deleteRecipient()
+                scope.launch { done(outcome.await().wireName) }
             }
             "permissionStatus" -> done(target.permissionStatus().wireName)
             "pushToken" -> scope.launch { done(target.pushToken()) }

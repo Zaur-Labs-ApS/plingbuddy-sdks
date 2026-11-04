@@ -38,6 +38,7 @@ A command that can't be run answers an error instead of a result.
 | `setTags` | `tags` (object of string, number or bool values, required) | `null` |
 | `removeTags` | `keys` (array of strings, required) | `null` |
 | `setDeviceProperties` | `properties` (object, required) | `null` |
+| `deleteRecipient` | none | `"deleted"`, `"pending"` or `"refused"` |
 | `askForPermission` | `settingsPrompt` (object or null: `title`, `message`, `openButton`, `cancelButton`, each string or null) | bool |
 | `permissionStatus` | none | `"granted"`, `"provisional"`, `"denied"` or `"notDetermined"` |
 | `pushToken` | none | string or null |
@@ -45,6 +46,7 @@ A command that can't be run answers an error instead of a result.
 
 - `initialize` with `hasIdentityTokenProvider: true` gives the SDK a provider that raises `identityTokenRequested` and waits for the matching `provideIdentityToken`.
 - `provideIdentityToken` for an unknown or expired `requestId` is ignored and answers `null`.
+- `deleteRecipient` saves the deletion before `handle` returns, so a command sent after it is held until the deletion ends; its result comes once the first attempt ended.
 
 ## Events
 

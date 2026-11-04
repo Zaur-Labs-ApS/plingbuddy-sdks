@@ -58,6 +58,9 @@ final class ExampleViewController: UIViewController {
         PlingBuddy.logout()
         show("Logged out")
       },
+      button("Delete recipient") { [unowned self] in
+        Task { @MainActor in show("Deletion: \(await PlingBuddy.deleteRecipient().rawValue)") }
+      },
       button("Ask for permission") { [unowned self] in
         Task { @MainActor in show("Notifications allowed: \(await PlingBuddy.askForPermission())") }
       },

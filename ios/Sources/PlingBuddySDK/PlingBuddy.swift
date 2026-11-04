@@ -109,8 +109,12 @@ public enum PlingBuddy {
   /// - Returns: How the first attempt ended: `.deleted`, `.pending` (the SDK
   ///   keeps trying) or `.refused` (reported to the error listener).
   public static func deleteRecipient() async -> DeletionOutcome {
-    guard let waiter = brainOrReport()?.deleteRecipient() else { return .refused }
-    return await waiter.value
+    await requestDeletion().value
+  }
+
+  /// `deleteRecipient()` without waiting: the deletion is saved before it returns. For the bridge.
+  static func requestDeletion() -> DeletionWaiter {
+    brainOrReport()?.deleteRecipient() ?? DeletionWaiter(answered: .refused)
   }
 
   /// Receives every error the SDK reports, on the main thread; nil removes the listener.
@@ -252,6 +256,7 @@ final class PlingBuddyBridgeTarget: BridgeTarget {
   func setTags(_ tags: [String: Any]) { PlingBuddy.setTags(tags) }
   func removeTags(_ keys: [String]) { PlingBuddy.removeTags(keys) }
   func setDeviceProperties(_ properties: [String: Any]) { PlingBuddy.setDeviceProperties(properties) }
+  func deleteRecipient() -> DeletionWaiter { PlingBuddy.requestDeletion() }
   func askForPermission(_ settingsPrompt: SettingsPrompt?) async -> Bool { await PlingBuddy.askForPermission(settingsPrompt: settingsPrompt) }
   func permissionStatus() async -> PermissionStatus { await PlingBuddy.permissionStatus() }
   func pushToken() async -> String? { await PlingBuddy.pushToken() }

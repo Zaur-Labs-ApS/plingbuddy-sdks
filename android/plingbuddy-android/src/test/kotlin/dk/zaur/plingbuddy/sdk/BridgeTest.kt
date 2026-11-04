@@ -1,5 +1,7 @@
 package dk.zaur.plingbuddy.sdk
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
@@ -36,6 +38,11 @@ internal class BridgeTest {
         override fun setTags(tags: Map<String, Any?>) { calls.add("setTags $tags") }
         override fun removeTags(keys: List<String>) { calls.add("removeTags $keys") }
         override fun setDeviceProperties(properties: Map<String, Any?>) { calls.add("setDeviceProperties $properties") }
+
+        override fun deleteRecipient(): Deferred<DeletionOutcome> {
+            calls.add("deleteRecipient")
+            return CompletableDeferred(DeletionOutcome.PENDING)
+        }
 
         override suspend fun askForPermission(settingsPrompt: SettingsPrompt?): Boolean {
             calls.add("askForPermission $settingsPrompt")
@@ -99,6 +106,7 @@ internal class BridgeTest {
             ) to "true",
             Triple("permissionStatus", "", "permissionStatus") to "\"provisional\"",
             Triple("pushToken", "{}", "pushToken") to "\"push-token\"",
+            Triple("deleteRecipient", "{}", "deleteRecipient") to "\"pending\"",
         )
         for ((call, result) in table) {
             val (command, arguments, expectedCall) = call
