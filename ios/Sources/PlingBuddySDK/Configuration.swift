@@ -54,15 +54,31 @@ public struct RecipientData {
   public var timezone: String?
   /// JSON values by key. The service merges them into what it has, so a key left out isn't removed.
   public var metadata: [String: Any]?
+  /// Which notifications the user wants; see `PlingBuddy.setNotificationPreference(_:)`.
+  public var notificationPreference: NotificationPreference?
 
   /// Creates recipient data with the fields to set; leave out the ones to keep.
-  public init(email: String? = nil, country: String? = nil, language: String? = nil, timezone: String? = nil, metadata: [String: Any]? = nil) {
+  public init(
+    email: String? = nil, country: String? = nil, language: String? = nil, timezone: String? = nil, metadata: [String: Any]? = nil,
+    notificationPreference: NotificationPreference? = nil
+  ) {
     self.email = email
     self.country = country
     self.language = language
     self.timezone = timezone
     self.metadata = metadata
+    self.notificationPreference = notificationPreference
   }
+}
+
+/// Which notifications a user wants. Campaigns are marked required or
+/// promotional on the service, and a promotional one leaves out every user who
+/// chose `required`. A user the service was never told about has `all`.
+public enum NotificationPreference: String {
+  /// Every notification, promotional ones included.
+  case all
+  /// Only the required ones, such as receipts and security alerts.
+  case required
 }
 
 /// Notification permission, as `PlingBuddy.permissionStatus()` reports it.

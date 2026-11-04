@@ -8,6 +8,7 @@ protocol BridgeTarget: AnyObject {
   func login(_ externalId: String, identityToken: String?)
   func logout()
   func setRecipientData(_ recipientData: RecipientData)
+  func setNotificationPreference(_ preference: NotificationPreference)
   func setTags(_ tags: [String: Any])
   func removeTags(_ keys: [String])
   func setDeviceProperties(_ properties: [String: Any])
@@ -108,6 +109,9 @@ public final class Bridge {
     case "setRecipientData":
       target.setRecipientData(try Self.recipientData(arguments))
       done(nil)
+    case "setNotificationPreference":
+      target.setNotificationPreference(try Self.notificationPreference("preference", try arguments.requiredString("preference")))
+      done(nil)
     case "setTags":
       target.setTags(try arguments.requiredObject("tags"))
       done(nil)
@@ -189,7 +193,16 @@ public final class Bridge {
   private static func recipientData(_ arguments: Arguments) throws -> RecipientData {
     RecipientData(
       email: try arguments.string("email"), country: try arguments.string("country"), language: try arguments.string("language"),
-      timezone: try arguments.string("timezone"), metadata: try arguments.object("metadata"))
+      timezone: try arguments.string("timezone"), metadata: try arguments.object("metadata"),
+      notificationPreference: try arguments.string("notificationPreference").map { try notificationPreference("notificationPreference", $0) })
+  }
+
+  /// A wrapper maps its own enum to the raw value, so any other value is its bug, like a wrong JSON type.
+  private static func notificationPreference(_ name: String, _ value: String) throws -> NotificationPreference {
+    guard let preference = NotificationPreference(rawValue: value) else {
+      throw MalformedArgument(message: "\(name) must be \"all\" or \"required\"")
+    }
+    return preference
   }
 
   private struct MalformedArgument: Error {

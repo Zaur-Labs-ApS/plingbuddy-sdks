@@ -72,7 +72,7 @@ All keys are optional.
 | `revision` | The last revision used. | 0 |
 | `accepted` | Whether the installation was ever accepted. | false |
 | `externalId` | The stored user, or null. | null |
-| `recipient` | The record: `email`, `country`, `language`, `timezone`, `metadata`, `tags`. | `{}` |
+| `recipient` | The record: `email`, `country`, `language`, `timezone`, `notification_preference`, `metadata`, `tags`. | `{}` |
 | `dirty` | Keys of the record marked dirty: `email`, `metadata.<key>`, `tags.<key>`, and so on. | none |
 | `lastAcceptedToken` | The push token of the last accepted `PUT`. | null |
 | `lastPermission` | The last permission status stored. | none |

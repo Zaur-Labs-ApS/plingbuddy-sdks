@@ -51,6 +51,8 @@ fun interface IdentityTokenProvider {
  * @property timezone An IANA time zone name such as `Europe/Copenhagen`.
  * @property metadata JSON values by key. The service merges them into what it
  *   has, so a key left out isn't removed.
+ * @property notificationPreference Which notifications the user wants; see
+ *   [PlingBuddy.setNotificationPreference].
  */
 data class RecipientData @JvmOverloads constructor(
     val email: String? = null,
@@ -58,7 +60,25 @@ data class RecipientData @JvmOverloads constructor(
     val language: String? = null,
     val timezone: String? = null,
     val metadata: Map<String, Any?>? = null,
+    val notificationPreference: NotificationPreference? = null,
 )
+
+/**
+ * Which notifications a user wants. Campaigns are marked required or
+ * promotional on the service, and a promotional one leaves out every user who
+ * chose [REQUIRED]. A user the service was never told about has [ALL].
+ */
+enum class NotificationPreference(internal val wireName: String) {
+    /** Every notification, promotional ones included. */
+    ALL("all"),
+
+    /** Only the required ones, such as receipts and security alerts. */
+    REQUIRED("required");
+
+    internal companion object {
+        fun fromWireName(wireName: String): NotificationPreference? = entries.firstOrNull { it.wireName == wireName }
+    }
+}
 
 /** Notification permission, as [PlingBuddy.permissionStatus] reports it. */
 enum class PermissionStatus(internal val wireName: String) {

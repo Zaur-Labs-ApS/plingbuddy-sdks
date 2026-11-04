@@ -32,6 +32,7 @@ internal class BridgeTest {
         override fun login(externalId: String, identityToken: String?) { calls.add("login $externalId $identityToken") }
         override fun logout() { calls.add("logout") }
         override fun setRecipientData(recipientData: RecipientData) { calls.add("setRecipientData $recipientData") }
+        override fun setNotificationPreference(preference: NotificationPreference) { calls.add("setNotificationPreference $preference") }
         override fun setTags(tags: Map<String, Any?>) { calls.add("setTags $tags") }
         override fun removeTags(keys: List<String>) { calls.add("removeTags $keys") }
         override fun setDeviceProperties(properties: Map<String, Any?>) { calls.add("setDeviceProperties $properties") }
@@ -78,15 +79,16 @@ internal class BridgeTest {
             Triple(
                 "initialize",
                 """{"applicationId": "app-1", "baseUrl": "https://staging.plingbuddy.com/", "showNotificationsInForeground": false, "fetchLocaleAndTimezone": true, "hasIdentityTokenProvider": true, "externalId": "user-1", "recipientData": {"email": "a@example.com", "metadata": {"plan": "pro"}}, "deviceProperties": {"model": "Pixel 9"}, "unknown": 1}""",
-                "initialize Configuration(applicationId=app-1, baseUrl=https://staging.plingbuddy.com/, showNotificationsInForeground=false, fetchLocaleAndTimezone=true, identityTokenProvider=null) provider=true user-1 RecipientData(email=a@example.com, country=null, language=null, timezone=null, metadata={plan=pro}) {model=Pixel 9}",
+                "initialize Configuration(applicationId=app-1, baseUrl=https://staging.plingbuddy.com/, showNotificationsInForeground=false, fetchLocaleAndTimezone=true, identityTokenProvider=null) provider=true user-1 RecipientData(email=a@example.com, country=null, language=null, timezone=null, metadata={plan=pro}, notificationPreference=null) {model=Pixel 9}",
             ) to "null",
             Triple("login", """{"externalId": "user-1", "identityToken": "token-a"}""", "login user-1 token-a") to "null",
             Triple("login", """{"externalId": "user-1"}""", "login user-1 null") to "null",
             Triple("logout", "{}", "logout") to "null",
             Triple(
-                "setRecipientData", """{"email": "", "country": "dk", "language": null}""",
-                "setRecipientData RecipientData(email=, country=dk, language=null, timezone=null, metadata=null)",
+                "setRecipientData", """{"email": "", "country": "dk", "language": null, "notificationPreference": "required"}""",
+                "setRecipientData RecipientData(email=, country=dk, language=null, timezone=null, metadata=null, notificationPreference=REQUIRED)",
             ) to "null",
+            Triple("setNotificationPreference", """{"preference": "all"}""", "setNotificationPreference ALL") to "null",
             Triple("setTags", """{"tags": {"plan": "pro", "level": 3, "beta": true}}""", "setTags {plan=pro, level=3, beta=true}") to "null",
             Triple("removeTags", """{"keys": ["plan"]}""", "removeTags [plan]") to "null",
             Triple("setDeviceProperties", """{"properties": {"model": "Pixel 9"}}""", "setDeviceProperties {model=Pixel 9}") to "null",
@@ -117,6 +119,9 @@ internal class BridgeTest {
             "login" to "[]" to "error malformed_arguments",
             "setTags" to """{"tags": ["plan"]}""" to "error malformed_arguments",
             "removeTags" to """{"keys": [1]}""" to "error malformed_arguments",
+            "setNotificationPreference" to "{}" to "error malformed_arguments",
+            "setNotificationPreference" to """{"preference": "promotional"}""" to "error malformed_arguments",
+            "setRecipientData" to """{"notificationPreference": "ALL"}""" to "error malformed_arguments",
             "initialize" to """{"applicationId": "app-1", "fetchLocaleAndTimezone": "yes"}""" to "error malformed_arguments",
         )
         for ((call, expected) in table) {

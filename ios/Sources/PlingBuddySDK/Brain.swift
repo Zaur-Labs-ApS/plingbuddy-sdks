@@ -143,6 +143,10 @@ final class Brain {
     }
   }
 
+  func setNotificationPreference(_ preference: NotificationPreference) {
+    setRecipientData(RecipientData(notificationPreference: preference))
+  }
+
   func setTags(_ tags: [String: Any]) {
     guard isInitialized(), let valid = checked({ try DataRules.tags(tags) }) else { return }
     runOrDefer { [self] in
@@ -266,6 +270,7 @@ final class Brain {
     if let country = data.country { fields[Record.country] = try DataRules.country(country) }
     if let language = data.language { fields[Record.language] = try DataRules.text(Record.language, language) }
     if let timezone = data.timezone { fields[Record.timezone] = try DataRules.text(Record.timezone, timezone) }
+    if let preference = data.notificationPreference { fields[Record.notificationPreference] = preference.rawValue }
     let metadata = try data.metadata.map { try DataRules.jsonObject("metadata", $0) }
     return (fields, metadata)
   }

@@ -31,8 +31,9 @@ public final class Record {
   public static let country = "country"
   public static let language = "language"
   public static let timezone = "timezone"
+  public static let notificationPreference = "notification_preference"
 
-  /// `email`, `country`, `language` and `timezone`; an empty string clears one on the backend.
+  /// `email`, `country`, `language`, `timezone` and `notification_preference`; an empty string clears one of the first four on the backend.
   public var fields: [String: RecordEntry] = [:]
   /// Metadata keys; the backend merges them, so a key is never removed.
   public var metadata: [String: RecordEntry] = [:]

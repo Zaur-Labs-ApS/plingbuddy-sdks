@@ -238,9 +238,11 @@ internal class SyncEngine(
         val recipient = JSONObject()
         val carried = HashMap<String, Long>()
         val deviceLocale = LinkedHashMap<String, String>()
-        state.record.fields[Record.EMAIL]?.takeIf { it.mark != 0L }?.let { entry ->
-            recipient.put(Record.EMAIL, entry.value)
-            carried["${Record.FIELDS}.${Record.EMAIL}"] = entry.mark
+        for (field in Record.APP_FIELDS) {
+            state.record.fields[field]?.takeIf { it.mark != 0L }?.let { entry ->
+                recipient.put(field, entry.value)
+                carried["${Record.FIELDS}.$field"] = entry.mark
+            }
         }
         for (field in Record.LOCALE_FIELDS) {
             val entry = state.record.fields[field]
@@ -532,7 +534,7 @@ internal class SyncEngine(
             val named = body.optJSONObject(RECIPIENT)?.keys()?.asSequence()?.toSet().orEmpty()
             val dropped = named intersect snapshot.recipientFields
             if (dropped.isEmpty()) {
-                for (field in snapshot.recipientFields) {
+                for (field in snapshot.recipientFields.map(Record::apiName)) {
                     reporter.report(ErrorCode.FIELD_REFUSED, "The service refused the recipient data; the $field may be wrong", field)
                 }
                 reporter.report(ErrorCode.REQUEST_REFUSED, "The service refused the recipient data; the SDK stops until the next initialize")
@@ -540,7 +542,7 @@ internal class SyncEngine(
                 return false
             }
             store.update { state -> dropped.forEach { drop(state, snapshot, it) } }
-            for (field in dropped) reporter.report(ErrorCode.FIELD_REFUSED, "The service refused the $field; it was dropped", field)
+            for (field in dropped.map(Record::apiName)) reporter.report(ErrorCode.FIELD_REFUSED, "The service refused the $field; it was dropped", field)
         }
         // Dropping a recipient field always changes the next request. A refusal that leaves it the same would
         // only be sent again and again, so when nothing else changes, it stops the sync.

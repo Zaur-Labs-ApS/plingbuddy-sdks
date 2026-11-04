@@ -104,7 +104,7 @@ The current Flutter SDK keeps its ids in `shared_preferences` and App Group `Use
 
 The brain doesn't think in requests. It keeps one record of what the backend should know, like a Django model instance you edit and then `save()` as a whole:
 - `externalId`: `login` sets it, and so does `initialize` when given a non-null id; a null one keeps the stored user. `logout` clears it. It's persisted, so it survives a relaunch, and it's sent on every `PUT` (`null` when anonymous).
-- **The recipient record**: everything the app set for the current user (email, country, language, time zone, metadata keys, tags). Each entry has a *dirty* mark.
+- **The recipient record**: everything the app set for the current user (email, country, language, time zone, notification preference, metadata keys, tags). Each entry has a *dirty* mark.
 - **The device's locale** (when the locale switch is on): language, country and time zone, read again before every `PUT` and **sent on every `PUT`** for the fields the app hasn't set. They're read as today:
   - iOS: `Locale.preferredLanguages.first` (not `Locale.current`, which falls back to the app's development language), the region of `Locale.current` (`regionCode` on iOS 15), and `TimeZone.current.identifier`.
   - Android: the first entry of `LocaleList.getDefault()` as a language tag, its region, and `TimeZone.getDefault().id`.
@@ -117,6 +117,7 @@ The brain doesn't think in requests. It keeps one record of what the backend sho
 - `initialize`'s `recipientData` marks only the keys whose value differs from the record, so an app that passes the same data at every launch sends it once.
 - A `PUT` sends only dirty keys (a removed tag as `null`). When it's accepted, the marks on keys that haven't changed since the snapshot are cleared.
 - **The whole record is marked dirty** when the backend's recipient may not have it: after `login` or `initialize` with an external id from anonymous (the backend may move the device to an existing recipient), after a 201 for an installation that was accepted before (the backend recreated it), and after a new installation (4.3).
+- **The notification preference is removed on a login from anonymous**, sent or not, instead of being marked: a user who already exists keeps the preference the backend has for them, and the app sets it again after `login` if the device's choice should apply. `initialize` applies its external id before its recipient data, so a preference passed with the user in one `initialize` is kept.
 - **The record is cleared** on a user switch and on `logout` from a signed-in user, because the data belongs to that user. A user switch is `login` **or `initialize`** with a non-null id different from the stored non-null one: apps sign users in through `initialize(externalId:)` too, so `initialize` follows exactly the same rules as `login`, or user Y's data would be sent to user X. `logout` while anonymous changes nothing.
 
 **Clearing a field** follows the backend's `InstallationRecipientSerializer`:
@@ -220,7 +221,7 @@ The Dart brain relied on one event loop; native code has threads.
 | `initialize(configuration, externalId?, recipientData?, deviceProperties?)` | Starts the SDK. `configuration`: `applicationId`, `baseUrl` (default production; a staging constant), `showNotificationsInForeground` (null = platform default: Android shows, iOS hides), `fetchLocaleAndTimezone`, `identityTokenProvider`. Calling it again applies new values. |
 | `login(externalId, identityToken?)` | The signed-in user. |
 | `logout()` | No user: a signed-in device moves to a new anonymous recipient. |
-| `setRecipientData(...)`, `setTags(map)`, `removeTags(keys)`, `setDeviceProperties(map)` | Checked locally, sent as changes (4.2). |
+| `setRecipientData(...)`, `setNotificationPreference(preference)`, `setTags(map)`, `removeTags(keys)`, `setDeviceProperties(map)` | Checked locally, sent as changes (4.2). |
 | `askForPermission(settingsPrompt?) → Bool` | Prompts if it still can, or offers Settings. |
 | `permissionStatus()` | `granted`, `provisional`, `denied` or `notDetermined`, without prompting. |
 | `pushToken() → String?` | Only when notifications are allowed. |
@@ -247,7 +248,7 @@ events: (name, JSON payload)
 ```
 
 - **JSON only**, so every framework can pass it: Flutter channels, React Native TurboModules, Capacitor, and Unity, which sends it as a string.
-- **`spec/bridge.md`** lists every command, with its arguments, defaults, results and error codes: `initialize`, `login`, `logout`, `setRecipientData`, `setTags`, `removeTags`, `setDeviceProperties`, `askForPermission`, `permissionStatus`, `pushToken` and `provideIdentityToken`. It also lists the events: `error` and `identityTokenRequested`. An unknown command answers `not_implemented`, and an unknown argument is ignored.
+- **`spec/bridge.md`** lists every command, with its arguments, defaults, results and error codes: `initialize`, `login`, `logout`, `setRecipientData`, `setNotificationPreference`, `setTags`, `removeTags`, `setDeviceProperties`, `askForPermission`, `permissionStatus`, `pushToken` and `provideIdentityToken`. It also lists the events: `error` and `identityTokenRequested`. An unknown command answers `not_implemented`, and an unknown argument is ignored.
 - **The bridge validates and applies defaults**, so wrappers don't repeat the rules.
 - **Callbacks** are an event plus a reply command: `identityTokenRequested {requestId, externalId}`, answered by `provideIdentityToken {requestId, token|null}`, or `{requestId, failed: true}` when the app's provider threw, within 10 s. A failure or no reply in time counts as a provider failure, which the catch-up asks again; only a null token counts as no token.
 - **Event buffering**: events raised before a listener attaches are kept and delivered on attach, at most 50, oldest dropped. The buffer exists only once a wrapper has created the bridge.

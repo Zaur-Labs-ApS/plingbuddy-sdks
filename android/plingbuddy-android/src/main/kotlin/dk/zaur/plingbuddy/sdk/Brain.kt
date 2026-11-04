@@ -179,6 +179,9 @@ internal class Brain(
         }
     }
 
+    fun setNotificationPreference(preference: NotificationPreference) =
+        setRecipientData(RecipientData(notificationPreference = preference))
+
     fun setTags(tags: Map<String, Any?>) {
         if (!isInitialized()) return
         val valid = checked { DataRules.tags(tags) } ?: return
