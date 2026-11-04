@@ -390,6 +390,19 @@ await plingBuddy.setDeviceProperties({'model': 'Pixel 9'});
 - Data is checked when it's passed in: at most 100 tags, keys of 1 to 64 characters, text values of at most 255 characters, a valid email, a two-letter country. Invalid data is reported and not stored.
 - `initialize` also takes `recipientData` and `deviceProperties`, for data the app has at launch. Of the recipient data, only fields that changed since the last launch are sent.
 
+### Notification preference
+
+Users can choose in your app whether they want all notifications or only the required ones (receipts, security alerts and the like). Campaigns are marked required or promotional in the dashboard, and a promotional campaign leaves out every user who chose required only.
+
+```dart
+await plingBuddy.setNotificationPreference(NotificationPreference.required);
+```
+
+- It belongs to the user, like tags: when they're signed in on several devices, the last choice sent from any of them applies. A user the service was never told about gets all notifications.
+- `RecipientData(notificationPreference: ...)` sets it too, also through `initialize`.
+- Signing in from anonymous doesn't send the device's choice, so a user who already exists keeps theirs. To apply the choice made before signing in, call `setNotificationPreference` again after `login`.
+- The SDK doesn't read the preference back from the service, so keep the value your settings screen shows yourself.
+
 ### Country, language and time zone
 
 With `fetchLocaleAndTimezone: true`, the SDK reads the recipient's country, language and time zone from the device, instead of the app setting them:

@@ -62,7 +62,14 @@ class Configuration {
 @immutable
 class RecipientData {
   /// Creates recipient data with the fields to set; leave out the ones to keep.
-  const RecipientData({this.email, this.country, this.language, this.timezone, this.metadata});
+  const RecipientData({
+    this.email,
+    this.country,
+    this.language,
+    this.timezone,
+    this.metadata,
+    this.notificationPreference,
+  });
 
   /// The recipient's email address.
   final String? email;
@@ -80,6 +87,10 @@ class RecipientData {
   /// has, so a key can't be removed.
   final Map<String, Object?>? metadata;
 
+  /// Which notifications the user wants; see
+  /// `PlingBuddy.setNotificationPreference`.
+  final NotificationPreference? notificationPreference;
+
   /// The fields that are set, as the bridge takes them.
   Map<String, Object?> toJson() => {
     'email': ?email,
@@ -87,7 +98,19 @@ class RecipientData {
     'language': ?language,
     'timezone': ?timezone,
     'metadata': ?metadata,
+    'notificationPreference': ?notificationPreference?.name,
   };
+}
+
+/// Which notifications a user wants. Campaigns are marked required or
+/// promotional on the service, and a promotional one leaves out every user
+/// who chose [required]. A user the service was never told about has [all].
+enum NotificationPreference {
+  /// Every notification, promotional ones included.
+  all,
+
+  /// Only the required ones, such as receipts and security alerts.
+  required,
 }
 
 /// The texts of the dialog that offers the system Settings once notifications

@@ -151,16 +151,30 @@ void main() {
           ),
           (
             description: 'setRecipientData leaves out the fields to keep',
-            call: (sdk) =>
-                sdk.setRecipientData(const RecipientData(language: 'da', timezone: '', metadata: {'plan': 1})),
+            call: (sdk) => sdk.setRecipientData(
+              const RecipientData(
+                language: 'da',
+                timezone: '',
+                metadata: {'plan': 1},
+                notificationPreference: NotificationPreference.required,
+              ),
+            ),
             expected: (
               command: 'setRecipientData',
               arguments: {
                 'language': 'da',
                 'timezone': '',
                 'metadata': {'plan': 1},
+                'notificationPreference': 'required',
               },
             ),
+            resultJson: 'null',
+            answer: null,
+          ),
+          (
+            description: 'setNotificationPreference',
+            call: (sdk) => sdk.setNotificationPreference(NotificationPreference.all),
+            expected: (command: 'setNotificationPreference', arguments: {'preference': 'all'}),
             resultJson: 'null',
             answer: null,
           ),

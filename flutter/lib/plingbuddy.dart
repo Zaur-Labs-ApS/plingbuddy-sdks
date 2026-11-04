@@ -8,7 +8,14 @@ import 'src/types.dart' as types;
 import 'src/types.dart';
 
 export 'src/types.dart'
-    show Configuration, IdentityTokenProvider, PermissionStatus, PlingBuddyError, RecipientData, SettingsPrompt;
+    show
+        Configuration,
+        IdentityTokenProvider,
+        NotificationPreference,
+        PermissionStatus,
+        PlingBuddyError,
+        RecipientData,
+        SettingsPrompt;
 
 /// Registers this device with PlingBuddy, the notification service hosted by
 /// Zaur Labs, keeps it in sync, and reports what happens to the service's
@@ -82,6 +89,14 @@ class PlingBuddy {
   /// Sets fields of the current user's recipient. A field left null is
   /// unchanged; `""` clears it.
   Future<void> setRecipientData(RecipientData recipientData) => _send('setRecipientData', recipientData.toJson());
+
+  /// Sets which notifications the current user wants: all of them, or only
+  /// the required ones. It belongs to the user, so the last call from any of
+  /// their devices sets it. A login from anonymous doesn't send the device's
+  /// choice, so an existing user keeps theirs; call this again after [login]
+  /// to apply it.
+  Future<void> setNotificationPreference(NotificationPreference preference) =>
+      _send('setNotificationPreference', {'preference': preference.name});
 
   /// Sets tags of the current user's recipient: each value a string, a
   /// number or a bool.
