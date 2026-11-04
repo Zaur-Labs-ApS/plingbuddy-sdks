@@ -356,6 +356,82 @@ files["recipient-data"] = [
     ),
 ]
 
+ANONYMOUS_REQUIRED = accepted_state(recipient={"email": "a@example.com", "notification_preference": "required"})
+
+files["notification-preference"] = [
+    scenario(
+        "the-notification-preference-is-sent-when-set",
+        "setNotificationPreference and setRecipientData send the user's notification preference under recipient.",
+        [
+            call("initialize"),
+            call("setNotificationPreference", preference="required"),
+            call("setRecipientData", notificationPreference="all"),
+        ],
+        {
+            "puts": [
+                put(1, absent=["recipient"]),
+                put(2, recipient={"notification_preference": "required"}),
+                put(3, recipient={"notification_preference": "all"}),
+            ],
+            "errors": [],
+        },
+    ),
+    scenario(
+        "a-login-from-anonymous-never-sends-the-preference",
+        "A login from anonymous resends the record without the notification preference, sent or not, so an existing user keeps the one the backend has for them.",
+        [
+            call("initialize"),
+            {"together": [call("setNotificationPreference", preference="all"), call("login", externalId="user-1")]},
+            {"lifecycle": "relaunch"},
+            call("initialize"),
+        ],
+        {
+            "puts": [
+                put(2, absent=["recipient"]),
+                put(3, external_id="user-1", recipient={"email": "a@example.com"}),
+                put(4, external_id="user-1", absent=["recipient"]),
+            ],
+        },
+        given={"state": ANONYMOUS_REQUIRED},
+    ),
+    scenario(
+        "a-preference-set-with-or-after-the-login-is-sent-with-the-user",
+        "A notification preference passed with the user to initialize, or set after login, goes with that user, and a logout doesn't send it again.",
+        [
+            call("initialize", externalId="user-1", recipientData={"notificationPreference": "required"}),
+            call("logout"),
+            {"together": [call("login", externalId="user-2"), call("setNotificationPreference", preference="all")]},
+        ],
+        {
+            "puts": [
+                put(1, external_id="user-1", recipient={"notification_preference": "required"}),
+                put(2, external_id=None, absent=["recipient"]),
+                put(3, external_id="user-2", recipient={"notification_preference": "all"}),
+            ],
+        },
+    ),
+    scenario(
+        "a-refused-preference-is-reported-by-its-api-name",
+        "A 400 on notification_preference drops it, reports field_refused naming notificationPreference, and sends the rest again right away.",
+        [call("initialize", recipientData={"email": "a@example.com", "notificationPreference": "required"})],
+        {
+            "puts": [
+                put(1, recipient={"email": "a@example.com", "notification_preference": "required"}),
+                put(2, recipient={"email": "a@example.com"}),
+            ],
+            "errors": [{"code": "field_refused", "field": "notificationPreference"}],
+        },
+        given={"backend": {"answers": [answer("put", 400, body={"recipient": {"notification_preference": ['"maybe" is not a valid choice.']}})]}},
+    ),
+    scenario(
+        "a-recreated-installation-gets-the-preference-again",
+        "A 201 for an installation accepted before sends the notification preference again with the rest of the record.",
+        [call("initialize")],
+        {"puts": [put(2, absent=["recipient"]), put(3, recipient={"email": "a@example.com", "notification_preference": "required"})]},
+        given={"state": ANONYMOUS_REQUIRED, "backend": {"answers": [answer("put", 201)]}},
+    ),
+]
+
 LONG_256 = "a" * 256
 EMOJI = "\U0001F600"
 too_many_tags = {f"tag-{index}": "x" for index in range(101)}

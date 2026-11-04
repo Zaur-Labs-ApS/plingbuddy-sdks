@@ -18,7 +18,7 @@ internal class RecordEntry(var value: Any, var mark: Long)
  * and tags, each with a dirty mark (`docs/design/native-brain.md` 4.2).
  */
 internal class Record {
-    /** `email`, `country`, `language` and `timezone`; an empty string clears one on the backend. */
+    /** `email`, `country`, `language`, `timezone` and `notification_preference`; an empty string clears one of the first four on the backend. */
     val fields = LinkedHashMap<String, RecordEntry>()
     val metadata = LinkedHashMap<String, RecordEntry>()
     val tags = LinkedHashMap<String, RecordEntry>()
@@ -56,9 +56,16 @@ internal class Record {
         const val COUNTRY = "country"
         const val LANGUAGE = "language"
         const val TIMEZONE = "timezone"
+        const val NOTIFICATION_PREFERENCE = "notification_preference"
 
         /** The fields the device's locale can fill in, in the order they're sent. */
         val LOCALE_FIELDS = listOf(COUNTRY, LANGUAGE, TIMEZONE)
+
+        /** The fields only the app sets, sent as stored when dirty. */
+        val APP_FIELDS = listOf(EMAIL, NOTIFICATION_PREFERENCE)
+
+        /** A recipient field's name in the public API, which errors report; the backend's name for the others. */
+        fun apiName(field: String): String = if (field == NOTIFICATION_PREFERENCE) "notificationPreference" else field
     }
 }
 
@@ -146,7 +153,13 @@ internal class State(
         val previous = externalId
         if (previous == newExternalId) return
         externalId = newExternalId
-        if (previous == null) markWholeRecordDirty() else record.clear()
+        if (previous == null) {
+            // An existing user keeps the preference the backend has for them, not the anonymous device's.
+            record.fields.remove(Record.NOTIFICATION_PREFERENCE)
+            markWholeRecordDirty()
+        } else {
+            record.clear()
+        }
     }
 
     /** No user any more. Returns false when the device was anonymous already, which changes nothing. */
@@ -208,6 +221,7 @@ internal class ValidRecipientData(val fields: Map<String, String>, val metadata:
             data.country?.let { fields[Record.COUNTRY] = DataRules.country(it) }
             data.language?.let { fields[Record.LANGUAGE] = DataRules.text(Record.LANGUAGE, it) }
             data.timezone?.let { fields[Record.TIMEZONE] = DataRules.text(Record.TIMEZONE, it) }
+            data.notificationPreference?.let { fields[Record.NOTIFICATION_PREFERENCE] = it.wireName }
             val metadata = data.metadata?.let { DataRules.jsonObject("metadata", it) }
             return ValidRecipientData(fields, metadata)
         }

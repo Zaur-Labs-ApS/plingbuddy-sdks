@@ -21,7 +21,7 @@ A command that can't be run answers an error instead of a result.
 | `code` | When |
 |---|---|
 | `not_implemented` | The command isn't known. |
-| `malformed_arguments` | The arguments aren't a JSON object, a required argument is missing, or an argument has the wrong JSON type. The message names the argument. |
+| `malformed_arguments` | The arguments aren't a JSON object, a required argument is missing, an argument has the wrong JSON type, or a notification preference is neither `"all"` nor `"required"` (a wrapper maps its own enum to it, so another value is the wrapper's bug). The message names the argument. |
 
 - An argument the command doesn't know is ignored, so a newer wrapper can talk to an older SDK.
 - Everything else (invalid data, not initialized, backend failures) is reported as an `error` event, and the command answers its default result, as the operation does.
@@ -33,7 +33,8 @@ A command that can't be run answers an error instead of a result.
 | `initialize` | `applicationId` (string, required); `baseUrl` (string, default `productionUrl`); `showNotificationsInForeground` (bool or null, default null); `fetchLocaleAndTimezone` (bool, default false); `hasIdentityTokenProvider` (bool, default false); `externalId` (string or null); `recipientData` (object or null, as `setRecipientData`'s arguments); `deviceProperties` (object or null) | `null` |
 | `login` | `externalId` (string, required); `identityToken` (string or null) | `null` |
 | `logout` | none | `null` |
-| `setRecipientData` | `email`, `country`, `language`, `timezone` (each string or null; null leaves it unchanged, `""` clears it); `metadata` (object or null) | `null` |
+| `setRecipientData` | `email`, `country`, `language`, `timezone` (each string or null; null leaves it unchanged, `""` clears it); `metadata` (object or null); `notificationPreference` (`"all"`, `"required"` or null) | `null` |
+| `setNotificationPreference` | `preference` (`"all"` or `"required"`, required) | `null` |
 | `setTags` | `tags` (object of string, number or bool values, required) | `null` |
 | `removeTags` | `keys` (array of strings, required) | `null` |
 | `setDeviceProperties` | `properties` (object, required) | `null` |

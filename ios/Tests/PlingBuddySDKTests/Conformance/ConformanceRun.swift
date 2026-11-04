@@ -145,6 +145,7 @@ final class ConformanceRun {
     case "login": brain.login(arguments["externalId"] as? String ?? "", identityToken: arguments["identityToken"] as? String)
     case "logout": brain.logout()
     case "setRecipientData": brain.setRecipientData(recipientData(arguments))
+    case "setNotificationPreference": brain.setNotificationPreference(NotificationPreference(rawValue: arguments["preference"] as? String ?? "")!)
     case "setTags": brain.setTags(arguments["tags"] as? [String: Any] ?? [:])
     case "removeTags": brain.removeTags(arguments["keys"] as? [String] ?? [])
     case "setDeviceProperties": brain.setDeviceProperties(arguments["properties"] as? [String: Any] ?? [:])
@@ -190,7 +191,8 @@ final class ConformanceRun {
   private func recipientData(_ json: [String: Any]) -> RecipientData {
     RecipientData(
       email: json["email"] as? String, country: json["country"] as? String, language: json["language"] as? String,
-      timezone: json["timezone"] as? String, metadata: json["metadata"] as? [String: Any])
+      timezone: json["timezone"] as? String, metadata: json["metadata"] as? [String: Any],
+      notificationPreference: (json["notificationPreference"] as? String).map { NotificationPreference(rawValue: $0)! })
   }
 
   private func endpoint(_ value: Any?) -> EventEndpoint { EventEndpoint(rawValue: value as? String ?? "") ?? .devices }

@@ -104,6 +104,18 @@ object PlingBuddy {
         brainOrReport()?.setRecipientData(recipientData)
     }
 
+    /**
+     * Sets which notifications the current user wants: all of them, or only
+     * the required ones. It belongs to the user, so the last call from any of
+     * their devices sets it. A login from anonymous doesn't send the device's
+     * choice, so an existing user keeps theirs; call this again after [login]
+     * to apply it.
+     */
+    @JvmStatic
+    fun setNotificationPreference(preference: NotificationPreference) {
+        brainOrReport()?.setNotificationPreference(preference)
+    }
+
     /** Sets tags of the current user's recipient: text, numbers or true/false by key. */
     @JvmStatic
     fun setTags(tags: Map<String, Any?>) {
@@ -221,6 +233,7 @@ internal class PlingBuddyBridgeTarget(private val context: Context) : BridgeTarg
     override fun login(externalId: String, identityToken: String?) = PlingBuddy.login(externalId, identityToken)
     override fun logout() = PlingBuddy.logout()
     override fun setRecipientData(recipientData: RecipientData) = PlingBuddy.setRecipientData(recipientData)
+    override fun setNotificationPreference(preference: NotificationPreference) = PlingBuddy.setNotificationPreference(preference)
     override fun setTags(tags: Map<String, Any?>) = PlingBuddy.setTags(tags)
     override fun removeTags(keys: List<String>) = PlingBuddy.removeTags(keys)
     override fun setDeviceProperties(properties: Map<String, Any?>) = PlingBuddy.setDeviceProperties(properties)

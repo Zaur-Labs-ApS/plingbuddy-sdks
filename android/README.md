@@ -87,6 +87,19 @@ PlingBuddy.setDeviceProperties(mapOf("model" to Build.MODEL))
 - With `Configuration(fetchLocaleAndTimezone = true)`, the device's language, region and time zone fill in the fields the app hasn't set.
 - Data is checked when it's passed in: at most 100 tags, keys of 1 to 64 characters, text values of at most 255 characters, a valid email, a two-letter country. Invalid data is reported and not stored.
 
+### Notification preference
+
+Users can choose in your app whether they want all notifications or only the required ones (receipts, security alerts and the like). Campaigns are marked required or promotional in the dashboard, and a promotional campaign leaves out every user who chose required only.
+
+```kotlin
+PlingBuddy.setNotificationPreference(NotificationPreference.REQUIRED)
+```
+
+- It belongs to the user, like tags: when they're signed in on several devices, the last choice sent from any of them applies. A user the service was never told about gets all notifications.
+- `RecipientData(notificationPreference = ...)` sets it too, also through `initialize`.
+- Signing in from anonymous doesn't send the device's choice, so a user who already exists keeps theirs. To apply the choice made before signing in, call `setNotificationPreference` again after `login`.
+- The SDK doesn't read the preference back from the service, so keep the value your settings screen shows yourself.
+
 ### Errors
 
 Nothing throws. Errors go to the log under the tag `plingbuddy`, and to a listener:

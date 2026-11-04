@@ -1,0 +1,330 @@
+{
+  "scenarios": [
+    {
+      "name": "the-notification-preference-is-sent-when-set",
+      "rule": "setNotificationPreference and setRecipientData send the user's notification preference under recipient.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "setNotificationPreference",
+          "arguments": {
+            "preference": "required"
+          }
+        },
+        {
+          "call": "setRecipientData",
+          "arguments": {
+            "notificationPreference": "all"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "absent": [
+              "recipient"
+            ]
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "recipient": {
+                "notification_preference": "required"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "recipient": {
+                "notification_preference": "all"
+              }
+            }
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "name": "a-login-from-anonymous-never-sends-the-preference",
+      "rule": "A login from anonymous resends the record without the notification preference, sent or not, so an existing user keeps the one the backend has for them.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null,
+          "recipient": {
+            "email": "a@example.com",
+            "notification_preference": "required"
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "together": [
+            {
+              "call": "setNotificationPreference",
+              "arguments": {
+                "preference": "all"
+              }
+            },
+            {
+              "call": "login",
+              "arguments": {
+                "externalId": "user-1"
+              }
+            }
+          ]
+        },
+        {
+          "lifecycle": "relaunch"
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "absent": [
+              "recipient"
+            ]
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": "user-1",
+              "recipient": {
+                "email": "a@example.com"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 4,
+            "body": {
+              "external_id": "user-1"
+            },
+            "absent": [
+              "recipient"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-preference-set-with-or-after-the-login-is-sent-with-the-user",
+      "rule": "A notification preference passed with the user to initialize, or set after login, goes with that user, and a logout doesn't send it again.",
+      "given": {},
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-1",
+            "recipientData": {
+              "notificationPreference": "required"
+            }
+          }
+        },
+        {
+          "call": "logout"
+        },
+        {
+          "together": [
+            {
+              "call": "login",
+              "arguments": {
+                "externalId": "user-2"
+              }
+            },
+            {
+              "call": "setNotificationPreference",
+              "arguments": {
+                "preference": "all"
+              }
+            }
+          ]
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "external_id": "user-1",
+              "recipient": {
+                "notification_preference": "required"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": null
+            },
+            "absent": [
+              "recipient"
+            ]
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": "user-2",
+              "recipient": {
+                "notification_preference": "all"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-refused-preference-is-reported-by-its-api-name",
+      "rule": "A 400 on notification_preference drops it, reports field_refused naming notificationPreference, and sends the rest again right away.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 400,
+              "body": {
+                "recipient": {
+                  "notification_preference": [
+                    "\"maybe\" is not a valid choice."
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "recipientData": {
+              "email": "a@example.com",
+              "notificationPreference": "required"
+            }
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "body": {
+              "recipient": {
+                "email": "a@example.com",
+                "notification_preference": "required"
+              }
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "recipient": {
+                "email": "a@example.com"
+              }
+            }
+          }
+        ],
+        "errors": [
+          {
+            "code": "field_refused",
+            "field": "notificationPreference"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-recreated-installation-gets-the-preference-again",
+      "rule": "A 201 for an installation accepted before sends the notification preference again with the rest of the record.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null,
+          "recipient": {
+            "email": "a@example.com",
+            "notification_preference": "required"
+          }
+        },
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 201
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "absent": [
+              "recipient"
+            ]
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "recipient": {
+                "email": "a@example.com",
+                "notification_preference": "required"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

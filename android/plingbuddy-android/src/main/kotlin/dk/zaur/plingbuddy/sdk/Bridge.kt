@@ -16,6 +16,7 @@ internal interface BridgeTarget {
     fun login(externalId: String, identityToken: String?)
     fun logout()
     fun setRecipientData(recipientData: RecipientData)
+    fun setNotificationPreference(preference: NotificationPreference)
     fun setTags(tags: Map<String, Any?>)
     fun removeTags(keys: List<String>)
     fun setDeviceProperties(properties: Map<String, Any?>)
@@ -141,6 +142,10 @@ class Bridge internal constructor(
                 target.setRecipientData(recipientData(arguments))
                 done(null)
             }
+            "setNotificationPreference" -> {
+                target.setNotificationPreference(notificationPreference("preference", arguments.requiredString("preference")))
+                done(null)
+            }
             "setTags" -> {
                 target.setTags(map(arguments.requiredObject("tags")))
                 done(null)
@@ -222,7 +227,12 @@ class Bridge internal constructor(
         language = arguments.string("language"),
         timezone = arguments.string("timezone"),
         metadata = arguments.objectArgument("metadata")?.let(::map),
+        notificationPreference = arguments.string("notificationPreference")?.let { notificationPreference("notificationPreference", it) },
     )
+
+    /** A wrapper maps its own enum to the wire name, so any other value is its bug, like a wrong JSON type. */
+    private fun notificationPreference(name: String, value: String) =
+        NotificationPreference.fromWireName(value) ?: throw MalformedArgument("$name must be \"all\" or \"required\"")
 
     @Suppress("UNCHECKED_CAST")
     private fun map(json: JSONObject): Map<String, Any?> = fromJson(json) as Map<String, Any?>

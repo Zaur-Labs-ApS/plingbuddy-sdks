@@ -33,6 +33,7 @@ Every operation returns as soon as its change is saved on the device, never afte
 | `login(externalId, identityToken?)` | nothing | The app's signed-in user. |
 | `logout()` | nothing | No user. A signed-in device moves to a new anonymous recipient. |
 | `setRecipientData(recipientData)` | nothing | Sets fields of the current user's recipient. |
+| `setNotificationPreference(preference)` | nothing | Sets which notifications the current user wants: `all`, or only the `required` ones. |
 | `setTags(tags)` | nothing | Sets tags of the current user's recipient. |
 | `removeTags(keys)` | nothing | Removes tags of the current user's recipient. |
 | `setDeviceProperties(properties)` | nothing | Replaces the device's properties. |
@@ -61,6 +62,7 @@ Each `initialize`:
 - The id must be valid (*Data rules*), or the call is reported and ignored.
 - **Same user as stored:** only a non-null `identityToken` is kept.
 - **From anonymous:** stores the user and marks the whole record dirty. The backend gives the anonymous recipient the external id, or moves the device to an existing recipient, which may not have the record.
+  - The notification preference is the exception: it's removed from the record, sent or not, so an existing user keeps the preference the backend has for them. An app that wants the device's choice to apply sets it again after `login`.
 - **Another signed-in user (a user switch):** stores the user and clears the record, because it belonged to the other user.
 - `identityToken`, when given, is kept in memory for this user (*Identity*).
 
@@ -71,11 +73,19 @@ Each `initialize`:
 
 ### `setRecipientData(recipientData)`
 
-`RecipientData` has `email`, `country`, `language`, `timezone` and `metadata` (a JSON object).
+`RecipientData` has `email`, `country`, `language`, `timezone`, `metadata` (a JSON object) and `notificationPreference` (below).
 - A field left out (null) is unchanged.
 - `""` clears `email`, `language`, `timezone` or `country`.
 - `metadata` sets the keys it contains; a key can't be removed, because the backend merges metadata.
 - Every field passed is marked dirty, even when its value is unchanged: another device of the same user may have changed it since.
+
+### `setNotificationPreference(preference)`
+
+Users choose in the app whether they want all notifications, or only the required ones (receipts, security alerts and the like); a promotional campaign leaves out every user who chose `required`.
+- `preference` is `all` or `required`, the platform's enum. It's the same as `setRecipientData` with only `notificationPreference` set.
+- It belongs to the user, like tags: the last call from any of the user's devices sets it. A user the backend was never told about has `all`.
+- There's no getter: the backend never sends the preference back, so the device can't know what another device set.
+- Logging out, or switching to another user, clears it with the rest of the record; the backend carries the old user's preference to the new anonymous recipient by itself.
 
 ### `setTags(tags)` and `removeTags(keys)`
 
@@ -109,6 +119,7 @@ The app's data is checked when it's passed in. Invalid data is reported as `inva
 | `email` | `""`, or at most 254 code points whose whole value matches `[^\s@]+@[^\s@]+\.[^\s@]+`, where `\s` is any Unicode whitespace (a trailing newline or a no-break space fails). |
 | `country` | `""`, or two ASCII letters in either case; it's stored upper-cased. |
 | `language`, `timezone` | Any string without NUL; sent as given. The backend ignores a value it doesn't know. |
+| `notificationPreference` | `all` or `required`, by the platform's enum type; sent as `notification_preference`. |
 | `metadata`, device properties | A JSON object. No NUL in any key or string at any depth, and no NaN or infinity. |
 | Tag keys | 1–64 code points, no NUL. |
 | Tag values | A string of at most 255 code points without NUL; a finite number whose absolute value is below 10^15; or a bool. |
@@ -141,7 +152,7 @@ The backend counts tags after merging with what it stores, and two devices of on
 - When permission is granted but the token can't be read (a timeout, offline), the last token the backend accepted is sent instead of `null`. Sending `null` would take the device's pushes away until its next call.
 
 `recipient` holds:
-- every dirty key of the record: `email`, `country`, `language` and `timezone` as stored, `metadata` with its dirty keys, and `tags` with its dirty keys (a removed tag as `null`);
+- every dirty key of the record: `email`, `country`, `language`, `timezone` and `notification_preference` as stored, `metadata` with its dirty keys, and `tags` with its dirty keys (a removed tag as `null`);
 - with `fetchLocaleAndTimezone` on, the device's `language`, `country` and `timezone` for each of the three whose record value is unset or `""`, on **every** `PUT`. A value the device can't detect is left out, never sent as `""`: the backend reads `""` as "clear". When the app cleared the field (`""`, dirty) and the device has no value, `""` is sent once.
 - Device locale:
   - Android reads the first entry of `LocaleList.getDefault()` as a language tag, its region, and `TimeZone.getDefault().id`.
@@ -280,7 +291,7 @@ Errors go to the platform log (tag `plingbuddy` on Android, `os_log` subsystem `
 Each error has:
 - `code`;
 - `message`: English, for developers;
-- `field` (optional): the field it concerns, by its API name: `externalId`, `email`, `country`, `language`, `timezone`, `metadata`, `tags`, `deviceProperties`, `identityToken`, `baseUrl` or `applicationId`. A field the API doesn't have, such as `provider` in a `request_refused`, goes by the backend's name;
+- `field` (optional): the field it concerns, by its API name: `externalId`, `email`, `country`, `language`, `timezone`, `notificationPreference`, `metadata`, `tags`, `deviceProperties`, `identityToken`, `baseUrl` or `applicationId`. A field the API doesn't have, such as `provider` in a `request_refused`, goes by the backend's name;
 - `transient`: true when it will pass by itself and the SDK retries it.
 
 A reported error never carries a credential: no URL, installation id, secret, push token or identity token. Platform errors, whose messages usually include the URL, are wrapped before they're reported. Request and response bodies and headers are never written to the platform log, at any level.

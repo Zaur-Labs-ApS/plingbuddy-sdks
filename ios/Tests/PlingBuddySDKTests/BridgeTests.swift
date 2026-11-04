@@ -22,8 +22,11 @@ final class BridgeTests: XCTestCase {
     func login(_ externalId: String, identityToken: String?) { calls.append("login \(externalId) \(identityToken ?? "nil")") }
     func logout() { calls.append("logout") }
     func setRecipientData(_ recipientData: RecipientData) {
-      calls.append("setRecipientData \(recipientData.email ?? "nil") \(recipientData.country ?? "nil") \(recipientData.language ?? "nil")")
+      calls.append(
+        "setRecipientData \(recipientData.email ?? "nil") \(recipientData.country ?? "nil") \(recipientData.language ?? "nil")"
+          + " \(recipientData.notificationPreference?.rawValue ?? "nil")")
     }
+    func setNotificationPreference(_ preference: NotificationPreference) { calls.append("setNotificationPreference \(preference.rawValue)") }
     func setTags(_ tags: [String: Any]) { calls.append("setTags \(Json.text(tags))") }
     func removeTags(_ keys: [String]) { calls.append("removeTags \(keys)") }
     func setDeviceProperties(_ properties: [String: Any]) { calls.append("setDeviceProperties \(Json.text(properties))") }
@@ -65,7 +68,8 @@ final class BridgeTests: XCTestCase {
       ("login", #"{"externalId": "user-1", "identityToken": "token-a"}"#, "login user-1 token-a", "null"),
       ("login", #"{"externalId": "user-1"}"#, "login user-1 nil", "null"),
       ("logout", "{}", "logout", "null"),
-      ("setRecipientData", #"{"email": "", "country": "dk", "language": null}"#, "setRecipientData  dk nil", "null"),
+      ("setRecipientData", #"{"email": "", "country": "dk", "language": null, "notificationPreference": "required"}"#, "setRecipientData  dk nil required", "null"),
+      ("setNotificationPreference", #"{"preference": "all"}"#, "setNotificationPreference all", "null"),
       ("setTags", #"{"tags": {"plan": "pro"}}"#, #"setTags {"plan":"pro"}"#, "null"),
       ("removeTags", #"{"keys": ["plan"]}"#, #"removeTags ["plan"]"#, "null"),
       ("setDeviceProperties", #"{"properties": {"model": "iPhone"}}"#, #"setDeviceProperties {"model":"iPhone"}"#, "null"),
@@ -93,6 +97,9 @@ final class BridgeTests: XCTestCase {
       ("login", "[]", "error malformed_arguments"),
       ("setTags", #"{"tags": ["plan"]}"#, "error malformed_arguments"),
       ("removeTags", #"{"keys": [1]}"#, "error malformed_arguments"),
+      ("setNotificationPreference", "{}", "error malformed_arguments"),
+      ("setNotificationPreference", #"{"preference": "promotional"}"#, "error malformed_arguments"),
+      ("setRecipientData", #"{"notificationPreference": "ALL"}"#, "error malformed_arguments"),
       ("initialize", #"{"applicationId": "app-1", "fetchLocaleAndTimezone": "yes"}"#, "error malformed_arguments"),
     ]
     for (command, arguments, expected) in table {

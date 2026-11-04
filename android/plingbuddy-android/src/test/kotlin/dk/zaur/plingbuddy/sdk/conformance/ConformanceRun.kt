@@ -13,6 +13,7 @@ import dk.zaur.plingbuddy.sdk.EventQueue
 import dk.zaur.plingbuddy.sdk.IdentityTokenProvider
 import dk.zaur.plingbuddy.sdk.PlingBuddy
 import dk.zaur.plingbuddy.sdk.PlingBuddyError
+import dk.zaur.plingbuddy.sdk.NotificationPreference
 import dk.zaur.plingbuddy.sdk.RecipientData
 import dk.zaur.plingbuddy.sdk.Record
 import dk.zaur.plingbuddy.sdk.RecordEntry
@@ -162,6 +163,7 @@ internal class ConformanceRun(private val context: Context, private val scenario
             "login" -> brain.login(arguments.getString("externalId"), arguments.optStringOrNull("identityToken"))
             "logout" -> brain.logout()
             "setRecipientData" -> brain.setRecipientData(recipientData(arguments))
+            "setNotificationPreference" -> brain.setNotificationPreference(notificationPreference(arguments.getString("preference")))
             "setTags" -> brain.setTags(fromJson(arguments.getJSONObject("tags")) as Map<String, Any?>)
             "removeTags" -> brain.removeTags(fromJson(arguments.getJSONArray("keys")) as List<String>)
             "setDeviceProperties" -> brain.setDeviceProperties(fromJson(arguments.getJSONObject("properties")) as Map<String, Any?>)
@@ -201,7 +203,10 @@ internal class ConformanceRun(private val context: Context, private val scenario
         language = json.optStringOrNull("language"),
         timezone = json.optStringOrNull("timezone"),
         metadata = json.optJSONObject("metadata")?.let { fromJson(it) as Map<String, Any?> },
+        notificationPreference = json.optStringOrNull("notificationPreference")?.let(::notificationPreference),
     )
+
+    private fun notificationPreference(wireName: String) = NotificationPreference.entries.first { it.wireName == wireName }
 
     private fun endpoint(wireName: String) = EventEndpoint.entries.first { it.wireName == wireName }
 

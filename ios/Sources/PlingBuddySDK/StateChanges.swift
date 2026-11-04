@@ -8,6 +8,12 @@ extension Record {
   /// The fields the device's locale can fill in, in the order they're sent.
   static let localeFields = [country, language, timezone]
 
+  /// The fields only the app sets, sent as stored when dirty.
+  static let appFields = [email, notificationPreference]
+
+  /// A recipient field's name in the public API, which errors report; the backend's name for the others.
+  static func apiName(_ field: String) -> String { field == notificationPreference ? "notificationPreference" : field }
+
   /// Every entry, keyed like `fields.email`, `metadata.plan` or `tags.beta`.
   var entries: [(key: String, entry: RecordEntry)] {
     fields.map { ("\(Self.fieldsKind).\($0.key)", $0.value) }
@@ -71,7 +77,13 @@ extension State {
     let previous = externalId
     guard previous != newExternalId else { return }
     externalId = newExternalId
-    if previous == nil { markWholeRecordDirty() } else { record.clear() }
+    if previous == nil {
+      // An existing user keeps the preference the backend has for them, not the anonymous device's.
+      record.fields[Record.notificationPreference] = nil
+      markWholeRecordDirty()
+    } else {
+      record.clear()
+    }
   }
 
   /// No user any more. Returns false when the device was anonymous already, which changes nothing.

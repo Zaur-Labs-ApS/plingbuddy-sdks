@@ -242,9 +242,11 @@ final class SyncEngine {
     var recipient: [String: Any] = [:]
     var carried: [String: Int64] = [:]
     var deviceLocale: [String: String] = [:]
-    if let entry = state.record.fields[Record.email], entry.mark != 0 {
-      recipient[Record.email] = entry.value
-      carried["\(Record.fieldsKind).\(Record.email)"] = entry.mark
+    for field in Record.appFields {
+      if let entry = state.record.fields[field], entry.mark != 0 {
+        recipient[field] = entry.value
+        carried["\(Record.fieldsKind).\(field)"] = entry.mark
+      }
     }
     for field in Record.localeFields {
       let entry = state.record.fields[field]
@@ -530,7 +532,7 @@ final class SyncEngine {
       let named = Set((body["recipient"] as? [String: Any])?.keys.map { $0 } ?? [])
       let dropped = named.intersection(snapshot.recipientFields)
       guard !dropped.isEmpty else {
-        for field in snapshot.recipientFields.sorted() {
+        for field in snapshot.recipientFields.sorted().map(Record.apiName) {
           reporter.report(.fieldRefused, "The service refused the recipient data; the \(field) may be wrong", field: field)
         }
         reporter.report(.requestRefused, "The service refused the recipient data; the SDK stops until the next initialize")
@@ -538,7 +540,9 @@ final class SyncEngine {
         return false
       }
       store.update { state in for field in dropped { drop(state, snapshot: snapshot, field: field) } }
-      for field in dropped.sorted() { reporter.report(.fieldRefused, "The service refused the \(field); it was dropped", field: field) }
+      for field in dropped.sorted().map(Record.apiName) {
+        reporter.report(.fieldRefused, "The service refused the \(field); it was dropped", field: field)
+      }
     }
     // Dropping a recipient field always changes the next request. A refusal that leaves it the same would
     // only be sent again and again, so when nothing else changes, it stops the sync.

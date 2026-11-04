@@ -54,6 +54,14 @@ public enum PlingBuddy {
     brainOrReport()?.setRecipientData(recipientData)
   }
 
+  /// Sets which notifications the current user wants: all of them, or only the
+  /// required ones. It belongs to the user, so the last call from any of their
+  /// devices sets it. A login from anonymous doesn't send the device's choice,
+  /// so an existing user keeps theirs; call this again after `login` to apply it.
+  public static func setNotificationPreference(_ preference: NotificationPreference) {
+    brainOrReport()?.setNotificationPreference(preference)
+  }
+
   /// Sets tags of the current user's recipient: text, numbers or true/false by key.
   public static func setTags(_ tags: [String: Any]) {
     brainOrReport()?.setTags(tags)
@@ -223,6 +231,7 @@ final class PlingBuddyBridgeTarget: BridgeTarget {
   func login(_ externalId: String, identityToken: String?) { PlingBuddy.login(externalId, identityToken: identityToken) }
   func logout() { PlingBuddy.logout() }
   func setRecipientData(_ recipientData: RecipientData) { PlingBuddy.setRecipientData(recipientData) }
+  func setNotificationPreference(_ preference: NotificationPreference) { PlingBuddy.setNotificationPreference(preference) }
   func setTags(_ tags: [String: Any]) { PlingBuddy.setTags(tags) }
   func removeTags(_ keys: [String]) { PlingBuddy.removeTags(keys) }
   func setDeviceProperties(_ properties: [String: Any]) { PlingBuddy.setDeviceProperties(properties) }
