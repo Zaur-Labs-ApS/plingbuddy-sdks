@@ -982,6 +982,20 @@ files["identity"] = [
         given={"backend": {"answers": [identity_answer(401, "identity_token_required")]}},
     ),
     scenario(
+        "a-provider-that-fails-to-refresh-a-refused-token-is-asked-again-later",
+        "A held token expires and the provider fails to give a new one, say while the app's backend is down: the catch-up asks again and sends the new token, never the refused one.",
+        [
+            call("initialize", externalId="user-1", identityTokenProvider=["token-a", {"fails": "the app's backend is down"}, "token-b"]),
+            {"advance": 30000},
+        ],
+        {
+            "puts": [put(1, authorization="token-a"), put(2, authorization="token-b")],
+            "errors": [{"code": "identity_setup_error"}],
+            "identityTokenRequests": ["user-1", "user-1", "user-1"],
+        },
+        given={"backend": {"answers": [identity_answer(401, "identity_token_expired")]}},
+    ),
+    scenario(
         "an-identity-mismatch-is-not-retried",
         "identity_mismatch is the app's error: reported and not retried.",
         [call("initialize"), call("login", externalId="user-1", identityToken="token-a"), {"advance": 3600000}],

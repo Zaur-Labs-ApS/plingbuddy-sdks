@@ -476,6 +476,67 @@
       }
     },
     {
+      "name": "a-provider-that-fails-to-refresh-a-refused-token-is-asked-again-later",
+      "rule": "A held token expires and the provider fails to give a new one, say while the app's backend is down: the catch-up asks again and sends the new token, never the refused one.",
+      "given": {
+        "backend": {
+          "answers": [
+            {
+              "request": "put",
+              "status": 401,
+              "body": {
+                "error": "Identity refused.",
+                "error_code": "identity_token_expired"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "externalId": "user-1",
+            "identityTokenProvider": [
+              "token-a",
+              {
+                "fails": "the app's backend is down"
+              },
+              "token-b"
+            ]
+          }
+        },
+        {
+          "advance": 30000
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 1,
+            "authorization": "token-a"
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "authorization": "token-b"
+          }
+        ],
+        "errors": [
+          {
+            "code": "identity_setup_error"
+          }
+        ],
+        "identityTokenRequests": [
+          "user-1",
+          "user-1",
+          "user-1"
+        ]
+      }
+    },
+    {
       "name": "an-identity-mismatch-is-not-retried",
       "rule": "identity_mismatch is the app's error: reported and not retried.",
       "given": {
