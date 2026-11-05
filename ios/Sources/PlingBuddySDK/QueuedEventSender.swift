@@ -14,6 +14,7 @@ final class QueuedEventSender {
   private let reporter: ErrorReporter
   private var running = false
   private var again = false
+  private var rounds: Task<Void, Never>?
   private var retryTask: Task<Void, Never>?
 
   init(store: StateStore, queue: EventQueue, client: BackendClient, clock: Clock, reporter: ErrorReporter) {
@@ -30,13 +31,21 @@ final class QueuedEventSender {
       return
     }
     running = true
-    Task { @MainActor in
+    rounds = Task { @MainActor in
       repeat {
         again = false
         await round()
       } while again
       running = false
     }
+  }
+
+  /// Waits until the rounds running now are done, so their requests got an
+  /// answer. A round that starts while a deletion is pending sends nothing, so
+  /// the recipient's delete can follow.
+  func awaitRunningRounds() async {
+    guard running, let rounds else { return }
+    await rounds.value
   }
 
   /// Sends every queued event of the accepted installation, per endpoint,

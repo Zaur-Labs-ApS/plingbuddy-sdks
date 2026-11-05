@@ -170,7 +170,7 @@ while desired state differs from what was accepted, or a check-in is due:
   - Android: the process's first `ProcessLifecycleOwner` `ON_START`. Not `initialize`: FCM data messages start the process, and with it `Application.onCreate`, for every push.
   - iOS: `initialize`, unless `applicationState == .background`; otherwise the first `willEnterForegroundNotification`.
   - A background start still sends real changes. Later foregrounds read the device facts and locale again, and send only when they, the device properties, or a dirty key differ from what was accepted.
-- **Deleting the recipient** goes before every other write while it's pending: a finishing `PUT` when the backend may hold the device on another user, then the delete. Afterwards the new anonymous installation waits for the next foreground, or for a change the app makes (`spec/api.md`, *Deleting the recipient*).
+- **Deleting the recipient** goes before every other write while it's pending: a finishing `PUT` when the backend may hold the device on another user, then the delete, once the events round in flight got its answer. Afterwards the new anonymous installation waits for the next foreground, or for a change the app makes (`spec/api.md`, *Deleting the recipient*).
 - **Catch-up**, as today:
   - a 429 waits `Retry-After`;
   - unreachable, a timeout or a 5xx waits 30 s, doubling up to 15 minutes;

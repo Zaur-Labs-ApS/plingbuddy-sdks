@@ -1612,6 +1612,27 @@ files["deletion"] = [
         },
         given={"state": accepted_state()},
     ),
+    scenario(
+        "a-delete-waits-for-the-events-already-on-their-way",
+        "No events batch may arrive after the delete, so a batch sent before the deletion was asked for gets its answer first.",
+        [
+            call("initialize"),
+            call("deleteRecipient"),
+            {"expect": {"deleteCount": 0}},
+            {"release": True},
+        ],
+        {
+            "events": [events("devices", types=["token_refreshed", "app_opened"])],
+            "deletes": [delete(authorization=None)],
+            "results": {"1": "deleted"},
+            "queue": [],
+        },
+        given={
+            "state": accepted_state(),
+            "queue": [queued("devices", "<installation 1>", device_event("token_refreshed"))],
+            "backend": {"answers": [answer("devices", hold=True)]},
+        },
+    ),
     delete_refusal_scenario(
         "a-user-without-identity-verification-cant-be-deleted",
         "Without identity verification on, anyone knowing an external id could erase that user, so the backend refuses it: refused, reported as identity_verification_required, and the device keeps the user.",

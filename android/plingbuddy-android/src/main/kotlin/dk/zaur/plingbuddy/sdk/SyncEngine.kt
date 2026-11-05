@@ -287,6 +287,8 @@ internal class SyncEngine(
      * user's identity token when there's one. Answers whether the loop goes on.
      */
     private suspend fun delete(startedIn: Long): Boolean {
+        // The backend asks that no events batch arrives after the delete.
+        events.awaitRunningRounds()
         val request = store.read { state ->
             val body = JSONObject()
                 .put("application_id", state.applicationId)
@@ -372,8 +374,9 @@ internal class SyncEngine(
      * about the user it erased.
      */
     private fun deleted() = finishDeletion {
-        store.update { it.forgetDeletedUser() }
+        // Emptied first: killed in between, the deletion is still pending, and the next launch sends it again (404) and empties it again.
         queue.clear()
+        store.update { it.forgetDeletedUser() }
         synchronized(lock) {
             clearIdentityTokens()
             refusedDeviceFields.clear()

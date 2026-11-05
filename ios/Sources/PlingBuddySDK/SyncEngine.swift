@@ -321,6 +321,8 @@ final class SyncEngine {
   /// user's identity token when there's one. Answers whether the loop goes on.
   @MainActor
   private func delete(startedIn: Int64) async -> Bool {
+    // The backend asks that no events batch arrives after the delete.
+    await events.awaitRunningRounds()
     guard
       let request = store.read({ state in
         (
@@ -403,8 +405,9 @@ final class SyncEngine {
   @MainActor
   private func deleted() {
     finishDeletion { [self] in
-      store.update { $0.forgetDeletedUser() }
+      // Emptied first: killed in between, the deletion is still pending, and the next launch sends it again (404) and empties it again.
       queue.clear()
+      store.update { $0.forgetDeletedUser() }
       locked {
         clearIdentityTokens()
         refusedDeviceFields.removeAll()

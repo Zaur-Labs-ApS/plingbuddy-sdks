@@ -244,11 +244,11 @@ The backend deletes the recipient the installation is on **in the backend**. So 
 
 1. **The stored user is no longer the deletion's user** (the backend refused the login and the user reverted, *Refusals*): the deletion is `refused`.
 2. **Finishing `PUT`.** When the backend may hold the device on someone else, the desired state is sent first, as any snapshot, with the usual answers. That's when the deletion's user is signed in and isn't the last accepted user (a login not sent yet, or an installation never accepted), or when the deletion's user is anonymous and the last accepted user isn't (a logout not sent yet). A `PUT` that stops the loop makes the deletion `refused`; one that schedules the catch-up leaves it `pending`.
-3. **The delete:** `POST sdk/v1/installations/<installation id>/delete-recipient/` with `{"application_id", "installation_secret"}` and nothing else. For a signed-in user it carries `Authorization: Bearer <token>`, got as for a `PUT` (*Identity*). It's on the `registration` budget, with the `PUT`'s timeout and in-call retries.
+3. **The delete:** first the retrying sender's round in flight, if any, gets its answer, so no events batch arrives after the delete. Then `POST sdk/v1/installations/<installation id>/delete-recipient/` with `{"application_id", "installation_secret"}` and nothing else. For a signed-in user it carries `Authorization: Bearer <token>`, got as for a `PUT` (*Identity*). It's on the `registration` budget, with the `PUT`'s timeout and in-call retries.
 
 | Answer to the delete | What happens |
 |---|---|
-| `204`, or `404` (also what a retry of a delete that went through gets) | `deleted`. The device forgets the user (*`deleteRecipient()`*), and the queue is emptied. The `404` doesn't count against the bound on new installations. |
+| `204`, or `404` (also what a retry of a delete that went through gets) | `deleted`. The queue is emptied, then the device forgets the user (*`deleteRecipient()`*). In that order, an app killed in between still has the deletion pending: the next launch sends it again, gets a `404`, and empties the queue again. The `404` doesn't count against the bound on new installations. |
 | `401 identity_token_expired`, `identity_token_required`, `identity_token_invalid` | The provider is asked once and the delete sent again, as for a `PUT`. A second refusal, or no token, is `refused` with `identity_setup_error`; a provider that fails leaves it `pending` for the catch-up. |
 | `403 identity_mismatch` | `refused` with `identity_mismatch`. |
 | `403 identity_verification_required` | `refused` with `identity_verification_required`: the user has an external id and the application doesn't verify identities, so nothing proves the caller is that user. |
@@ -258,6 +258,7 @@ The backend deletes the recipient the installation is on **in the backend**. So 
 - `refused` drops the pending deletion. The user and their data stay as they were, and the held calls are applied.
 - A deletion restarts a stopped sync, as `initialize` does.
 - While it's pending, no events are sent: the retrying sender skips its rounds, and the one-shot reporters only queue (`spec/event-queue.md`). After `refused` they're sent as usual; after `deleted` they're gone with the queue.
+- A one-shot report that read the state before the deletion was saved can still be on its way when the delete goes out; on iOS it runs in the extension, another process, so nothing can wait for it. That race is accepted: the backend locks the installation's row for both requests, so the batch is stored before the delete (and deleted with the recipient) or answered `400` after it and dropped. An events request never creates or moves an installation.
 
 ## Refusals
 

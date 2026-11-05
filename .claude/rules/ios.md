@@ -133,6 +133,7 @@ Deliberate choices that reviews shouldn't raise again.
   - A removed App Group starts a new installation.
   - The credentials are in the state file, excluded from backup, not in the Keychain the backend's changelog suggests (design 4.1): one file restores everything together or nothing, the extension reads it without Keychain sharing, and the device anchor makes sure a copy on another phone is never used.
 - Calls held while a deletion is pending live in memory, so a relaunch before it ends loses them; the app passes its user and data to the next `initialize` anyway.
+- A one-shot event report that read the state just before a deletion was saved can reach the backend after the delete; nothing waits for it (on iOS it's another process). The backend then answers `400` and the batch is dropped, so it can't recreate or move anything (`spec/api.md`, *Deleting the recipient*).
 - The event queue has no lock, so the app, its extension and the retrying sender can send the same event, and two adds at the cap can each drop an old event. The backend accepts duplicates, and a lock in the App Group risks `0xdead10cc`.
 - The event queue orders and expires events by the device clock at creation.
 - The one-shot reporters send an event once even if it couldn't be queued, and ignore `Retry-After`: at most one request per push.

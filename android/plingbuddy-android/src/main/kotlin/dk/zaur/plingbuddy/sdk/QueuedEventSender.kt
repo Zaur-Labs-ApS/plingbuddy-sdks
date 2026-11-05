@@ -22,6 +22,7 @@ internal class QueuedEventSender(
     private val lock = Any()
     private var running = false
     private var again = false
+    private var rounds: Job? = null
     private var retryJob: Job? = null
 
     fun requestRound() {
@@ -31,20 +32,30 @@ internal class QueuedEventSender(
                 return
             }
             running = true
-        }
-        scope.launch {
-            try {
-                while (true) {
-                    round()
-                    synchronized(lock) {
-                        if (!again) return@launch
-                        again = false
+            // Set under the lock, so a caller of awaitRunningRounds that sees running also sees this job.
+            rounds = scope.launch {
+                try {
+                    while (true) {
+                        round()
+                        synchronized(lock) {
+                            if (!again) return@launch
+                            again = false
+                        }
                     }
+                } finally {
+                    synchronized(lock) { running = false }
                 }
-            } finally {
-                synchronized(lock) { running = false }
             }
         }
+    }
+
+    /**
+     * Waits until the rounds running now are done, so their requests got an
+     * answer. A round that starts while a deletion is pending sends nothing,
+     * so the recipient's delete can follow.
+     */
+    suspend fun awaitRunningRounds() {
+        synchronized(lock) { if (running) rounds else null }?.join()
     }
 
     /**

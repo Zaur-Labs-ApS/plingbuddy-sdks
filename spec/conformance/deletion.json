@@ -337,6 +337,84 @@
       }
     },
     {
+      "name": "a-delete-waits-for-the-events-already-on-their-way",
+      "rule": "No events batch may arrive after the delete, so a batch sent before the deletion was asked for gets its answer first.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        },
+        "queue": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "event": {
+              "event_type": "token_refreshed",
+              "occurred_at": "2026-10-01T09:00:00.000Z"
+            }
+          }
+        ],
+        "backend": {
+          "answers": [
+            {
+              "request": "devices",
+              "hold": true
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "deleteRecipient"
+        },
+        {
+          "expect": {
+            "deleteCount": 0
+          }
+        },
+        {
+          "release": true
+        }
+      ],
+      "then": {
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "token_refreshed",
+              "app_opened"
+            ]
+          }
+        ],
+        "deletes": [
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": null
+          }
+        ],
+        "results": {
+          "1": "deleted"
+        },
+        "queue": []
+      }
+    },
+    {
       "name": "a-user-without-identity-verification-cant-be-deleted",
       "rule": "Without identity verification on, anyone knowing an external id could erase that user, so the backend refuses it: refused, reported as identity_verification_required, and the device keeps the user.",
       "given": {
