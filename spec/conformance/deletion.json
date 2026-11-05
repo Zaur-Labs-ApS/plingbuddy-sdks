@@ -111,6 +111,81 @@
       }
     },
     {
+      "name": "the-new-installation-keeps-waiting-when-the-app-passes-nothing-new",
+      "rule": "Only a change from the app ends the wait for the foreground: a background start whose initialize passes what the device already has sends nothing.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "deleteRecipient"
+        },
+        {
+          "lifecycle": "relaunch",
+          "inForeground": false
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "deviceProperties": {}
+          }
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "lifecycle": "foreground"
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2
+          },
+          {
+            "installation": "<installation 2>",
+            "revision": 1,
+            "body": {
+              "installation_secret": "<secret 2>",
+              "external_id": null,
+              "device_properties": {}
+            }
+          }
+        ],
+        "deletes": [
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": null
+          }
+        ],
+        "results": {
+          "1": "deleted"
+        }
+      }
+    },
+    {
       "name": "an-anonymous-recipient-is-deleted-without-a-token",
       "rule": "An anonymous user's deletion needs no identity token, and a 404, which a retry of a delete that went through also gets, counts as deleted.",
       "given": {
@@ -988,7 +1063,7 @@
     },
     {
       "name": "events-wait-while-a-delete-is-pending-and-go-after-a-refusal",
-      "rule": "While a deletion is pending no event is sent, and the one-shot reporters only queue, so nothing reaches the backend under the installation after its delete; a refused deletion sends them as usual.",
+      "rule": "While a deletion is pending no event is sent, and the one-shot reporters only queue, stamped with the installation, so nothing reaches the backend under it after its delete; a refused deletion sends them as usual.",
       "given": {
         "state": {
           "applicationId": "app-1",
@@ -1050,7 +1125,7 @@
             "queue": [
               {
                 "endpoint": "notifications",
-                "installation": null,
+                "installation": "<installation 1>",
                 "type": "received"
               }
             ]

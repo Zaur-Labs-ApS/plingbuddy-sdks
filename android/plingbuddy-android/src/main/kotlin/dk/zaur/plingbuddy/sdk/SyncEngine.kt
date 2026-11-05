@@ -96,6 +96,9 @@ internal class SyncEngine(
     private var failedCatchUps = 0
     private val identityTokens = HashMap<String, String>()
 
+    /** A refusal of the pending deletion whose drop couldn't be saved yet, which the next run saves first. */
+    private var unsavedRefusal = false
+
     /** The callers of `deleteRecipient` waiting for its outcome, numbered in order. */
     private val deletionWaiters = ArrayList<Pair<Long, CompletableDeferred<DeletionOutcome>>>()
     private var lastWaiterNumber = 0L
@@ -129,6 +132,8 @@ internal class SyncEngine(
         val outcome = CompletableDeferred<DeletionOutcome>()
         synchronized(lock) {
             deletionWaiters += ++lastWaiterNumber to outcome
+            // Asked again, the deletion gets a new attempt rather than the earlier refusal.
+            unsavedRefusal = false
             stop = null
             generation++
         }
@@ -240,6 +245,8 @@ internal class SyncEngine(
 
     private suspend fun loop() {
         while (true) {
+            // Before the stop: a refusal that stopped the sync still has to drop the deletion and free the held calls.
+            if (synchronized(lock) { unsavedRefusal } && !deletionRefused()) return
             if (synchronized(lock) { stop } != null) return
             val step = store.read(::deletionStep) ?: return
             if (step == DeletionStep.REFUSED) {
@@ -392,8 +399,8 @@ internal class SyncEngine(
      * The deletion won't happen: it's dropped, and nothing else on the device
      * changes. Answers whether the loop goes on. A drop that can't be saved
      * would leave the deletion pending in the file, to be sent after a
-     * relaunch although the app heard `refused`, so it stays pending until the
-     * catch-up drops it.
+     * relaunch although the app heard `refused`, so it stays pending until a
+     * later run drops it, also while the sync is stopped.
      */
     private fun deletionRefused(): Boolean = finishDeletion {
         var deletion: PendingDeletion? = null
@@ -401,6 +408,7 @@ internal class SyncEngine(
             deletion = state.deletion
             state.deletion = null
         } != null
+        synchronized(lock) { unsavedRefusal = !dropped }
         if (dropped) {
             answerWaiters(DeletionOutcome.REFUSED)
         } else {
@@ -429,7 +437,8 @@ internal class SyncEngine(
     }
 
     private fun needsSending(state: State, facts: DeviceFacts, checkInDue: Boolean, refused: Set<String>): Boolean {
-        if (state.awaitingForeground) return false
+        // A new installation made by a deletion waits for a foreground, unless the app gives it something to send.
+        if (state.awaitingForeground && state.accepted == null && !state.hasAppData) return false
         val accepted = state.accepted ?: return true
         return checkInDue ||
             state.externalId != accepted.externalId ||

@@ -137,6 +137,16 @@ internal class EventSenderTest {
     }
 
     @Test
+    fun report_whileADeletionIsPending_onlyQueuesTheEvent_stampedWithTheInstallation() {
+        credentials = state.copy(deletionPending = true)
+
+        reporter.report(EventEndpoint.NOTIFICATIONS, received)
+
+        assertTrue(transport.requests.isEmpty(), "nothing may reach the backend under it after the delete")
+        assertEquals("installation-id", queue.pending().single().installationId, "so it's removed unsent once the installation is deleted")
+    }
+
+    @Test
     fun report_withoutAnAcceptedInstallation_onlyQueuesTheEvent() {
         reporter.report(EventEndpoint.NOTIFICATIONS, received)
 

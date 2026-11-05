@@ -412,7 +412,7 @@ final outcome = await plingBuddy.deleteRecipient();
 if (outcome == DeletionOutcome.deleted) showAccountDeleted();
 ```
 
-- It answers how the first attempt ended: `deleted` (the device then forgets the user and their data, and is anonymous), `pending` (it couldn't be sent yet, for example offline; the SDK keeps trying, also after a relaunch) or `refused` (the service won't delete it; the user and their data stay as they were, the calls made meanwhile are applied, and the reported error says why).
+- It answers how the first attempt ended: `deleted` (the device then forgets the user and their data, and is anonymous), `pending` (it couldn't be sent yet, for example offline; the SDK keeps trying, also after a relaunch) or `refused` (the service won't delete it, or the device couldn't save the request; the user and their data stay as they were, the calls made meanwhile are applied, and the reported error says why).
 - `pending` doesn't promise the deletion will go through: a later attempt can still be refused, for example with `identity_verification_required`, and that's reported to the error listener. Show the user that the deletion is pending, not that it's done.
 - Before the device's first unlock after a restart, the SDK can't read its state yet: the call then answers `pending` and waits in memory until the unlock, so a restart before it loses the request.
 - **A signed-in user can only be deleted when the application verifies identities**, since otherwise anyone who knows the external id could erase that user. Without it, the answer is `refused` with `identity_verification_required`, and your backend has to erase the user another way. An anonymous user can always be deleted.

@@ -126,6 +126,8 @@ final class SyncEngine {
   /// The callers of `deleteRecipient` waiting for its outcome, numbered in order.
   private var deletionWaiters: [(number: Int64, waiter: DeletionWaiter)] = []
   private var lastWaiterNumber: Int64 = 0
+  /// A refusal of the pending deletion whose drop couldn't be saved yet, which the next run saves first.
+  private var unsavedRefusal = false
 
   /// Runs the end of a pending deletion, deleted or refused, which answers
   /// whether the deletion ended: the brain runs it under its operation lock
@@ -171,6 +173,8 @@ final class SyncEngine {
     locked {
       lastWaiterNumber += 1
       deletionWaiters.append((lastWaiterNumber, waiter))
+      // Asked again, the deletion gets a new attempt rather than the earlier refusal.
+      unsavedRefusal = false
       stop = nil
       generation += 1
     }
@@ -278,6 +282,8 @@ final class SyncEngine {
   @MainActor
   private func loop() async {
     while true {
+      // Before the stop: a refusal that stopped the sync still has to drop the deletion and free the held calls.
+      if locked({ unsavedRefusal }) && !deletionRefused() { return }
       if locked({ stop }) != nil { return }
       guard let step = store.read({ deletionStep($0) }) else { return }
       if step == .refused {
@@ -423,8 +429,8 @@ final class SyncEngine {
   /// The deletion won't happen: it's dropped, and nothing else on the device
   /// changes. Answers whether the loop goes on. A drop that can't be saved
   /// would leave the deletion pending in the file, to be sent after a relaunch
-  /// although the app heard `refused`, so it stays pending until the catch-up
-  /// drops it.
+  /// although the app heard `refused`, so it stays pending until a later run
+  /// drops it, also while the sync is stopped.
   @MainActor
   @discardableResult
   private func deletionRefused() -> Bool {
@@ -435,6 +441,7 @@ final class SyncEngine {
           deletion = state.deletion
           state.deletion = nil
         } != nil
+      locked { unsavedRefusal = !dropped }
       if dropped {
         answerWaiters(.refused)
       } else {
@@ -472,7 +479,8 @@ final class SyncEngine {
   }
 
   private func needsSending(_ state: State, facts: DeviceFacts, checkInDue: Bool, refused: Set<String>) -> Bool {
-    if state.awaitingForeground { return false }
+    // A new installation made by a deletion waits for a foreground, unless the app gives it something to send.
+    if state.awaitingForeground && state.accepted == nil && !state.hasAppData { return false }
     guard let accepted = state.accepted else { return true }
     return checkInDue
       || state.externalId != accepted.externalId

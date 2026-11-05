@@ -66,6 +66,7 @@ internal class QueuedEventSender(
      */
     private suspend fun round() {
         val credentials = store.read { EventCredentials.from(it) } ?: return
+        if (credentials.deletionPending) return
         val pending = queue.pending()
         val (current, stale) = pending.partition { it.installationId == null || it.installationId == credentials.installationId }
         if (stale.isNotEmpty()) queue.remove(stale.map { it.name })

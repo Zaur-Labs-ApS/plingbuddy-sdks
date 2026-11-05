@@ -148,7 +148,7 @@ internal class StateStoreTest {
     }
 
     @Test
-    fun reportersGetCredentialsOnlyForAnAcceptedInstallationWhoseRecipientIsntBeingDeleted() {
+    fun reportersGetCredentialsOnlyOnceTheInstallationWasAccepted() {
         val store = store()
         store.load()
         store.updateInScope("application-id", "https://example.com/") { }
@@ -158,10 +158,6 @@ internal class StateStoreTest {
 
         val credentials = assertNotNull(EventCredentials.from(StateStore.peek(file)))
         assertEquals("application-id", credentials.applicationId)
-
-        store.update { it.deletion = PendingDeletion(null) }
-
-        assertNull(EventCredentials.from(StateStore.peek(file)), "nothing may reach the backend under it after the delete")
     }
 
     @Test

@@ -156,6 +156,17 @@ class EventSenderTests: XCTestCase {
     XCTAssertEqual(queued.first?.event["event_type"] as? String, "received")
   }
 
+  func testReportWhileADeletionIsPendingOnlyQueuesTheEventStampedWithTheInstallation() {
+    credentials = EventCredentials(
+      applicationId: "application-id", baseUrl: "https://example.com/push/", installationId: "installation-id",
+      installationSecret: "installation-secret", deletionPending: true)
+
+    report(received)
+
+    XCTAssertTrue(StubURLProtocol.requests.isEmpty, "nothing may reach the backend under it after the delete")
+    XCTAssertEqual(queue.pending().first?.installationId, "installation-id", "so it's removed unsent once the installation is deleted")
+  }
+
   func testReportWithoutAnAcceptedInstallationOnlyQueuesTheEvent() {
     report(received)
 

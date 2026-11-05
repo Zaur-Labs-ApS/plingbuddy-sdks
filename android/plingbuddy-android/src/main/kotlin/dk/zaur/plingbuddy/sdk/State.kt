@@ -135,6 +135,9 @@ internal class State(
 
     val isAccepted: Boolean get() = accepted != null
 
+    /** Whether the app gave the state something to send: a user, a change to the record or device properties. */
+    val hasAppData: Boolean get() = externalId != null || record.isDirty || deviceProperties.length() > 0
+
     fun newMark(): Long = ++nextMark
 
     /**

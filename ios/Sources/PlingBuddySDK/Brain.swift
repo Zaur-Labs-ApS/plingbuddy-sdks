@@ -124,7 +124,6 @@ final class Brain {
       if let validExternalId { state.logIn(validExternalId) }
       if let validRecipientData { state.setRecipientData(fields: validRecipientData.fields, metadata: validRecipientData.metadata, onlyChanged: true) }
       if let validProperties { state.deviceProperties = validProperties }
-      if validExternalId != nil || validRecipientData != nil || validProperties != nil { state.awaitingForeground = false }
       return [state.applicationId, state.baseUrl, state.externalId]
     }
     guard let after else { return true }
@@ -159,7 +158,6 @@ final class Brain {
       let changed = store.update { state -> Bool in
         let before = state.externalId
         state.logIn(valid)
-        if before != valid { state.awaitingForeground = false }
         return before != valid
       }
       guard let changed else { return }
@@ -171,22 +169,14 @@ final class Brain {
   func logout() {
     guard isInitialized() else { return }
     runOrDefer { [self] in
-      let changed = store.update { state -> Bool in
-        guard state.logOut() else { return false }
-        state.awaitingForeground = false
-        return true
-      }
-      if changed == true { engine.loggedOut() }
+      if store.update({ $0.logOut() }) == true { engine.loggedOut() }
     }
   }
 
   func setRecipientData(_ recipientData: RecipientData) {
     guard isInitialized(), let valid = checked({ try Self.validate(recipientData) }) else { return }
     runOrDefer { [self] in
-      store.update { state in
-        state.setRecipientData(fields: valid.fields, metadata: valid.metadata, onlyChanged: false)
-        state.awaitingForeground = false
-      }
+      store.update { $0.setRecipientData(fields: valid.fields, metadata: valid.metadata, onlyChanged: false) }
       engine.requestSync()
     }
   }
@@ -198,12 +188,7 @@ final class Brain {
   func setTags(_ tags: [String: Any]) {
     guard isInitialized(), let valid = checked({ try DataRules.tags(tags) }) else { return }
     runOrDefer { [self] in
-      let stored = store.update { state -> Bool in
-        guard state.setTags(valid) else { return false }
-        state.awaitingForeground = false
-        return true
-      }
-      guard stored != false else {
+      guard store.update({ $0.setTags(valid) }) != false else {
         reporter.report(.invalidArgument, "A recipient can have at most \(DataRules.maxTags) tags", field: "tags")
         return
       }
@@ -214,10 +199,7 @@ final class Brain {
   func removeTags(_ keys: [String]) {
     guard isInitialized(), let valid = checked({ try DataRules.tagKeys(keys) }) else { return }
     runOrDefer { [self] in
-      store.update { state in
-        state.removeTags(valid)
-        state.awaitingForeground = false
-      }
+      store.update { $0.removeTags(valid) }
       engine.requestSync()
     }
   }
@@ -225,10 +207,7 @@ final class Brain {
   func setDeviceProperties(_ properties: [String: Any]) {
     guard isInitialized(), let valid = checked({ try DataRules.jsonObject("deviceProperties", properties) }) else { return }
     runOrDefer { [self] in
-      store.update { state in
-        state.deviceProperties = valid
-        state.awaitingForeground = false
-      }
+      store.update { $0.deviceProperties = valid }
       engine.requestSync()
     }
   }
@@ -247,21 +226,28 @@ final class Brain {
     if deferredCalls != nil {
       // The state can't be read yet: it's saved and sent once it can.
       deferredCalls?.append { [self] in
-        _ = requestDeletion()
+        requestDeletion()
         return true
       }
       return DeletionWaiter(answered: .pending)
     }
-    return requestDeletion() ?? DeletionWaiter(answered: .refused)
+    return requestDeletion()
   }
 
   /// With `operationLock` held: saves a deletion of the current user unless
-  /// one is pending, and holds the calls after it. Nil without a state.
-  private func requestDeletion() -> DeletionWaiter? {
-    let saved = store.update { (state: State) -> Void in
-      if state.deletion == nil { state.deletion = PendingDeletion(externalId: state.externalId) }
+  /// one is pending, and holds the calls after it. A deletion that can't be
+  /// saved is refused, since a relaunch would lose it while the app waits.
+  @discardableResult
+  private func requestDeletion() -> DeletionWaiter {
+    guard let pending = store.read({ $0.deletion != nil }) else {
+      reporter.report(.storageError, "The SDK's state couldn't be read, so the deletion wasn't saved")
+      return DeletionWaiter(answered: .refused)
     }
-    guard saved != nil else { return nil }
+    if !pending && store.updateSaved({ (state: State) -> Void in state.deletion = PendingDeletion(externalId: state.externalId) }) == nil {
+      // The store reported the failed save; the deletion mustn't stay in memory alone.
+      store.update { $0.deletion = nil }
+      return DeletionWaiter(answered: .refused)
+    }
     if heldCalls == nil { heldCalls = [] }
     return engine.deletionRequested()
   }

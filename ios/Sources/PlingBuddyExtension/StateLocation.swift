@@ -96,21 +96,27 @@ public struct EventCredentials: Equatable {
   public let baseUrl: String
   public let installationId: String
   public let installationSecret: String
+  /// Whether a deletion of the installation's recipient is pending. Events are
+  /// then stamped with the installation but not sent: nothing may reach the
+  /// backend under it after the delete, and once it's deleted, the stamp marks
+  /// them as another installation's, to remove.
+  public let deletionPending: Bool
 
-  public init(applicationId: String, baseUrl: String, installationId: String, installationSecret: String) {
+  /// Creates the credentials of an accepted installation of the application
+  /// `applicationId` on the service at `baseUrl`.
+  public init(applicationId: String, baseUrl: String, installationId: String, installationSecret: String, deletionPending: Bool = false) {
     self.applicationId = applicationId
     self.baseUrl = baseUrl
     self.installationId = installationId
     self.installationSecret = installationSecret
+    self.deletionPending = deletionPending
   }
 
-  /// The credentials in `state`, or nil while its installation was never
-  /// accepted, or while its recipient's deletion is pending: nothing may reach
-  /// the backend under it after the delete.
+  /// The credentials in `state`, or nil while its installation was never accepted.
   public static func from(_ state: State?) -> EventCredentials? {
-    guard let state, state.isAccepted, state.deletion == nil else { return nil }
+    guard let state, state.isAccepted else { return nil }
     return EventCredentials(
       applicationId: state.applicationId, baseUrl: state.baseUrl, installationId: state.installationId,
-      installationSecret: state.installationSecret)
+      installationSecret: state.installationSecret, deletionPending: state.deletion != nil)
   }
 }

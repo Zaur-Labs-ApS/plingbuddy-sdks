@@ -193,7 +193,7 @@ internal class EventReporter(
          * don't call it on the main thread.
          */
         fun send() {
-            if (credentials == null || events.isEmpty()) return
+            if (credentials == null || credentials.deletionPending || events.isEmpty()) return
             // Sent even if some couldn't be queued: one try is better than none.
             val outcome = sender.send(credentials, endpoint, events)
             if (outcome != SendOutcome.KEPT && names.isNotEmpty()) queue.remove(names)

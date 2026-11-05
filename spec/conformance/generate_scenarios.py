@@ -1569,6 +1569,24 @@ files["deletion"] = [
         given={"state": DELETED_USER},
     ),
     scenario(
+        "the-new-installation-keeps-waiting-when-the-app-passes-nothing-new",
+        "Only a change from the app ends the wait for the foreground: a background start whose initialize passes what the device already has sends nothing.",
+        [
+            call("initialize"),
+            call("deleteRecipient"),
+            {"lifecycle": "relaunch", "inForeground": False},
+            call("initialize", deviceProperties={}),
+            {"expect": {"putCount": 1}},
+            {"lifecycle": "foreground"},
+        ],
+        {
+            "puts": [put(2, installation=1), put(1, installation=2, installation_secret="<secret 2>", external_id=None, device_properties={})],
+            "deletes": [delete(authorization=None)],
+            "results": {"1": "deleted"},
+        },
+        given={"state": accepted_state()},
+    ),
+    scenario(
         "an-anonymous-recipient-is-deleted-without-a-token",
         "An anonymous user's deletion needs no identity token, and a 404, which a retry of a delete that went through also gets, counts as deleted.",
         [call("initialize"), call("deleteRecipient")],
@@ -1696,13 +1714,13 @@ files["deletion"] = [
     ),
     scenario(
         "events-wait-while-a-delete-is-pending-and-go-after-a-refusal",
-        "While a deletion is pending no event is sent, and the one-shot reporters only queue, so nothing reaches the backend under the installation after its delete; a refused deletion sends them as usual.",
+        "While a deletion is pending no event is sent, and the one-shot reporters only queue, stamped with the installation, so nothing reaches the backend under it after its delete; a refused deletion sends them as usual.",
         [
             call("initialize"),
             {"backend": {"answers": [answer("delete", 400, body={"installation_secret": ["Invalid."]}, hold=True)]}},
             call("deleteRecipient"),
             {"queue": {"endpoint": "notifications", "event": notification_event()}},
-            {"expect": {"events": [events("devices", types=["app_opened"])], "queue": [{"endpoint": "notifications", "installation": None, "type": "received"}]}},
+            {"expect": {"events": [events("devices", types=["app_opened"])], "queue": [{"endpoint": "notifications", "installation": "<installation 1>", "type": "received"}]}},
             {"release": True},
         ],
         {

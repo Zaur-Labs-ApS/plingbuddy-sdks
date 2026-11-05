@@ -53,7 +53,7 @@ final class QueuedEventSender {
   /// installation the events wait. Events stamped with another installation
   /// are removed unsent.
   private func round() async {
-    guard let credentials = store.read({ EventCredentials.from($0) }) ?? nil else { return }
+    guard let credentials = store.read({ EventCredentials.from($0) }) ?? nil, !credentials.deletionPending else { return }
     let pending = queue.pending()
     let stale = pending.filter { $0.installationId != nil && $0.installationId != credentials.installationId }
     if !stale.isEmpty { queue.remove(stale.map(\.name)) }

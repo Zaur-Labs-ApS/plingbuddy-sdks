@@ -63,6 +63,9 @@ extension State {
     markWholeRecordDirty()
   }
 
+  /// Whether the app gave the state something to send: a user, a change to the record or device properties.
+  var hasAppData: Bool { externalId != nil || record.isDirty || !deviceProperties.isEmpty }
+
   /// The backend deleted the recipient: forgets everything held for the user.
   /// A new installation that waits for the next foreground, no accepted
   /// values, anonymous, an empty record and no device properties.

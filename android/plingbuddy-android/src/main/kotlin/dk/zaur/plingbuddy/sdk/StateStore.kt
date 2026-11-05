@@ -191,21 +191,22 @@ internal class StateStore(
  * backend accepted, with its credentials and scope.
  *
  * @property baseUrl The service's root URL, with a trailing slash.
+ * @property deletionPending Whether a deletion of the installation's recipient
+ *   is pending. Events are then stamped with the installation but not sent:
+ *   nothing may reach the backend under it after the delete, and once it's
+ *   deleted, the stamp marks them as another installation's, to remove.
  */
 internal data class EventCredentials(
     val applicationId: String,
     val baseUrl: String,
     val installationId: String,
     val installationSecret: String,
+    val deletionPending: Boolean = false,
 ) {
     companion object {
-        /**
-         * The credentials in [state], or null while its installation was never
-         * accepted, or while its recipient's deletion is pending: nothing may
-         * reach the backend under it after the delete.
-         */
+        /** The credentials in [state], or null while its installation was never accepted. */
         fun from(state: State?): EventCredentials? =
-            if (state == null || !state.isAccepted || state.deletion != null) null
-            else EventCredentials(state.applicationId, state.baseUrl, state.installationId, state.installationSecret)
+            if (state == null || !state.isAccepted) null
+            else EventCredentials(state.applicationId, state.baseUrl, state.installationId, state.installationSecret, state.deletion != null)
     }
 }

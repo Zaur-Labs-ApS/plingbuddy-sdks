@@ -140,7 +140,6 @@ internal class Brain(
             validExternalId?.let(state::logIn)
             validRecipientData?.let { state.setRecipientData(it, onlyChanged = true) }
             validProperties?.let { state.deviceProperties = it }
-            if (validExternalId != null || validRecipientData != null || validProperties != null) state.awaitingForeground = false
             listOf(state.applicationId, state.baseUrl, state.externalId)
         } ?: return true
         if (before != after) engine.userChanged()
@@ -218,7 +217,6 @@ internal class Brain(
             val changed = store.update { state ->
                 val before = state.externalId
                 state.logIn(valid)
-                if (before != valid) state.awaitingForeground = false
                 before != valid
             }
             if (changed != null) {
@@ -230,20 +228,14 @@ internal class Brain(
 
     fun logout() {
         if (!isInitialized()) return
-        runOrDefer {
-            val changed = store.update { state -> state.logOut().also { if (it) state.awaitingForeground = false } }
-            if (changed == true) engine.loggedOut()
-        }
+        runOrDefer { if (store.update { it.logOut() } == true) engine.loggedOut() }
     }
 
     fun setRecipientData(recipientData: RecipientData) {
         if (!isInitialized()) return
         val valid = checked { ValidRecipientData.from(recipientData) } ?: return
         runOrDefer {
-            store.update { state ->
-                state.setRecipientData(valid, onlyChanged = false)
-                state.awaitingForeground = false
-            }
+            store.update { it.setRecipientData(valid, onlyChanged = false) }
             engine.requestSync()
         }
     }
@@ -255,13 +247,7 @@ internal class Brain(
         if (!isInitialized()) return
         val valid = checked { DataRules.tags(tags) } ?: return
         runOrDefer {
-            val stored = checked {
-                store.update { state ->
-                    state.setTags(valid)
-                    state.awaitingForeground = false
-                } ?: Unit
-            }
-            if (stored != null) engine.requestSync()
+            if (checked { store.update { it.setTags(valid) } ?: Unit } != null) engine.requestSync()
         }
     }
 
@@ -269,10 +255,7 @@ internal class Brain(
         if (!isInitialized()) return
         val valid = checked { DataRules.tagKeys(keys) } ?: return
         runOrDefer {
-            store.update { state ->
-                state.removeTags(valid)
-                state.awaitingForeground = false
-            }
+            store.update { it.removeTags(valid) }
             engine.requestSync()
         }
     }
@@ -281,10 +264,7 @@ internal class Brain(
         if (!isInitialized()) return
         val valid = checked { DataRules.jsonObject("deviceProperties", properties) } ?: return
         runOrDefer {
-            store.update { state ->
-                state.deviceProperties = valid
-                state.awaitingForeground = false
-            }
+            store.update { it.deviceProperties = valid }
             engine.requestSync()
         }
     }
@@ -310,17 +290,27 @@ internal class Brain(
                 }
                 CompletableDeferred(DeletionOutcome.PENDING)
             } else {
-                requestDeletion() ?: CompletableDeferred(DeletionOutcome.REFUSED)
+                requestDeletion()
             }
         }
     }
 
     /**
      * With [operationLock] held: saves a deletion of the current user unless
-     * one is pending, and holds the calls after it. Null without a state.
+     * one is pending, and holds the calls after it. A deletion that can't be
+     * saved is refused, since a relaunch would lose it while the app waits.
      */
-    private fun requestDeletion(): Deferred<DeletionOutcome>? {
-        store.update { state -> if (state.deletion == null) state.deletion = PendingDeletion(state.externalId) } ?: return null
+    private fun requestDeletion(): Deferred<DeletionOutcome> {
+        val pending = store.read { it.deletion != null }
+        if (pending == null) {
+            reporter.report(ErrorCode.STORAGE_ERROR, "The SDK's state couldn't be read, so the deletion wasn't saved")
+            return CompletableDeferred(DeletionOutcome.REFUSED)
+        }
+        if (!pending && store.updateSaved { state -> state.deletion = PendingDeletion(state.externalId) } == null) {
+            // The store reported the failed save; the deletion mustn't stay in memory alone.
+            store.update { it.deletion = null }
+            return CompletableDeferred(DeletionOutcome.REFUSED)
+        }
         if (heldCalls == null) heldCalls = mutableListOf()
         return engine.deletionRequested()
     }
