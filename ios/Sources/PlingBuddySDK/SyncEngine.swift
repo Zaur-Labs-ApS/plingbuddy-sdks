@@ -127,12 +127,13 @@ final class SyncEngine {
   private var deletionWaiters: [(number: Int64, waiter: DeletionWaiter)] = []
   private var lastWaiterNumber: Int64 = 0
 
-  /// Runs the end of a pending deletion, deleted or refused: the brain runs it
-  /// under its operation lock and then applies the calls it held meanwhile, so
-  /// a `deleteRecipient` from another thread lands wholly before the end or
+  /// Runs the end of a pending deletion, deleted or refused, which answers
+  /// whether the deletion ended: the brain runs it under its operation lock
+  /// and, if it ended, applies the calls it held meanwhile, so a
+  /// `deleteRecipient` from another thread lands wholly before the end or
   /// wholly after it. Set once, by the brain that owns the engine; without
   /// one, the end runs alone.
-  var endDeletion: (@MainActor (_ end: () -> Void) -> Void)?
+  var endDeletion: (@MainActor (_ end: () -> Bool) -> Bool)?
 
   init(
     store: StateStore, queue: EventQueue, client: BackendClient, platform: DevicePlatform, clock: Clock,
@@ -280,7 +281,7 @@ final class SyncEngine {
       if locked({ stop }) != nil { return }
       guard let step = store.read({ deletionStep($0) }) else { return }
       if step == .refused {
-        deletionRefused()
+        guard deletionRefused() else { return }
         continue
       }
       if step == .delete {
@@ -340,8 +341,7 @@ final class SyncEngine {
       return deletionAnswered(result)
     case .refused(let code, let message):
       reporter.report(code, message)
-      deletionRefused()
-      return true
+      return deletionRefused()
     case .providerFailed:
       scheduleCatchUp(nil)
       return false
@@ -395,8 +395,7 @@ final class SyncEngine {
       scheduleCatchUp(nil)
       return false
     }
-    deletionRefused()
-    return true
+    return deletionRefused()
   }
 
   /// The backend deleted the recipient: the device forgets the user, and its
@@ -417,21 +416,40 @@ final class SyncEngine {
         failedCatchUps = 0
       }
       answerWaiters(.deleted)
+      return true
     }
   }
 
-  /// The deletion won't happen: it's dropped, and nothing else on the device changes.
+  /// The deletion won't happen: it's dropped, and nothing else on the device
+  /// changes. Answers whether the loop goes on. A drop that can't be saved
+  /// would leave the deletion pending in the file, to be sent after a relaunch
+  /// although the app heard `refused`, so it stays pending until the catch-up
+  /// drops it.
   @MainActor
-  private func deletionRefused() {
+  @discardableResult
+  private func deletionRefused() -> Bool {
     finishDeletion { [self] in
-      store.update { $0.deletion = nil }
-      answerWaiters(.refused)
+      var deletion: PendingDeletion?
+      let dropped =
+        store.updateSaved { (state: State) -> Void in
+          deletion = state.deletion
+          state.deletion = nil
+        } != nil
+      if dropped {
+        answerWaiters(.refused)
+      } else {
+        store.update { $0.deletion = deletion }
+        scheduleCatchUp(nil)
+      }
+      return dropped
     }
   }
 
   @MainActor
-  private func finishDeletion(_ end: () -> Void) {
-    if let endDeletion { endDeletion(end) } else { end() }
+  @discardableResult
+  private func finishDeletion(_ end: () -> Bool) -> Bool {
+    if let endDeletion { return endDeletion(end) }
+    return end()
   }
 
   @MainActor

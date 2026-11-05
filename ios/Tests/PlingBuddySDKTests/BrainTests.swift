@@ -134,6 +134,51 @@ final class BrainTests: XCTestCase {
     XCTAssertEqual(store.read { $0.externalId }, "user-2", "and is applied once it's loaded, not lost")
   }
 
+  func testARefusedDeletionThatCantBeSavedStaysPendingAndKeepsTheCallsMadeMeanwhileHeld() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("plingbuddy_tests.\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let activity = Activity()
+    let clock = FakeClock(start: Date(), activity: activity)
+    let backend = FakeBackend(activity: activity)
+    backend.addAnswers(
+      [
+        [
+          "request": "delete", "status": 403, "times": 2,
+          "body": ["error": "Identity verification required.", "error_code": "identity_verification_required"],
+        ]
+      ], placeholders: Placeholders())
+    let file = directory.appendingPathComponent("state.json")
+    let queue = EventQueue(directory: directory.appendingPathComponent("events", isDirectory: true), clock: { clock.now })
+    let store = StateStore(file: file, queue: queue, readAnchor: { "device-a" }, reportStorageError: { _ in })
+    let brain = Brain(
+      store: store, queue: queue, platform: FakePlatform(given: nil, clock: clock, activity: activity),
+      client: BackendClient(transport: backend, clock: clock), reporter: ErrorReporter(post: { $0() }), clock: clock)
+    brain.initialize(Configuration(applicationId: "app-1"), externalId: "user-1", recipientData: nil, deviceProperties: nil)
+    await settle(activity, clock)
+
+    let outcome = brain.deleteRecipient()
+    brain.login("user-2", identityToken: nil)
+    // A directory in the way of the temporary file makes every save fail, as a full disk would.
+    let blocker = file.appendingPathExtension("tmp")
+    try FileManager.default.createDirectory(at: blocker, withIntermediateDirectories: true)
+    try Data().write(to: blocker.appendingPathComponent("content"))
+    await settle(activity, clock)
+
+    let answered = await outcome.value
+    XCTAssertEqual(answered, .pending, "refused is only answered once the device saved it")
+    XCTAssertNotNil(StateFile.read(file)?.deletion, "the file still has the deletion pending")
+    let userTwoPut = { (request: FakeBackend.Recorded) in request.kind == "put" && request.body["external_id"] as? String == "user-2" }
+    XCTAssertFalse(backend.requests.contains(where: userTwoPut), "the login made meanwhile stays held")
+
+    // The store's cleanup of its temporary file may have removed it already.
+    try? FileManager.default.removeItem(at: blocker)
+    clock.set(milliseconds: clock.currentMilliseconds() + 31_000)
+    await settle(activity, clock)
+
+    XCTAssertNil(StateFile.read(file)?.deletion, "the catch-up drops the refused deletion once it can be saved")
+    XCTAssertTrue(backend.requests.contains(where: userTwoPut), "and applies the held login")
+  }
+
   private func settle(_ activity: Activity, _ clock: FakeClock) async {
     var quiet = 0
     while quiet < 60 {

@@ -3,23 +3,28 @@ package dk.zaur.plingbuddy.sdk
 import android.app.Application
 import dk.zaur.plingbuddy.sdk.conformance.FakeBackend
 import dk.zaur.plingbuddy.sdk.conformance.FakePlatform
+import dk.zaur.plingbuddy.sdk.conformance.Placeholders
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
+import org.json.JSONArray
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -171,5 +176,42 @@ internal class BrainTest {
         assertTrue(loginWaited, "the login waits while initialize is still loading the state")
         assertFalse(loggingIn.isAlive)
         assertEquals("user-2", store.read { it.externalId }, "and is applied once it's loaded, not lost")
+    }
+
+    @Test
+    fun aRefusedDeletionThatCantBeSavedStaysPendingAndKeepsTheCallsMadeMeanwhileHeld() {
+        val application: Application = RuntimeEnvironment.getApplication()
+        val scheduler = TestCoroutineScheduler()
+        val clock = { scheduler.currentTime }
+        val queue = EventQueue(application, clock = clock)
+        val reporter = ErrorReporter { it.run() }
+        val file = stateFile(application)
+        val store = StateStore(file, queue, { "device-a" }, reporter)
+        val backend = FakeBackend()
+        val refusal = """[{"request": "delete", "status": 403, "times": 2,
+            "body": {"error": "Identity verification required.", "error_code": "identity_verification_required"}}]"""
+        backend.addAnswers(JSONArray(refusal), Placeholders())
+        val scope = CoroutineScope(StandardTestDispatcher(scheduler) + SupervisorJob())
+        val brain = Brain(store, queue, FakePlatform(null), BackendClient(backend, clock), reporter, scope, clock)
+        brain.initialize(Configuration(applicationId = "app-1"), "user-1", null, null)
+        scheduler.runCurrent()
+
+        val outcome = brain.deleteRecipient()
+        brain.login("user-2", null)
+        // A directory in the way of the temporary file makes every save fail, as a full disk would.
+        val blocker = File(file.path + ".tmp").apply { mkdirs() }
+        File(blocker, "content").writeText("")
+        scheduler.runCurrent()
+
+        assertEquals(DeletionOutcome.PENDING, outcome.getCompleted(), "refused is only answered once the device saved it")
+        assertNotNull(StateStore.peek(file)?.deletion, "the file still has the deletion pending")
+        assertTrue(backend.requests.none { it.kind == "put" && it.body.optString("external_id") == "user-2" }, "the login made meanwhile stays held")
+
+        blocker.deleteRecursively()
+        scheduler.advanceTimeBy(31_000)
+        scheduler.runCurrent()
+
+        assertNull(StateStore.peek(file)?.deletion, "the catch-up drops the refused deletion once it can be saved")
+        assertTrue(backend.requests.any { it.kind == "put" && it.body.optString("external_id") == "user-2" }, "and applies the held login")
     }
 }

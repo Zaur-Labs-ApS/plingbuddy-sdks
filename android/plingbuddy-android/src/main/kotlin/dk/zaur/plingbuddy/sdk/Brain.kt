@@ -195,17 +195,19 @@ internal class Brain(
     }
 
     /**
-     * Ends a pending deletion with [end], which changes the state and answers
-     * the callers, then applies the calls held meanwhile, in order. All of it
+     * Ends a pending deletion with [end], which changes the state, answers
+     * the callers and answers whether the deletion ended; only then are the
+     * calls held meanwhile applied, in order. All of it
      * under [operationLock], the lock `deleteRecipient` saves a deletion
      * under, so a new deletion can't be saved in between and lose its held
      * calls or get this one's answer.
      */
-    private fun endDeletion(end: () -> Unit) = operationLock.withLock {
-        end()
-        val calls = heldCalls ?: return@withLock
+    private fun endDeletion(end: () -> Boolean): Boolean = operationLock.withLock {
+        if (!end()) return@withLock false
+        val calls = heldCalls ?: return@withLock true
         heldCalls = null
         calls.forEach { it() }
+        true
     }
 
     fun login(externalId: String, identityToken: String?) {

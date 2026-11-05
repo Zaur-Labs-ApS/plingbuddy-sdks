@@ -109,13 +109,14 @@ internal class SyncEngine(
     var identityTokenProvider: IdentityTokenProvider? = null
 
     /**
-     * Runs the end of a pending deletion, deleted or refused: the brain runs
-     * it under its operation lock and then applies the calls it held
-     * meanwhile, so a `deleteRecipient` from another thread lands wholly
-     * before the end or wholly after it. Without a brain, the end runs alone.
+     * Runs the end of a pending deletion, deleted or refused, which answers
+     * whether the deletion ended: the brain runs it under its operation lock
+     * and, if it ended, applies the calls it held meanwhile, so a
+     * `deleteRecipient` from another thread lands wholly before the end or
+     * wholly after it. Without a brain, the end runs alone.
      */
     @Volatile
-    var endDeletion: ((() -> Unit) -> Unit)? = null
+    var endDeletion: ((() -> Boolean) -> Boolean)? = null
 
     /**
      * The app called `deleteRecipient`, and the pending deletion is saved.
@@ -242,7 +243,7 @@ internal class SyncEngine(
             if (synchronized(lock) { stop } != null) return
             val step = store.read(::deletionStep) ?: return
             if (step == DeletionStep.REFUSED) {
-                deletionRefused()
+                if (!deletionRefused()) return
                 continue
             }
             if (step == DeletionStep.DELETE) {
@@ -301,7 +302,6 @@ internal class SyncEngine(
             is IdentitySend.Refused -> {
                 reporter.report(sent.code, sent.message)
                 deletionRefused()
-                true
             }
             IdentitySend.ProviderFailed -> {
                 scheduleCatchUp(null)
@@ -364,8 +364,7 @@ internal class SyncEngine(
                 return false
             }
         }
-        deletionRefused()
-        return true
+        return deletionRefused()
     }
 
     /**
@@ -386,15 +385,32 @@ internal class SyncEngine(
             failedCatchUps = 0
         }
         answerWaiters(DeletionOutcome.DELETED)
+        true
     }
 
-    /** The deletion won't happen: it's dropped, and nothing else on the device changes. */
-    private fun deletionRefused() = finishDeletion {
-        store.update { it.deletion = null }
-        answerWaiters(DeletionOutcome.REFUSED)
+    /**
+     * The deletion won't happen: it's dropped, and nothing else on the device
+     * changes. Answers whether the loop goes on. A drop that can't be saved
+     * would leave the deletion pending in the file, to be sent after a
+     * relaunch although the app heard `refused`, so it stays pending until the
+     * catch-up drops it.
+     */
+    private fun deletionRefused(): Boolean = finishDeletion {
+        var deletion: PendingDeletion? = null
+        val dropped = store.updateSaved { state ->
+            deletion = state.deletion
+            state.deletion = null
+        } != null
+        if (dropped) {
+            answerWaiters(DeletionOutcome.REFUSED)
+        } else {
+            store.update { it.deletion = deletion }
+            scheduleCatchUp(null)
+        }
+        dropped
     }
 
-    private fun finishDeletion(end: () -> Unit) = endDeletion?.invoke(end) ?: end()
+    private fun finishDeletion(end: () -> Boolean): Boolean = endDeletion?.invoke(end) ?: end()
 
     private suspend fun readFacts(): DeviceFacts? {
         val lastAcceptedToken = (store.read { arrayOf(it.lastAcceptedToken) } ?: return null).single()

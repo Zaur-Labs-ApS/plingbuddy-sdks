@@ -255,7 +255,7 @@ The backend deletes the recipient the installation is on **in the backend**. So 
 | `400 application_id`; another `400` or a `3xx` | `refused` with `invalid_application`; `request_refused`. |
 | A `401` or `403` without an identity `error_code`, a `429`, a network error, a timeout, a 5xx or anything else | `pending`, reported like the same answer to a `PUT`, and sent again by the catch-up. |
 
-- `refused` drops the pending deletion. The user and their data stay as they were, and the held calls are applied.
+- `refused` drops the pending deletion. The user and their data stay as they were, and the held calls are applied. It's only answered once the drop is saved: a drop that can't be saved (`storage_error`) would leave the deletion pending in the file, to be sent after a relaunch although the app heard `refused`. So the deletion stays pending, the answer is `pending`, the calls stay held, and the catch-up tries again.
 - A deletion restarts a stopped sync, as `initialize` does.
 - While it's pending, no events are sent: the retrying sender skips its rounds, and the one-shot reporters only queue (`spec/event-queue.md`). After `refused` they're sent as usual; after `deleted` they're gone with the queue.
 - A one-shot report that read the state before the deletion was saved can still be on its way when the delete goes out; on iOS it runs in the extension, another process, so nothing can wait for it. That race is accepted: the backend locks the installation's row for both requests, so the batch is stored before the delete (and deleted with the recipient) or answered `400` after it and dropped. An events request never creates or moves an installation.

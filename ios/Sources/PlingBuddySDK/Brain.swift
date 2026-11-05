@@ -46,7 +46,7 @@ final class Brain {
       deviceEvents: deviceEvents)
     engine.endDeletion = { [weak self] end in
       guard let self else { return end() }
-      self.endDeletion(end)
+      return self.endDeletion(end)
     }
   }
 
@@ -266,19 +266,21 @@ final class Brain {
     return engine.deletionRequested()
   }
 
-  /// Ends a pending deletion with `end`, which changes the state and answers
-  /// the callers, then applies the calls held meanwhile, in order. All of it
+  /// Ends a pending deletion with `end`, which changes the state, answers the
+  /// callers and answers whether the deletion ended; only then are the calls
+  /// held meanwhile applied, in order. All of it
   /// under `operationLock`, the lock `deleteRecipient` saves a deletion under,
   /// so a new deletion can't be saved in between and lose its held calls or
   /// get this one's answer.
   @MainActor
-  private func endDeletion(_ end: () -> Void) {
+  private func endDeletion(_ end: () -> Bool) -> Bool {
     operationLock.lock()
     defer { operationLock.unlock() }
-    end()
-    guard let calls = heldCalls else { return }
+    guard end() else { return false }
+    guard let calls = heldCalls else { return true }
     heldCalls = nil
     for call in calls { call() }
+    return true
   }
 
   /// Prompts, or offers the system Settings; answers whether notifications are allowed afterwards.
