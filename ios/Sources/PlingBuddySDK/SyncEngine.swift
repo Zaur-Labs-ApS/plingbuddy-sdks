@@ -405,7 +405,7 @@ final class SyncEngine {
   @MainActor
   private func deleted() {
     finishDeletion { [self] in
-      // Emptied first: killed in between, the deletion is still pending, and the next launch sends it again (404) and empties it again.
+      // Emptied first: killed in between, or if the reset can't be saved, the file still has the deletion pending, and the next launch sends it again (404) and empties it again.
       queue.clear()
       store.update { $0.forgetDeletedUser() }
       locked {

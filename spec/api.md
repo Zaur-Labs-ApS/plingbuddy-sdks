@@ -248,7 +248,7 @@ The backend deletes the recipient the installation is on **in the backend**. So 
 
 | Answer to the delete | What happens |
 |---|---|
-| `204`, or `404` (also what a retry of a delete that went through gets) | `deleted`. The queue is emptied, then the device forgets the user (*`deleteRecipient()`*). In that order, an app killed in between still has the deletion pending: the next launch sends it again, gets a `404`, and empties the queue again. The `404` doesn't count against the bound on new installations. |
+| `204`, or `404` (also what a retry of a delete that went through gets) | `deleted`. The queue is emptied, then the device forgets the user (*`deleteRecipient()`*). In that order, an app killed in between still has the deletion pending: the next launch sends it again, gets a `404`, and empties the queue again. A reset that can't be saved works the same way: it's reported as `storage_error` and holds in memory, while the file keeps the pending deletion, which stops events and `PUT`s under the old installation and is finished at the next launch. The answer is still `deleted`, since the backend did delete the recipient. The `404` doesn't count against the bound on new installations. |
 | `401 identity_token_expired`, `identity_token_required`, `identity_token_invalid` | The provider is asked once and the delete sent again, as for a `PUT`. A second refusal, or no token, is `refused` with `identity_setup_error`; a provider that fails leaves it `pending` for the catch-up. |
 | `403 identity_mismatch` | `refused` with `identity_mismatch`. |
 | `403 identity_verification_required` | `refused` with `identity_verification_required`: the user has an external id and the application doesn't verify identities, so nothing proves the caller is that user. |
