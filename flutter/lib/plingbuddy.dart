@@ -10,6 +10,7 @@ import 'src/types.dart';
 export 'src/types.dart'
     show
         Configuration,
+        DeletionOutcome,
         IdentityTokenProvider,
         NotificationPreference,
         PermissionStatus,
@@ -110,6 +111,26 @@ class PlingBuddy {
   /// isn't removed there.
   Future<void> setDeviceProperties(Map<String, Object?> properties) =>
       _send('setDeviceProperties', {'properties': properties});
+
+  /// Erases the current user's recipient on the service, with all their
+  /// devices, notifications and events, for the app's "delete my account". It
+  /// can't be undone. Once deleted, the device forgets the user and their
+  /// data, and is anonymous.
+  ///
+  /// The deletion is saved on the device and sent until the service answers
+  /// it for good, also after a relaunch. Calls made meanwhile are applied
+  /// after it. A signed-in user can only be deleted when the application
+  /// verifies identities; otherwise the answer is [DeletionOutcome.refused]
+  /// with `identity_verification_required`, and the app's backend has to
+  /// erase the user another way.
+  ///
+  /// Answers how the first attempt ended: [DeletionOutcome.deleted],
+  /// [DeletionOutcome.pending] (the SDK keeps trying) or
+  /// [DeletionOutcome.refused] (reported as an error).
+  Future<DeletionOutcome> deleteRecipient() async {
+    final outcome = await _send('deleteRecipient', const {});
+    return DeletionOutcome.values.asNameMap()[outcome] ?? DeletionOutcome.refused;
+  }
 
   /// Asks for notification permission and answers whether notifications are
   /// allowed afterwards.

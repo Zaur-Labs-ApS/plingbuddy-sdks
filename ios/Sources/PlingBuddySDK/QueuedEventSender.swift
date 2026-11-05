@@ -14,6 +14,7 @@ final class QueuedEventSender {
   private let reporter: ErrorReporter
   private var running = false
   private var again = false
+  private var rounds: Task<Void, Never>?
   private var retryTask: Task<Void, Never>?
 
   init(store: StateStore, queue: EventQueue, client: BackendClient, clock: Clock, reporter: ErrorReporter) {
@@ -30,7 +31,7 @@ final class QueuedEventSender {
       return
     }
     running = true
-    Task { @MainActor in
+    rounds = Task { @MainActor in
       repeat {
         again = false
         await round()
@@ -39,12 +40,20 @@ final class QueuedEventSender {
     }
   }
 
+  /// Waits until the rounds running now are done, so their requests got an
+  /// answer. A round that starts while a deletion is pending sends nothing, so
+  /// the recipient's delete can follow.
+  func awaitRunningRounds() async {
+    guard running, let rounds else { return }
+    await rounds.value
+  }
+
   /// Sends every queued event of the accepted installation, per endpoint,
   /// notifications first, in batches of at most 100. Without an accepted
   /// installation the events wait. Events stamped with another installation
   /// are removed unsent.
   private func round() async {
-    guard let credentials = store.read({ EventCredentials.from($0) }) ?? nil else { return }
+    guard let credentials = store.read({ EventCredentials.from($0) }) ?? nil, !credentials.deletionPending else { return }
     let pending = queue.pending()
     let stale = pending.filter { $0.installationId != nil && $0.installationId != credentials.installationId }
     if !stale.isEmpty { queue.remove(stale.map(\.name)) }

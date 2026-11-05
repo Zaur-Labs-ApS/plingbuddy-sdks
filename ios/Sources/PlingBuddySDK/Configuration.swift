@@ -81,6 +81,16 @@ public enum NotificationPreference: String {
   case required
 }
 
+/// How `PlingBuddy.deleteRecipient()`'s first attempt ended.
+public enum DeletionOutcome: String {
+  /// The service erased the user's recipient, and the device forgot the user.
+  case deleted
+  /// It couldn't be done yet, for example offline; the SDK keeps trying, also after a relaunch.
+  case pending
+  /// The service won't delete it, or the device couldn't save the request; the user and their data stay as they were, and the reported error says why.
+  case refused
+}
+
 /// Notification permission, as `PlingBuddy.permissionStatus()` reports it.
 public enum PermissionStatus: String {
   case granted

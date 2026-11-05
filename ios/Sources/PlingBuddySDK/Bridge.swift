@@ -12,6 +12,8 @@ protocol BridgeTarget: AnyObject {
   func setTags(_ tags: [String: Any])
   func removeTags(_ keys: [String])
   func setDeviceProperties(_ properties: [String: Any])
+  /// Saves the deletion before it returns, so a command after it is held; the outcome is awaited.
+  func deleteRecipient() -> DeletionWaiter
   func askForPermission(_ settingsPrompt: SettingsPrompt?) async -> Bool
   func permissionStatus() async -> PermissionStatus
   func pushToken() async -> String?
@@ -130,6 +132,9 @@ public final class Bridge {
       }
       let target = target
       Task { @MainActor in done(await target.askForPermission(prompt)) }
+    case "deleteRecipient":
+      let waiter = target.deleteRecipient()
+      Task { @MainActor in done(await waiter.value.rawValue) }
     case "permissionStatus":
       let target = target
       Task { @MainActor in done(await target.permissionStatus().rawValue) }

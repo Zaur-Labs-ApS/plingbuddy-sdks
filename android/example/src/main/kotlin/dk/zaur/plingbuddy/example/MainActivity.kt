@@ -34,6 +34,12 @@ class MainActivity : Activity() {
                 showStatus("Logged out")
             }
         }
+        val deleteRecipient = Button(this).apply {
+            text = "Delete recipient"
+            setOnClickListener {
+                PlingBuddy.deleteRecipient { outcome -> showStatus("Deletion: ${outcome.name.lowercase()}") }
+            }
+        }
         val askForPermission = Button(this).apply {
             text = "Ask for permission"
             setOnClickListener {
@@ -44,7 +50,7 @@ class MainActivity : Activity() {
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(48, 96, 48, 48)
-                listOf(status, externalId, signIn, logOut, askForPermission).forEach(::addView)
+                listOf(status, externalId, signIn, logOut, deleteRecipient, askForPermission).forEach(::addView)
             },
         )
         showStatus("Anonymous until you sign in")

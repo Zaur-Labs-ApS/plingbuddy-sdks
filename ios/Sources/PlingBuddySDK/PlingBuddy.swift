@@ -96,6 +96,28 @@ public enum PlingBuddy {
     await brainOrReport()?.pushToken()
   }
 
+  /// Erases the current user's recipient on the service, with all their
+  /// devices, notifications and events, for the app's "delete my account". It
+  /// can't be undone. Once deleted, the device forgets the user and their
+  /// data, and is anonymous.
+  ///
+  /// The deletion is saved on the device and sent until the service answers it
+  /// for good, also after a relaunch. Calls made meanwhile are applied after
+  /// it. A signed-in user can only be deleted when the application verifies
+  /// identities.
+  ///
+  /// - Returns: How the first attempt ended: `.deleted`, `.pending` (the SDK
+  ///   keeps trying) or `.refused` (reported to the error listener).
+  @MainActor
+  public static func deleteRecipient() async -> DeletionOutcome {
+    await requestDeletion().value
+  }
+
+  /// `deleteRecipient()` without waiting: the deletion is saved before it returns. For the bridge.
+  static func requestDeletion() -> DeletionWaiter {
+    brainOrReport()?.deleteRecipient() ?? DeletionWaiter(answered: .refused)
+  }
+
   /// Receives every error the SDK reports, on the main thread; nil removes the listener.
   public static func setErrorListener(_ listener: ((PlingBuddyError) -> Void)?) {
     reporter.listener = listener
@@ -235,6 +257,7 @@ final class PlingBuddyBridgeTarget: BridgeTarget {
   func setTags(_ tags: [String: Any]) { PlingBuddy.setTags(tags) }
   func removeTags(_ keys: [String]) { PlingBuddy.removeTags(keys) }
   func setDeviceProperties(_ properties: [String: Any]) { PlingBuddy.setDeviceProperties(properties) }
+  func deleteRecipient() -> DeletionWaiter { PlingBuddy.requestDeletion() }
   func askForPermission(_ settingsPrompt: SettingsPrompt?) async -> Bool { await PlingBuddy.askForPermission(settingsPrompt: settingsPrompt) }
   func permissionStatus() async -> PermissionStatus { await PlingBuddy.permissionStatus() }
   func pushToken() async -> String? { await PlingBuddy.pushToken() }

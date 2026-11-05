@@ -2,7 +2,9 @@ package dk.zaur.plingbuddy.sdk
 
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
@@ -13,7 +15,8 @@ import kotlin.concurrent.withLock
  * desired state, the sync engine and the event sender. One per process.
  *
  * Every operation returns as soon as its change is saved on the device, never
- * after a network call, and never throws: errors go to the [ErrorReporter].
+ * after a network call (except [deleteRecipient], which waits for its first
+ * attempt), and never throws: errors go to the [ErrorReporter].
  */
 internal class Brain(
     private val store: StateStore,
@@ -47,6 +50,20 @@ internal class Brain(
      * when the state still can't be read. Guarded by [operationLock].
      */
     private var deferredCalls: MutableList<() -> Boolean>? = null
+
+    /**
+     * The calls made while a deletion of the recipient is pending, applied in
+     * order once it ends, deleted or refused; null while none is pending.
+     * Nothing may reach the backend under the installation after the delete,
+     * so none of them may change the state before then. Guarded by
+     * [operationLock], so a call can't slip in between the deletion ending
+     * and the calls held before it.
+     */
+    private var heldCalls: MutableList<() -> Unit>? = null
+
+    init {
+        engine.endDeletion = ::endDeletion
+    }
 
     /**
      * Applies, in this order, [configuration] (a new scope resets the state),
@@ -97,6 +114,24 @@ internal class Brain(
             Log.i(TAG, "The SDK's state can't be read yet; nothing is sent until it can")
             return false
         }
+        // A deletion an earlier process saved holds the calls after it too.
+        if (heldCalls == null && store.read { it.deletion != null } == true) heldCalls = mutableListOf()
+        heldCalls?.let { held ->
+            // The deletion goes under the stored scope and user, so only that scope's configuration applies now:
+            // another scope's identity token provider would give tokens for another backend.
+            val sameScope = store.read { it.applicationId == applicationId && it.baseUrl == baseUrl } == true
+            if (sameScope) {
+                engine.identityTokenProvider = configuration.identityTokenProvider
+                store.update { state ->
+                    state.showNotificationsInForeground = configuration.showNotificationsInForeground
+                    state.fetchLocaleAndTimezone = configuration.fetchLocaleAndTimezone
+                }
+            }
+            held += { applyInitialize(configuration, applicationId, baseUrl, validExternalId, validRecipientData, validProperties) }
+            engine.initialized()
+            startLifecycle()
+            return true
+        }
         engine.identityTokenProvider = configuration.identityTokenProvider
         val before = store.read { listOf(it.applicationId, it.baseUrl, it.externalId) }
         val after = store.updateInScope(applicationId, baseUrl) { state ->
@@ -109,8 +144,12 @@ internal class Brain(
         } ?: return true
         if (before != after) engine.userChanged()
         engine.initialized()
-        if (lifecycleStarted.compareAndSet(false, true)) platform.startLifecycle(::onForeground, ::onBackground)
+        startLifecycle()
         return true
+    }
+
+    private fun startLifecycle() {
+        if (lifecycleStarted.compareAndSet(false, true)) platform.startLifecycle(::onForeground, ::onBackground)
     }
 
     /**
@@ -142,10 +181,32 @@ internal class Brain(
         deferredCalls = null
     }
 
-    /** Runs [change] now, or after the deferred calls while there are any. */
+    /** Runs [change] now, or after the deferred calls while there are any, or once a pending deletion ends. */
     private fun runOrDefer(change: () -> Unit) = operationLock.withLock {
         val calls = deferredCalls
-        if (calls != null) calls += { change(); true } else change()
+        if (calls != null) calls += { runOrHold(change); true } else runOrHold(change)
+    }
+
+    /** With [operationLock] held. */
+    private fun runOrHold(change: () -> Unit) {
+        val held = heldCalls
+        if (held != null) held += change else change()
+    }
+
+    /**
+     * Ends a pending deletion with [end], which changes the state, answers
+     * the callers and answers whether the deletion ended; only then are the
+     * calls held meanwhile applied, in order. All of it
+     * under [operationLock], the lock `deleteRecipient` saves a deletion
+     * under, so a new deletion can't be saved in between and lose its held
+     * calls or get this one's answer.
+     */
+    private fun endDeletion(end: () -> Boolean): Boolean = operationLock.withLock {
+        if (!end()) return@withLock false
+        val calls = heldCalls ?: return@withLock true
+        heldCalls = null
+        calls.forEach { it() }
+        true
     }
 
     fun login(externalId: String, identityToken: String?) {
@@ -206,6 +267,52 @@ internal class Brain(
             store.update { it.deviceProperties = valid }
             engine.requestSync()
         }
+    }
+
+    /**
+     * Erases the current user's recipient on the backend, with all their
+     * devices and history, then forgets the user on the device (`spec/api.md`,
+     * *`deleteRecipient()`*). The pending deletion is saved before this
+     * returns, so it's sent until the backend answers it for good, also after
+     * a relaunch, and calls made after this one are held until it ends.
+     * Answers the outcome of the first attempt, to await; a call while a
+     * deletion is pending joins it.
+     */
+    fun deleteRecipient(): Deferred<DeletionOutcome> {
+        if (!isInitialized()) return CompletableDeferred(DeletionOutcome.REFUSED)
+        return operationLock.withLock {
+            val calls = deferredCalls
+            if (calls != null) {
+                // The state can't be read yet: it's saved and sent once it can.
+                calls += {
+                    requestDeletion()
+                    true
+                }
+                CompletableDeferred(DeletionOutcome.PENDING)
+            } else {
+                requestDeletion()
+            }
+        }
+    }
+
+    /**
+     * With [operationLock] held: saves a deletion of the current user unless
+     * one is pending, and holds the calls after it. A deletion that can't be
+     * saved is refused, since a relaunch would lose it while the app waits.
+     */
+    private fun requestDeletion(): Deferred<DeletionOutcome> {
+        val pending = store.read { it.deletion != null }
+        if (pending == null) {
+            reporter.report(ErrorCode.STORAGE_ERROR, "The SDK's state couldn't be read, so the deletion wasn't saved")
+            return CompletableDeferred(DeletionOutcome.REFUSED)
+        }
+        if (!pending && store.updateSaved { state -> state.deletion = PendingDeletion(state.externalId) } == null) {
+            // The store reported the failed save; the deletion mustn't stay in memory alone.
+            store.update { it.deletion = null }
+            return CompletableDeferred(DeletionOutcome.REFUSED)
+        }
+        if (heldCalls == null) heldCalls = mutableListOf()
+        return engine.deletionRequested()
     }
 
     /** Prompts, or offers the system Settings; answers whether notifications are allowed afterwards. */

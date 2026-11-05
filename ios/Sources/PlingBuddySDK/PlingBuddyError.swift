@@ -31,6 +31,7 @@ enum ErrorCode: String {
   case setupError = "setup_error"
   case identitySetupError = "identity_setup_error"
   case identityMismatch = "identity_mismatch"
+  case identityVerificationRequired = "identity_verification_required"
   case storageError = "storage_error"
   case permissionError = "permission_error"
 

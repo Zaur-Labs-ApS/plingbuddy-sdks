@@ -10,8 +10,10 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.os.UserManagerCompat
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -135,6 +137,38 @@ object PlingBuddy {
     }
 
     /**
+     * Erases the current user's recipient on the service, with all their
+     * devices, notifications and events, for the app's "delete my account".
+     * It can't be undone. Once deleted, the device forgets the user and their
+     * data, and is anonymous.
+     *
+     * The deletion is saved on the device and sent until the service answers
+     * it for good, also after a relaunch. Calls made meanwhile are applied
+     * after it. A signed-in user can only be deleted when the application
+     * verifies identities.
+     *
+     * @return How the first attempt ended: [DeletionOutcome.DELETED],
+     *   [DeletionOutcome.PENDING] (the SDK keeps trying) or
+     *   [DeletionOutcome.REFUSED] (reported to the error listener).
+     */
+    suspend fun deleteRecipient(): DeletionOutcome = requestDeletion().await()
+
+    /** [deleteRecipient] without waiting: the deletion is saved before it returns. For the bridge. */
+    internal fun requestDeletion(): Deferred<DeletionOutcome> =
+        brainOrReport()?.deleteRecipient() ?: CompletableDeferred(DeletionOutcome.REFUSED)
+
+    /**
+     * [deleteRecipient] for callers without coroutines; [callback] runs on the
+     * main thread. The deletion is saved before this returns, so a call made
+     * right after it, such as [logout], is held until the deletion ends.
+     */
+    @JvmStatic
+    fun deleteRecipient(callback: (DeletionOutcome) -> Unit) {
+        val outcome = requestDeletion()
+        scope.launch { callback(outcome.await()) }
+    }
+
+    /**
      * Prompts for notification permission if Android still can, or offers the
      * system Settings when it was denied for good. Answers whether
      * notifications are allowed afterwards.
@@ -237,6 +271,7 @@ internal class PlingBuddyBridgeTarget(private val context: Context) : BridgeTarg
     override fun setTags(tags: Map<String, Any?>) = PlingBuddy.setTags(tags)
     override fun removeTags(keys: List<String>) = PlingBuddy.removeTags(keys)
     override fun setDeviceProperties(properties: Map<String, Any?>) = PlingBuddy.setDeviceProperties(properties)
+    override fun deleteRecipient() = PlingBuddy.requestDeletion()
     override suspend fun askForPermission(settingsPrompt: SettingsPrompt?) = PlingBuddy.askForPermission(settingsPrompt)
     override fun permissionStatus() = PlingBuddy.permissionStatus()
     override suspend fun pushToken() = PlingBuddy.pushToken()

@@ -5,6 +5,7 @@ A small app for trying the PlingBuddy Flutter SDK (`plingbuddy`) against PlingBu
 - It starts the SDK on launch, without an external id.
 - It asks for notification permission and shows the push token.
 - An "External id" field with "Sign in" and "Log out" buttons calls `login` and `logout`, which move the device between users.
+- "Delete recipient" calls `deleteRecipient` and shows how it ended: the service erases the user and their devices, and the device starts over anonymous.
 - The SDK never throws, so the screen shows what was asked for. Errors are printed in the debug console, and the SDK sends again by itself.
 
 ## Run it

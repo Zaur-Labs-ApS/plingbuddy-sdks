@@ -70,8 +70,24 @@ def put(revision=None, installation=1, absent=None, authorization="unchecked", u
     return entry
 
 
+def delete(installation=1, secret=None, authorization="unchecked"):
+    """An expected `delete-recipient` request in `then.deletes`.
+
+    installation: N for the `<installation N>` placeholder it must go to. secret: N for the `<secret N>` its body must carry, the same N
+    as the installation when None; the body must be exactly app-1's application id and that secret.
+    authorization: the expected identity token, None for no header; the default "unchecked" leaves the header unchecked.
+    """
+    entry = {
+        "installation": f"<installation {installation}>",
+        "body": {"application_id": APP, "installation_secret": f"<secret {secret or installation}>"},
+    }
+    if authorization != "unchecked":
+        entry["authorization"] = authorization
+    return entry
+
+
 def answer(request, status=None, times=None, body=None, headers=None, error=None, hold=None):
-    """A scripted backend answer in `given.backend.answers` or a `backend` step, for the next `times` (default 1) requests of kind `request` (`put`, `notifications`, `devices`).
+    """A scripted backend answer in `given.backend.answers` or a `backend` step, for the next `times` (default 1) requests of kind `request` (`put`, `delete`, `notifications`, `devices`).
 
     status and body: the answer, or error: a transport failure such as "timeout" instead. headers: response headers, such as Retry-After.
     hold: the request waits unanswered until a `release` step. Without status or error, the fake backend's model answers.
@@ -1490,6 +1506,286 @@ files["scope"] = [
         given={"state": accepted_state(baseUrl="https://example.com/push/")},
     ),
 ]
+
+DELETED_USER = accepted_state(externalId="user-x", recipient={"email": "x@example.com"}, deviceProperties={"theme": "dark"})
+
+
+def delete_refusal_scenario(name, rule, refusal, error):
+    """A deletion the backend refuses with `refusal`: reported as `error`, the user and their data stay, and a call held while it was pending is applied afterwards."""
+    return scenario(
+        name,
+        rule,
+        [
+            call("initialize", identityTokenProvider=["token-x"]),
+            {"together": [call("deleteRecipient"), call("setTags", tags={"plan": "pro"})]},
+        ],
+        {
+            "puts": [put(2, external_id="user-x"), put(3, external_id="user-x", recipient={"tags": {"plan": "pro"}})],
+            "deletes": [delete(authorization="token-x")],
+            "results": {"1.0": "refused"},
+            "errors": [{"code": error, "transient": False}],
+            "state": {"installationId": "<installation 1>", "externalId": "user-x", "accepted": True},
+        },
+        given={"state": DELETED_USER, "backend": {"answers": [refusal]}},
+    )
+
+
+def delete_transient_scenario(name, rule, failure, first_attempts, error):
+    """A deletion whose first attempt fails with `failure` (sent `first_attempts` times, in-call retries included): `pending`, reported as `error`, and deleted by the catch-up 30 s later."""
+    return scenario(
+        name,
+        rule,
+        [call("initialize"), call("deleteRecipient"), {"expect": {"deleteCount": first_attempts, "results": {"1": "pending"}}}, {"advance": 30000}],
+        {
+            "deleteCount": first_attempts + 1,
+            "putCount": 1,
+            "errors": [{"code": error, "transient": True}],
+            "state": {"installationId": "<installation 2>", "externalId": None, "accepted": False},
+        },
+        given={"state": accepted_state(), "backend": {"answers": [failure]}},
+    )
+
+
+files["deletion"] = [
+    scenario(
+        "a-delete-forgets-the-user-and-waits-for-the-next-foreground",
+        "deleteRecipient sends the installation's credentials and nothing else, answers deleted on a 204, and then the device forgets everything about the user: a new installation, anonymous, no record, no device properties and no queued events, sent only at the next foreground.",
+        [
+            call("initialize", identityTokenProvider=["token-x"]),
+            call("deleteRecipient"),
+            {"expect": {"putCount": 1, "queue": [], "results": {"1": "deleted"}, "state": {"installationId": "<installation 2>", "externalId": None, "accepted": False}}},
+            {"lifecycle": "foreground"},
+        ],
+        {
+            "puts": [
+                put(2, installation=1, external_id="user-x", device_properties={"theme": "dark"}),
+                put(1, installation=2, installation_secret="<secret 2>", external_id=None, absent=["recipient"], device_properties={}),
+            ],
+            "deletes": [delete(authorization="token-x")],
+            "events": [events("devices", installation=1, types=["app_opened"]), events("devices", installation=2, types=["app_opened"])],
+            "state": {"installationId": "<installation 2>", "externalId": None, "accepted": True},
+            "errors": [],
+        },
+        given={"state": DELETED_USER},
+    ),
+    scenario(
+        "the-new-installation-keeps-waiting-when-the-app-passes-nothing-new",
+        "Only a change from the app ends the wait for the foreground: a background start whose initialize passes what the device already has sends nothing.",
+        [
+            call("initialize"),
+            call("deleteRecipient"),
+            {"lifecycle": "relaunch", "inForeground": False},
+            call("initialize", deviceProperties={}),
+            {"expect": {"putCount": 1}},
+            {"lifecycle": "foreground"},
+        ],
+        {
+            "puts": [put(2, installation=1), put(1, installation=2, installation_secret="<secret 2>", external_id=None, device_properties={})],
+            "deletes": [delete(authorization=None)],
+            "results": {"1": "deleted"},
+        },
+        given={"state": accepted_state()},
+    ),
+    scenario(
+        "an-anonymous-recipient-is-deleted-without-a-token",
+        "An anonymous user's deletion needs no identity token, and a 404, which a retry of a delete that went through also gets, counts as deleted.",
+        [call("initialize"), call("deleteRecipient")],
+        {
+            "deletes": [delete(authorization=None)],
+            "results": {"1": "deleted"},
+            "state": {"installationId": "<installation 2>", "externalId": None},
+            "errors": [],
+        },
+        given={"state": accepted_state(), "backend": {"answers": [answer("delete", 404)]}},
+    ),
+    scenario(
+        "a-login-not-yet-sent-goes-before-the-delete",
+        "The backend deletes the recipient the device is on there, so a login it hasn't been sent yet goes first, and the delete then erases that user with their token.",
+        [call("initialize"), {"together": [call("login", externalId="user-x", identityToken="token-x"), call("deleteRecipient")]}],
+        {
+            "puts": [put(2, external_id=None), put(3, external_id="user-x", authorization="token-x")],
+            "deletes": [delete(authorization="token-x")],
+            "results": {"1.1": "deleted"},
+            "state": {"installationId": "<installation 2>", "externalId": None, "accepted": False},
+        },
+        given={"state": accepted_state()},
+    ),
+    scenario(
+        "calls-made-while-a-delete-is-pending-apply-after-it",
+        "Nothing goes out under the installation once its deletion is pending, so a later login can't move it to a user who'd be deleted instead: calls made meanwhile are applied once it's deleted, to the new installation.",
+        [
+            call("initialize"),
+            {"backend": {"answers": [answer("delete", hold=True)]}},
+            call("deleteRecipient"),
+            call("login", externalId="user-y"),
+            call("setTags", tags={"plan": "pro"}),
+            {"expect": {"putCount": 1, "deleteCount": 1}},
+            {"release": True},
+        ],
+        {
+            "puts": [put(2, installation=1), put(1, installation=2, installation_secret="<secret 2>", external_id="user-y", recipient={"tags": {"plan": "pro"}})],
+            "deletes": [delete(authorization=None)],
+            "results": {"2": "deleted"},
+            "state": {"installationId": "<installation 2>", "externalId": "user-y", "accepted": True},
+        },
+        given={"state": accepted_state()},
+    ),
+    scenario(
+        "a-delete-waits-for-the-events-already-on-their-way",
+        "No events batch may arrive after the delete, so a batch sent before the deletion was asked for gets its answer first.",
+        [
+            call("initialize"),
+            call("deleteRecipient"),
+            {"expect": {"deleteCount": 0}},
+            {"release": True},
+        ],
+        {
+            "events": [events("devices", types=["token_refreshed", "app_opened"])],
+            "deletes": [delete(authorization=None)],
+            "results": {"1": "deleted"},
+            "queue": [],
+        },
+        given={
+            "state": accepted_state(),
+            "queue": [queued("devices", "<installation 1>", device_event("token_refreshed"))],
+            "backend": {"answers": [answer("devices", hold=True)]},
+        },
+    ),
+    delete_refusal_scenario(
+        "a-user-without-identity-verification-cant-be-deleted",
+        "Without identity verification on, anyone knowing an external id could erase that user, so the backend refuses it: refused, reported as identity_verification_required, and the device keeps the user.",
+        answer("delete", 403, body={"error": "Identity verification required.", "error_code": "identity_verification_required"}),
+        "identity_verification_required",
+    ),
+    delete_refusal_scenario(
+        "a-delete-with-another-users-token-is-refused",
+        "A delete answered identity_mismatch is refused and reported, and the device keeps the user.",
+        answer("delete", 403, body={"error": "Identity refused.", "error_code": "identity_mismatch"}),
+        "identity_mismatch",
+    ),
+    delete_refusal_scenario(
+        "a-delete-the-backend-cant-take-is-refused",
+        "A 400 to the delete is an SDK bug: refused and reported as request_refused, and the device keeps the user.",
+        answer("delete", 400, body={"installation_secret": ["Invalid."]}),
+        "request_refused",
+    ),
+    scenario(
+        "an-expired-token-for-the-delete-asks-the-provider-once",
+        "A delete refused for an expired identity token asks the provider for a new one and sends the delete again.",
+        [call("initialize", identityTokenProvider=["token-a", "token-b"]), call("deleteRecipient")],
+        {
+            "deletes": [delete(authorization="token-a"), delete(authorization="token-b")],
+            "results": {"1": "deleted"},
+            "identityTokenRequests": ["user-x", "user-x"],
+            "errors": [],
+        },
+        given={"state": DELETED_USER, "backend": {"answers": [answer("delete", 401, body={"error": "Identity refused.", "error_code": "identity_token_expired"})]}},
+    ),
+    delete_transient_scenario(
+        "a-delete-the-service-fails-is-sent-again-by-the-catch-up",
+        "A 5xx to the delete answers pending, and the catch-up sends it again until it's deleted.",
+        answer("delete", 500),
+        1,
+        "server_error",
+    ),
+    delete_transient_scenario(
+        "a-rate-limited-delete-is-sent-again-after-its-wait",
+        "A 429 to the delete answers pending, and it's sent again after Retry-After.",
+        answer("delete", 429, headers={"Retry-After": "30"}),
+        1,
+        "rate_limited",
+    ),
+    scenario(
+        "a-pending-delete-is-sent-after-a-relaunch",
+        "A pending deletion is saved on the device, so the next process's initialize sends it, and the new installation then waits for the next foreground.",
+        [
+            call("initialize"),
+            call("deleteRecipient"),
+            {"lifecycle": "relaunch"},
+            call("initialize"),
+        ],
+        {
+            "deleteCount": 2,
+            "putCount": 1,
+            "results": {"1": "pending"},
+            "state": {"installationId": "<installation 2>", "accepted": False},
+        },
+        given={"state": accepted_state(), "backend": {"answers": [answer("delete", 500)]}},
+    ),
+    scenario(
+        "events-wait-while-a-delete-is-pending-and-go-after-a-refusal",
+        "While a deletion is pending no event is sent, and the one-shot reporters only queue, stamped with the installation, so nothing reaches the backend under it after its delete; a refused deletion sends them as usual.",
+        [
+            call("initialize"),
+            {"backend": {"answers": [answer("delete", 400, body={"installation_secret": ["Invalid."]}, hold=True)]}},
+            call("deleteRecipient"),
+            {"queue": {"endpoint": "notifications", "event": notification_event()}},
+            {"expect": {"events": [events("devices", types=["app_opened"])], "queue": [{"endpoint": "notifications", "installation": "<installation 1>", "type": "received"}]}},
+            {"release": True},
+        ],
+        {
+            "events": [events("devices", types=["app_opened"]), events("notifications", types=["received"])],
+            "queue": [],
+            "results": {"2": "refused"},
+            "errors": [{"code": "request_refused"}],
+        },
+        given={"state": accepted_state()},
+    ),
+    scenario(
+        "a-delete-empties-the-event-queue",
+        "The events waiting when the recipient is deleted are about the user it erased, so they're removed unsent.",
+        [
+            call("initialize"),
+            {"backend": {"answers": [answer("delete", hold=True)]}},
+            call("deleteRecipient"),
+            {"queue": {"endpoint": "notifications", "event": notification_event()}},
+            {"release": True},
+        ],
+        {"events": [events("devices", types=["app_opened"])], "queue": [], "results": {"2": "deleted"}},
+        given={"state": accepted_state()},
+    ),
+    scenario(
+        "a-refused-login-before-the-delete-refuses-it",
+        "When the backend refuses the login that had to go before the delete, the device never got on that user, so the deletion is refused rather than erasing the previous user.",
+        [
+            call("initialize"),
+            {"backend": {"answers": [answer("put", 400, body={"external_id": ["Invalid."]})]}},
+            {"together": [call("login", externalId="user-x"), call("deleteRecipient")]},
+        ],
+        {
+            "puts": [put(2, external_id=None), put(3, external_id="user-x")],
+            "deletes": [],
+            "results": {"2.1": "refused"},
+            "errors": [{"code": "external_id_refused"}],
+            "state": {"installationId": "<installation 1>", "externalId": None},
+        },
+        given={"state": accepted_state()},
+    ),
+    scenario(
+        "a-pending-delete-keeps-its-own-scopes-identity-provider",
+        "An initialize for another scope while a deletion is pending is held, its identity token provider too: the deletion's token comes from the provider of the backend it goes to.",
+        [
+            call("initialize", identityTokenProvider=["token-x", "token-y"]),
+            {"backend": {"answers": [answer("delete", 401, body={"error": "Identity refused.", "error_code": "identity_token_expired"}, hold=True)]}},
+            call("deleteRecipient"),
+            call("initialize", baseUrl="https://example.com/", identityTokenProvider=["token-other"]),
+            {"release": True},
+        ],
+        {
+            "deletes": [delete(authorization="token-x"), delete(authorization="token-y")],
+            "results": {"2": "deleted"},
+            "identityTokenRequests": ["user-x", "user-x"],
+        },
+        given={"state": DELETED_USER},
+    ),
+    scenario(
+        "a-delete-before-initialize-is-refused",
+        "deleteRecipient before initialize reports not_initialized, sends nothing and answers refused.",
+        [call("deleteRecipient")],
+        {"deletes": [], "results": {"0": "refused"}, "errors": [{"code": "not_initialized"}]},
+    ),
+]
+
 
 def write(output):
     """Writes one JSON file per topic into output and answers the scenario count."""

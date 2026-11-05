@@ -8,7 +8,7 @@ import Foundation
 /// (`spec/conformance/README.md`, *given.backend*).
 @MainActor
 final class FakeBackend: HttpTransport {
-  /// A request the SDK sent; `kind` is `put`, `notifications` or `devices`.
+  /// A request the SDK sent; `kind` is `put`, `delete`, `notifications` or `devices`.
   struct Recorded {
     let url: String
     let body: [String: Any]
@@ -16,12 +16,15 @@ final class FakeBackend: HttpTransport {
 
     var path: String { URL(string: url)?.path ?? url }
     var kind: String {
+      // URL.path drops the trailing slash.
+      if path.hasSuffix("/delete-recipient/") || path.hasSuffix("/delete-recipient") { return "delete" }
       if path.contains("/sdk/v1/installations/") { return "put" }
       return path.hasSuffix("/sdk/v1/events/notifications/") || path.hasSuffix("/sdk/v1/events/notifications") ? "notifications" : "devices"
     }
     var installationId: String? {
-      if kind == "put" {
-        return path.components(separatedBy: "/sdk/v1/installations/").last?.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+      if kind == "put" || kind == "delete" {
+        let rest = path.components(separatedBy: "/sdk/v1/installations/").last ?? ""
+        return rest.split(separator: "/").first.map(String.init)
       }
       return body["installation_id"] as? String
     }
@@ -55,7 +58,7 @@ final class FakeBackend: HttpTransport {
       self.times = times
       self.hold = hold
     }
-    func matches(_ kind: String) -> Bool { times > 0 && (request == kind || (request == "events" && kind != "put")) }
+    func matches(_ kind: String) -> Bool { times > 0 && (request == kind || (request == "events" && (kind == "notifications" || kind == "devices"))) }
   }
 
   private let activity: Activity
@@ -118,7 +121,20 @@ final class FakeBackend: HttpTransport {
       if let status = answer.status { return HttpResponse(status: status, body: answer.body, headers: answer.headers) }
     }
     activity.bump()
-    return recorded.kind == "put" ? installationModel(recorded) : eventsModel(recorded)
+    switch recorded.kind {
+    case "put": return installationModel(recorded)
+    case "delete": return deleteModel(recorded)
+    default: return eventsModel(recorded)
+    }
+  }
+
+  private func deleteModel(_ request: Recorded) -> HttpResponse {
+    let id = request.installationId ?? ""
+    guard let installation = installations[id], installation.secret == request.body["installation_secret"] as? String else {
+      return HttpResponse(status: 404, body: "{}")
+    }
+    installations[id] = nil
+    return HttpResponse(status: 204, body: "")
   }
 
   /// Suspends until `register`'s continuation is resumed or the task is cancelled.

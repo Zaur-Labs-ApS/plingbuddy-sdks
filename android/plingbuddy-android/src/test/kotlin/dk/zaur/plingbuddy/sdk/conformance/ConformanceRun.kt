@@ -170,6 +170,11 @@ internal class ConformanceRun(private val context: Context, private val scenario
             "askForPermission" -> pendingResults[key] = scope.async { brain.askForPermission(null) }
             "permissionStatus" -> results[key] = brain.permissionStatus().let { status -> if (status.name == "NOT_DETERMINED") "notDetermined" else status.name.lowercase() }
             "pushToken" -> pendingResults[key] = scope.async { brain.pushToken() }
+            "deleteRecipient" -> {
+                // Saved before the call returns, as when an app awaits it in a coroutine.
+                val outcome = brain.deleteRecipient()
+                pendingResults[key] = scope.async { outcome.await().wireName }
+            }
             else -> fail("Unknown operation $operation")
         }
     }
@@ -278,9 +283,12 @@ internal class ConformanceRun(private val context: Context, private val scenario
     private fun check(expected: JSONObject, where: String) {
         val name = "${scenario.getString("name")} ($where)"
         val puts = backend.requests.filter { it.kind == "put" }
-        val eventRequests = backend.requests.filter { it.kind != "put" }
+        val deletes = backend.requests.filter { it.kind == "delete" }
+        val eventRequests = backend.requests.filter { it.kind == "notifications" || it.kind == "devices" }
         expected.optJSONArray("puts")?.let { checkPuts(name, it, puts) }
         if (expected.has("putCount")) assertEquals(expected.getInt("putCount"), puts.size, "$name: putCount")
+        expected.optJSONArray("deletes")?.let { checkDeletes(name, it, deletes) }
+        if (expected.has("deleteCount")) assertEquals(expected.getInt("deleteCount"), deletes.size, "$name: deleteCount")
         expected.optJSONArray("events")?.let { checkEvents(name, it, eventRequests) }
         expected.optJSONObject("state")?.let { checkState(name, it) }
         expected.optJSONArray("queue")?.let { checkQueue(name, it) }
@@ -320,6 +328,21 @@ internal class ConformanceRun(private val context: Context, private val scenario
                 assertEquals(expectedHeader, request.headers["Authorization"], "$label: authorization")
             }
             if (entry.has("url")) assertEquals(placeholders.substitute(entry.getString("url")), request.url, "$label: url")
+        }
+    }
+
+    private fun checkDeletes(name: String, expected: JSONArray, actual: List<FakeBackend.Recorded>) {
+        assertEquals(expected.length(), actual.size, "$name: number of deletes; sent ${actual.map { it.url }}")
+        for (index in 0 until expected.length()) {
+            val entry = expected.getJSONObject(index)
+            val request = actual[index]
+            val label = "$name: delete $index ${request.body}"
+            if (entry.has("installation")) assertTrue(placeholders.match(entry.getString("installation"), request.installationId), "$label: installation")
+            entry.optJSONObject("body")?.let { body -> assertTrue(placeholders.matches(body, request.body), "$label: body should be $body") }
+            if (entry.has("authorization")) {
+                val expectedHeader = entry.optStringOrNull("authorization")?.let { "Bearer $it" }
+                assertEquals(expectedHeader, request.headers["Authorization"], "$label: authorization")
+            }
         }
     }
 

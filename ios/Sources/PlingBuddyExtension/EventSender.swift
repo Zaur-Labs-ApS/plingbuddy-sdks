@@ -137,7 +137,7 @@ public final class EventReporter {
   public func report(_ events: [[String: Any]], to endpoint: EventEndpoint, completion: @escaping () -> Void = {}) {
     let credentials = readCredentials()
     let names = events.compactMap { queue?.add(endpoint: endpoint, installationId: credentials?.installationId, event: $0) }
-    guard let credentials, !events.isEmpty else {
+    guard let credentials, !credentials.deletionPending, !events.isEmpty else {
       completion()
       return
     }

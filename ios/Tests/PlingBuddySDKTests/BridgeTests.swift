@@ -30,6 +30,10 @@ final class BridgeTests: XCTestCase {
     func setTags(_ tags: [String: Any]) { calls.append("setTags \(Json.text(tags))") }
     func removeTags(_ keys: [String]) { calls.append("removeTags \(keys)") }
     func setDeviceProperties(_ properties: [String: Any]) { calls.append("setDeviceProperties \(Json.text(properties))") }
+    func deleteRecipient() -> DeletionWaiter {
+      calls.append("deleteRecipient")
+      return DeletionWaiter(answered: .pending)
+    }
     func askForPermission(_ settingsPrompt: SettingsPrompt?) async -> Bool {
       calls.append("askForPermission \(settingsPrompt?.title ?? "nil")")
       return true
@@ -77,6 +81,7 @@ final class BridgeTests: XCTestCase {
       ("askForPermission", #"{"settingsPrompt": {"title": "Notifications"}}"#, "askForPermission Notifications", "true"),
       ("permissionStatus", "", "permissionStatus", #""provisional""#),
       ("pushToken", "{}", "pushToken", #""push-token""#),
+      ("deleteRecipient", "{}", "deleteRecipient", #""pending""#),
     ]
     for (command, arguments, expectedCall, result) in table {
       target.calls = []

@@ -116,6 +116,9 @@ The fake answers like the backend's installations API:
   - A sent `revision` below the stored one: `409 {"revision": <stored>}`.
   - A sent `revision` equal to both the stored one and `createdRevision`: `201`.
   - Otherwise the revision is stored and the answer is `204`.
+- **`POST sdk/v1/installations/<id>/delete-recipient/`:**
+  - An id that isn't a version 4 UUID, an unknown id or a wrong secret: `404`.
+  - Otherwise the installation is removed and the answer is `204`.
 - **`POST sdk/v1/events/<endpoint>/`:**
   - An unknown installation or a wrong secret: `400 {"installation_id": ["Installation not found."]}`.
   - No events, or more than 100: `400 {"events": ["…"]}`.
@@ -129,7 +132,7 @@ Fields:
   {"request": "put", "status": 400, "body": {"recipient": {"email": ["Enter a valid email address."]}}, "headers": {"Retry-After": "30"}, "times": 1}
   ```
 
-  - `request`: `put`, `events` (either endpoint), `notifications` or `devices`.
+  - `request`: `put`, `delete`, `events` (either events endpoint), `notifications` or `devices`.
   - `error`: instead of `status`, `"network"` for a network error, or `"timeout"` for a request that never answers (the 20 s timeout ends it).
   - `hold: true`: the request waits unanswered until a `release` step, then gets the answer. Without `status` or `error`, the model answers it on release.
   - A scripted answer with a `status` or `error` bypasses the model, so nothing is stored.
@@ -159,6 +162,8 @@ Every key is optional, and a missing key isn't checked. The keys are checked in 
 |---|---|
 | `puts` | **Every** `PUT` sent, in order, retries included. Each entry is `{"installation", "revision", "body", "absent", "authorization", "url"}`, all optional. `body` is compared key by key at the top level: each key given must be present and equal, and nested objects (`recipient`, `device_properties`) must be equal as a whole. `absent` lists top-level keys that must be missing. `authorization` is the bearer token, or null for no header. `url` is the full URL. |
 | `putCount` | How many `PUT`s were sent, retries included. |
+| `deletes` | **Every** `delete-recipient` request sent, in order, retries included. Each entry is `{"installation", "body", "authorization"}`, all optional; `body` must equal the request's body as a whole, and `authorization` is as for `puts`. |
+| `deleteCount` | How many `delete-recipient` requests were sent, retries included. |
 | `events` | **Every** event request, in order. Each is `{"endpoint", "installation", "types"}`: `types` lists the batch's `event_type`s, compared as a multiset, because events queued in the same millisecond have no order. Or `"count"` instead of `types` for big batches. |
 | `state` | Some logical fields of `given.state`: `applicationId`, `baseUrl`, `installationId`, `revision`, `accepted`, `externalId`, `lastPermission` and `lastAcceptedToken`. Both runners fail on any other, so add a field to both before a scenario uses it. |
 | `queue` | The events left in the queue, as `{"endpoint", "installation", "type"}`, compared as a multiset. `[]` means empty. |

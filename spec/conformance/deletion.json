@@ -1,0 +1,1425 @@
+{
+  "scenarios": [
+    {
+      "name": "a-delete-forgets-the-user-and-waits-for-the-next-foreground",
+      "rule": "deleteRecipient sends the installation's credentials and nothing else, answers deleted on a 204, and then the device forgets everything about the user: a new installation, anonymous, no record, no device properties and no queued events, sent only at the next foreground.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-x",
+          "recipient": {
+            "email": "x@example.com"
+          },
+          "deviceProperties": {
+            "theme": "dark"
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "identityTokenProvider": [
+              "token-x"
+            ]
+          }
+        },
+        {
+          "call": "deleteRecipient"
+        },
+        {
+          "expect": {
+            "putCount": 1,
+            "queue": [],
+            "results": {
+              "1": "deleted"
+            },
+            "state": {
+              "installationId": "<installation 2>",
+              "externalId": null,
+              "accepted": false
+            }
+          }
+        },
+        {
+          "lifecycle": "foreground"
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-x",
+              "device_properties": {
+                "theme": "dark"
+              }
+            }
+          },
+          {
+            "installation": "<installation 2>",
+            "revision": 1,
+            "body": {
+              "installation_secret": "<secret 2>",
+              "external_id": null,
+              "device_properties": {}
+            },
+            "absent": [
+              "recipient"
+            ]
+          }
+        ],
+        "deletes": [
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": "token-x"
+          }
+        ],
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_opened"
+            ]
+          },
+          {
+            "endpoint": "devices",
+            "installation": "<installation 2>",
+            "types": [
+              "app_opened"
+            ]
+          }
+        ],
+        "state": {
+          "installationId": "<installation 2>",
+          "externalId": null,
+          "accepted": true
+        },
+        "errors": []
+      }
+    },
+    {
+      "name": "the-new-installation-keeps-waiting-when-the-app-passes-nothing-new",
+      "rule": "Only a change from the app ends the wait for the foreground: a background start whose initialize passes what the device already has sends nothing.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "deleteRecipient"
+        },
+        {
+          "lifecycle": "relaunch",
+          "inForeground": false
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "deviceProperties": {}
+          }
+        },
+        {
+          "expect": {
+            "putCount": 1
+          }
+        },
+        {
+          "lifecycle": "foreground"
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2
+          },
+          {
+            "installation": "<installation 2>",
+            "revision": 1,
+            "body": {
+              "installation_secret": "<secret 2>",
+              "external_id": null,
+              "device_properties": {}
+            }
+          }
+        ],
+        "deletes": [
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": null
+          }
+        ],
+        "results": {
+          "1": "deleted"
+        }
+      }
+    },
+    {
+      "name": "an-anonymous-recipient-is-deleted-without-a-token",
+      "rule": "An anonymous user's deletion needs no identity token, and a 404, which a retry of a delete that went through also gets, counts as deleted.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        },
+        "backend": {
+          "answers": [
+            {
+              "request": "delete",
+              "status": 404
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "deleteRecipient"
+        }
+      ],
+      "then": {
+        "deletes": [
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": null
+          }
+        ],
+        "results": {
+          "1": "deleted"
+        },
+        "state": {
+          "installationId": "<installation 2>",
+          "externalId": null
+        },
+        "errors": []
+      }
+    },
+    {
+      "name": "a-login-not-yet-sent-goes-before-the-delete",
+      "rule": "The backend deletes the recipient the device is on there, so a login it hasn't been sent yet goes first, and the delete then erases that user with their token.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "together": [
+            {
+              "call": "login",
+              "arguments": {
+                "externalId": "user-x",
+                "identityToken": "token-x"
+              }
+            },
+            {
+              "call": "deleteRecipient"
+            }
+          ]
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": null
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": "user-x"
+            },
+            "authorization": "token-x"
+          }
+        ],
+        "deletes": [
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": "token-x"
+          }
+        ],
+        "results": {
+          "1.1": "deleted"
+        },
+        "state": {
+          "installationId": "<installation 2>",
+          "externalId": null,
+          "accepted": false
+        }
+      }
+    },
+    {
+      "name": "calls-made-while-a-delete-is-pending-apply-after-it",
+      "rule": "Nothing goes out under the installation once its deletion is pending, so a later login can't move it to a user who'd be deleted instead: calls made meanwhile are applied once it's deleted, to the new installation.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "backend": {
+            "answers": [
+              {
+                "request": "delete",
+                "hold": true
+              }
+            ]
+          }
+        },
+        {
+          "call": "deleteRecipient"
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-y"
+          }
+        },
+        {
+          "call": "setTags",
+          "arguments": {
+            "tags": {
+              "plan": "pro"
+            }
+          }
+        },
+        {
+          "expect": {
+            "putCount": 1,
+            "deleteCount": 1
+          }
+        },
+        {
+          "release": true
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2
+          },
+          {
+            "installation": "<installation 2>",
+            "revision": 1,
+            "body": {
+              "installation_secret": "<secret 2>",
+              "external_id": "user-y",
+              "recipient": {
+                "tags": {
+                  "plan": "pro"
+                }
+              }
+            }
+          }
+        ],
+        "deletes": [
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": null
+          }
+        ],
+        "results": {
+          "2": "deleted"
+        },
+        "state": {
+          "installationId": "<installation 2>",
+          "externalId": "user-y",
+          "accepted": true
+        }
+      }
+    },
+    {
+      "name": "a-delete-waits-for-the-events-already-on-their-way",
+      "rule": "No events batch may arrive after the delete, so a batch sent before the deletion was asked for gets its answer first.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        },
+        "queue": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "event": {
+              "event_type": "token_refreshed",
+              "occurred_at": "2026-10-01T09:00:00.000Z"
+            }
+          }
+        ],
+        "backend": {
+          "answers": [
+            {
+              "request": "devices",
+              "hold": true
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "deleteRecipient"
+        },
+        {
+          "expect": {
+            "deleteCount": 0
+          }
+        },
+        {
+          "release": true
+        }
+      ],
+      "then": {
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "token_refreshed",
+              "app_opened"
+            ]
+          }
+        ],
+        "deletes": [
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": null
+          }
+        ],
+        "results": {
+          "1": "deleted"
+        },
+        "queue": []
+      }
+    },
+    {
+      "name": "a-user-without-identity-verification-cant-be-deleted",
+      "rule": "Without identity verification on, anyone knowing an external id could erase that user, so the backend refuses it: refused, reported as identity_verification_required, and the device keeps the user.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-x",
+          "recipient": {
+            "email": "x@example.com"
+          },
+          "deviceProperties": {
+            "theme": "dark"
+          }
+        },
+        "backend": {
+          "answers": [
+            {
+              "request": "delete",
+              "status": 403,
+              "body": {
+                "error": "Identity verification required.",
+                "error_code": "identity_verification_required"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "identityTokenProvider": [
+              "token-x"
+            ]
+          }
+        },
+        {
+          "together": [
+            {
+              "call": "deleteRecipient"
+            },
+            {
+              "call": "setTags",
+              "arguments": {
+                "tags": {
+                  "plan": "pro"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-x"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": "user-x",
+              "recipient": {
+                "tags": {
+                  "plan": "pro"
+                }
+              }
+            }
+          }
+        ],
+        "deletes": [
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": "token-x"
+          }
+        ],
+        "results": {
+          "1.0": "refused"
+        },
+        "errors": [
+          {
+            "code": "identity_verification_required",
+            "transient": false
+          }
+        ],
+        "state": {
+          "installationId": "<installation 1>",
+          "externalId": "user-x",
+          "accepted": true
+        }
+      }
+    },
+    {
+      "name": "a-delete-with-another-users-token-is-refused",
+      "rule": "A delete answered identity_mismatch is refused and reported, and the device keeps the user.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-x",
+          "recipient": {
+            "email": "x@example.com"
+          },
+          "deviceProperties": {
+            "theme": "dark"
+          }
+        },
+        "backend": {
+          "answers": [
+            {
+              "request": "delete",
+              "status": 403,
+              "body": {
+                "error": "Identity refused.",
+                "error_code": "identity_mismatch"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "identityTokenProvider": [
+              "token-x"
+            ]
+          }
+        },
+        {
+          "together": [
+            {
+              "call": "deleteRecipient"
+            },
+            {
+              "call": "setTags",
+              "arguments": {
+                "tags": {
+                  "plan": "pro"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-x"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": "user-x",
+              "recipient": {
+                "tags": {
+                  "plan": "pro"
+                }
+              }
+            }
+          }
+        ],
+        "deletes": [
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": "token-x"
+          }
+        ],
+        "results": {
+          "1.0": "refused"
+        },
+        "errors": [
+          {
+            "code": "identity_mismatch",
+            "transient": false
+          }
+        ],
+        "state": {
+          "installationId": "<installation 1>",
+          "externalId": "user-x",
+          "accepted": true
+        }
+      }
+    },
+    {
+      "name": "a-delete-the-backend-cant-take-is-refused",
+      "rule": "A 400 to the delete is an SDK bug: refused and reported as request_refused, and the device keeps the user.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-x",
+          "recipient": {
+            "email": "x@example.com"
+          },
+          "deviceProperties": {
+            "theme": "dark"
+          }
+        },
+        "backend": {
+          "answers": [
+            {
+              "request": "delete",
+              "status": 400,
+              "body": {
+                "installation_secret": [
+                  "Invalid."
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "identityTokenProvider": [
+              "token-x"
+            ]
+          }
+        },
+        {
+          "together": [
+            {
+              "call": "deleteRecipient"
+            },
+            {
+              "call": "setTags",
+              "arguments": {
+                "tags": {
+                  "plan": "pro"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-x"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": "user-x",
+              "recipient": {
+                "tags": {
+                  "plan": "pro"
+                }
+              }
+            }
+          }
+        ],
+        "deletes": [
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": "token-x"
+          }
+        ],
+        "results": {
+          "1.0": "refused"
+        },
+        "errors": [
+          {
+            "code": "request_refused",
+            "transient": false
+          }
+        ],
+        "state": {
+          "installationId": "<installation 1>",
+          "externalId": "user-x",
+          "accepted": true
+        }
+      }
+    },
+    {
+      "name": "an-expired-token-for-the-delete-asks-the-provider-once",
+      "rule": "A delete refused for an expired identity token asks the provider for a new one and sends the delete again.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-x",
+          "recipient": {
+            "email": "x@example.com"
+          },
+          "deviceProperties": {
+            "theme": "dark"
+          }
+        },
+        "backend": {
+          "answers": [
+            {
+              "request": "delete",
+              "status": 401,
+              "body": {
+                "error": "Identity refused.",
+                "error_code": "identity_token_expired"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "identityTokenProvider": [
+              "token-a",
+              "token-b"
+            ]
+          }
+        },
+        {
+          "call": "deleteRecipient"
+        }
+      ],
+      "then": {
+        "deletes": [
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": "token-a"
+          },
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": "token-b"
+          }
+        ],
+        "results": {
+          "1": "deleted"
+        },
+        "identityTokenRequests": [
+          "user-x",
+          "user-x"
+        ],
+        "errors": []
+      }
+    },
+    {
+      "name": "a-delete-the-service-fails-is-sent-again-by-the-catch-up",
+      "rule": "A 5xx to the delete answers pending, and the catch-up sends it again until it's deleted.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        },
+        "backend": {
+          "answers": [
+            {
+              "request": "delete",
+              "status": 500
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "deleteRecipient"
+        },
+        {
+          "expect": {
+            "deleteCount": 1,
+            "results": {
+              "1": "pending"
+            }
+          }
+        },
+        {
+          "advance": 30000
+        }
+      ],
+      "then": {
+        "deleteCount": 2,
+        "putCount": 1,
+        "errors": [
+          {
+            "code": "server_error",
+            "transient": true
+          }
+        ],
+        "state": {
+          "installationId": "<installation 2>",
+          "externalId": null,
+          "accepted": false
+        }
+      }
+    },
+    {
+      "name": "a-rate-limited-delete-is-sent-again-after-its-wait",
+      "rule": "A 429 to the delete answers pending, and it's sent again after Retry-After.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        },
+        "backend": {
+          "answers": [
+            {
+              "request": "delete",
+              "status": 429,
+              "headers": {
+                "Retry-After": "30"
+              }
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "deleteRecipient"
+        },
+        {
+          "expect": {
+            "deleteCount": 1,
+            "results": {
+              "1": "pending"
+            }
+          }
+        },
+        {
+          "advance": 30000
+        }
+      ],
+      "then": {
+        "deleteCount": 2,
+        "putCount": 1,
+        "errors": [
+          {
+            "code": "rate_limited",
+            "transient": true
+          }
+        ],
+        "state": {
+          "installationId": "<installation 2>",
+          "externalId": null,
+          "accepted": false
+        }
+      }
+    },
+    {
+      "name": "a-pending-delete-is-sent-after-a-relaunch",
+      "rule": "A pending deletion is saved on the device, so the next process's initialize sends it, and the new installation then waits for the next foreground.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        },
+        "backend": {
+          "answers": [
+            {
+              "request": "delete",
+              "status": 500
+            }
+          ]
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "call": "deleteRecipient"
+        },
+        {
+          "lifecycle": "relaunch"
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "deleteCount": 2,
+        "putCount": 1,
+        "results": {
+          "1": "pending"
+        },
+        "state": {
+          "installationId": "<installation 2>",
+          "accepted": false
+        }
+      }
+    },
+    {
+      "name": "events-wait-while-a-delete-is-pending-and-go-after-a-refusal",
+      "rule": "While a deletion is pending no event is sent, and the one-shot reporters only queue, stamped with the installation, so nothing reaches the backend under it after its delete; a refused deletion sends them as usual.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "backend": {
+            "answers": [
+              {
+                "request": "delete",
+                "status": 400,
+                "body": {
+                  "installation_secret": [
+                    "Invalid."
+                  ]
+                },
+                "hold": true
+              }
+            ]
+          }
+        },
+        {
+          "call": "deleteRecipient"
+        },
+        {
+          "queue": {
+            "endpoint": "notifications",
+            "event": {
+              "notification_id": "6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+              "event_type": "received",
+              "occurred_at": "2026-10-01T09:00:00.000Z"
+            }
+          }
+        },
+        {
+          "expect": {
+            "events": [
+              {
+                "endpoint": "devices",
+                "installation": "<installation 1>",
+                "types": [
+                  "app_opened"
+                ]
+              }
+            ],
+            "queue": [
+              {
+                "endpoint": "notifications",
+                "installation": "<installation 1>",
+                "type": "received"
+              }
+            ]
+          }
+        },
+        {
+          "release": true
+        }
+      ],
+      "then": {
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_opened"
+            ]
+          },
+          {
+            "endpoint": "notifications",
+            "installation": "<installation 1>",
+            "types": [
+              "received"
+            ]
+          }
+        ],
+        "queue": [],
+        "results": {
+          "2": "refused"
+        },
+        "errors": [
+          {
+            "code": "request_refused"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-delete-empties-the-event-queue",
+      "rule": "The events waiting when the recipient is deleted are about the user it erased, so they're removed unsent.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "backend": {
+            "answers": [
+              {
+                "request": "delete",
+                "hold": true
+              }
+            ]
+          }
+        },
+        {
+          "call": "deleteRecipient"
+        },
+        {
+          "queue": {
+            "endpoint": "notifications",
+            "event": {
+              "notification_id": "6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+              "event_type": "received",
+              "occurred_at": "2026-10-01T09:00:00.000Z"
+            }
+          }
+        },
+        {
+          "release": true
+        }
+      ],
+      "then": {
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_opened"
+            ]
+          }
+        ],
+        "queue": [],
+        "results": {
+          "2": "deleted"
+        }
+      }
+    },
+    {
+      "name": "a-refused-login-before-the-delete-refuses-it",
+      "rule": "When the backend refuses the login that had to go before the delete, the device never got on that user, so the deletion is refused rather than erasing the previous user.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "backend": {
+            "answers": [
+              {
+                "request": "put",
+                "status": 400,
+                "body": {
+                  "external_id": [
+                    "Invalid."
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "together": [
+            {
+              "call": "login",
+              "arguments": {
+                "externalId": "user-x"
+              }
+            },
+            {
+              "call": "deleteRecipient"
+            }
+          ]
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": null
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": "user-x"
+            }
+          }
+        ],
+        "deletes": [],
+        "results": {
+          "2.1": "refused"
+        },
+        "errors": [
+          {
+            "code": "external_id_refused"
+          }
+        ],
+        "state": {
+          "installationId": "<installation 1>",
+          "externalId": null
+        }
+      }
+    },
+    {
+      "name": "a-pending-delete-keeps-its-own-scopes-identity-provider",
+      "rule": "An initialize for another scope while a deletion is pending is held, its identity token provider too: the deletion's token comes from the provider of the backend it goes to.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-x",
+          "recipient": {
+            "email": "x@example.com"
+          },
+          "deviceProperties": {
+            "theme": "dark"
+          }
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "identityTokenProvider": [
+              "token-x",
+              "token-y"
+            ]
+          }
+        },
+        {
+          "backend": {
+            "answers": [
+              {
+                "request": "delete",
+                "status": 401,
+                "body": {
+                  "error": "Identity refused.",
+                  "error_code": "identity_token_expired"
+                },
+                "hold": true
+              }
+            ]
+          }
+        },
+        {
+          "call": "deleteRecipient"
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1",
+            "baseUrl": "https://example.com/",
+            "identityTokenProvider": [
+              "token-other"
+            ]
+          }
+        },
+        {
+          "release": true
+        }
+      ],
+      "then": {
+        "deletes": [
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": "token-x"
+          },
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": "token-y"
+          }
+        ],
+        "results": {
+          "2": "deleted"
+        },
+        "identityTokenRequests": [
+          "user-x",
+          "user-x"
+        ]
+      }
+    },
+    {
+      "name": "a-delete-before-initialize-is-refused",
+      "rule": "deleteRecipient before initialize reports not_initialized, sends nothing and answers refused.",
+      "given": {},
+      "when": [
+        {
+          "call": "deleteRecipient"
+        }
+      ],
+      "then": {
+        "deletes": [],
+        "results": {
+          "0": "refused"
+        },
+        "errors": [
+          {
+            "code": "not_initialized"
+          }
+        ]
+      }
+    }
+  ]
+}

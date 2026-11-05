@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.BadParcelableException
 import android.os.Build
 import android.os.Looper
+import android.provider.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -191,6 +192,20 @@ internal class PlatformGlueTest {
 
         assertEquals(listOf("not_initialized"), errors)
         assertFalse(stateFile(application).exists())
+    }
+
+    @Test
+    fun aDeletionAskedForWithACallbackIsSavedBeforeTheNextCall() {
+        PlingBuddy.isMainProcess = { true }
+        Settings.Secure.putString(application.contentResolver, Settings.Secure.ANDROID_ID, "device-a")
+        PlingBuddy.initialize(application, Configuration("app-1"), externalId = "user-x")
+
+        PlingBuddy.deleteRecipient { }
+        PlingBuddy.logout()
+
+        val state = assertNotNull(StateStore.peek(stateFile(application)))
+        assertEquals(PendingDeletion("user-x"), state.deletion, "the signed-in user is the one deleted")
+        assertEquals("user-x", state.externalId, "the logout waits for the deletion")
     }
 
     /** Waits for the report thread, by queueing a task behind the reports. */

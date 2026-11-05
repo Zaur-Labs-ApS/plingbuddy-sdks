@@ -152,6 +152,10 @@ final class ConformanceRun {
     case "askForPermission": answer(key) { await brain.askForPermission(nil) }
     case "permissionStatus": answer(key) { await brain.permissionStatus().rawValue }
     case "pushToken": answer(key) { await brain.pushToken() }
+    case "deleteRecipient":
+      // Saved before the call returns, as when an app awaits it.
+      let waiter = brain.deleteRecipient()
+      answer(key) { await waiter.value.rawValue }
     default: fail("unknown operation \(String(describing: step["call"]))")
     }
   }
@@ -244,7 +248,8 @@ final class ConformanceRun {
   private func check(_ expected: [String: Any], where location: String) {
     let label = "(\(location))"
     let puts = backend.requests.filter { $0.kind == "put" }
-    let eventRequests = backend.requests.filter { $0.kind != "put" }
+    let deletes = backend.requests.filter { $0.kind == "delete" }
+    let eventRequests = backend.requests.filter { $0.kind == "notifications" || $0.kind == "devices" }
     if let expectedPuts = expected["puts"] as? [[String: Any]] {
       if expectedPuts.count != puts.count {
         fail("\(label) \(puts.count) PUTs sent, expected \(expectedPuts.count): \(puts.map { Json.text($0.body) })")
@@ -253,6 +258,22 @@ final class ConformanceRun {
       }
     }
     if let count = (expected["putCount"] as? NSNumber)?.intValue, count != puts.count { fail("\(label) putCount \(puts.count), expected \(count)") }
+    if let expectedDeletes = expected["deletes"] as? [[String: Any]] {
+      if expectedDeletes.count != deletes.count {
+        fail("\(label) \(deletes.count) deletes sent, expected \(expectedDeletes.count): \(deletes.map(\.url))")
+      } else {
+        for (index, (entry, request)) in zip(expectedDeletes, deletes).enumerated() {
+          let where_ = "\(label) delete \(index) \(Json.text(request.body))"
+          if let installation = entry["installation"] as? String, !placeholders.match(installation, request.installationId) { fail("\(where_): installation") }
+          if let body = entry["body"], !placeholders.matches(body, request.body) { fail("\(where_): body should be \(Json.text(body))") }
+          if entry.keys.contains("authorization") {
+            let expectedHeader = (entry["authorization"] as? String).map { "Bearer \($0)" }
+            if expectedHeader != request.headers["Authorization"] { fail("\(where_): authorization \(request.headers["Authorization"] ?? "nil")") }
+          }
+        }
+      }
+    }
+    if let count = (expected["deleteCount"] as? NSNumber)?.intValue, count != deletes.count { fail("\(label) deleteCount \(deletes.count), expected \(count)") }
     if let expectedEvents = expected["events"] as? [[String: Any]] {
       if expectedEvents.count != eventRequests.count {
         fail("\(label) \(eventRequests.count) event requests, expected \(expectedEvents.count): \(eventRequests.map { ($0.kind, types($0)) })")

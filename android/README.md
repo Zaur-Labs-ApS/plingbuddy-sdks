@@ -42,7 +42,7 @@ class App : Application() {
 
 - Leave out `baseUrl` for the production service. For staging, pass `baseUrl = PlingBuddy.STAGING_URL`.
 - `initialize` can be called again; each call replaces the whole configuration, so pass every setting again, `baseUrl` included. A configuration without it goes to production, which starts a new installation there.
-- Every call returns as soon as its change is saved on the device. The SDK sends it itself, combines changes made together into one request, and sends again later when the service can't be reached.
+- Every call returns as soon as its change is saved on the device, except `deleteRecipient`, which answers how its first attempt ended, and calls made while a deletion is pending, which wait in memory until it ends ([Deleting the user](#deleting-the-user)). The SDK sends it itself, combines changes made together into one request, and sends again later when the service can't be reached.
 - `initialize` only does something in the app's main process; in any other process it's ignored.
 
 Then ask for permission when the app wants to offer notifications:
@@ -99,6 +99,26 @@ PlingBuddy.setNotificationPreference(NotificationPreference.REQUIRED)
 - `RecipientData(notificationPreference = ...)` sets it too, also through `initialize`. But a preference passed to `initialize` is your choice for whoever is signed in at that launch, so it's sent again for the signed-in user at the next `initialize` after a login.
 - Signing in from anonymous doesn't send the device's choice, so a user who already exists keeps theirs. To apply the choice made before signing in, call `setNotificationPreference` again after `login`.
 - The SDK doesn't read the preference back from the service, so keep the value your settings screen shows yourself.
+
+### Deleting the user
+
+For your app's "delete my account" (GDPR's right to erasure, App Store guideline 5.1.1(v)), `deleteRecipient` erases the current user's recipient on the service: every device of theirs (this one and the others), the notifications sent to them and every event about them. It can't be undone.
+
+```kotlin
+when (PlingBuddy.deleteRecipient()) {
+    DeletionOutcome.DELETED -> showAccountDeleted()
+    DeletionOutcome.PENDING -> showDeletionPending()
+    DeletionOutcome.REFUSED -> showDeletionFailed()
+}
+```
+
+- It answers how the first attempt ended: `deleted` (the device then forgets the user and their data, and is anonymous), `pending` (it couldn't be sent yet, for example offline; the SDK keeps trying, also after a relaunch) or `refused` (the service won't delete it, or the device couldn't save the request; the user and their data stay as they were, the calls made meanwhile are applied, and the reported error says why).
+- `pending` doesn't promise the deletion will go through: a later attempt can still be refused, for example with `identity_verification_required`, and that's reported to the error listener. Show the user that the deletion is pending, not that it's done.
+- Before the device's first unlock after a restart, the SDK can't read its state yet: the call then answers `pending` and waits in memory until the unlock, so a restart before it loses the request.
+- **A signed-in user can only be deleted when the application verifies identities**, since otherwise anyone who knows the external id could erase that user. Without it, the answer is `refused` with `identity_verification_required`, and your backend has to erase the user another way. An anonymous user can always be deleted.
+- Calls made while the deletion is pending wait for it in memory and are applied after it. They aren't saved, so a relaunch before the deletion ends loses them; pass your user and data to `initialize` at every launch, as usual.
+- The user's other devices aren't told: they register again with their next update, still signed in if your app keeps them so. Sign the user out there yourself.
+- Erasing the user in your own backend is up to you; the SDK only erases what PlingBuddy holds.
 
 ### Errors
 
@@ -206,6 +226,8 @@ Android has no SDK privacy manifest, so this table is the source for your Data s
 ¹ The hosted notification service processes the data on the app's behalf, as a service provider, which Play doesn't count as sharing.
 
 ² They're the device's settings, not its physical location, so they aren't *Location → Approximate location*.
+
+Users can have this data deleted: [`deleteRecipient`](#deleting-the-user) erases it on the service, for the form's data deletion question.
 
 When a notification has a picture, the device downloads it from the picture's URL, so the server hosting the picture sees the device's IP address. Add the app-provided data you send. Firebase Cloud Messaging has its own data practices. Both PlingBuddy URLs use `https`, and the SDK refuses plain `http` except for a local development backend.
 

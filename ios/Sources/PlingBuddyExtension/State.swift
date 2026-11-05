@@ -72,6 +72,18 @@ public struct AcceptedValues: Equatable {
   }
 }
 
+/// A deletion of the recipient the app asked for, waiting to be sent
+/// (`spec/api.md`, *Deleting the recipient*).
+public struct PendingDeletion: Equatable {
+  /// The user it deletes, or nil for an anonymous one.
+  public let externalId: String?
+
+  /// Creates a pending deletion of the user `externalId`, or of an anonymous one when nil.
+  public init(externalId: String?) {
+    self.externalId = externalId
+  }
+}
+
 /// Everything the brain persists (`docs/design/native-brain.md` 4.1): the
 /// scope, the installation, the configuration, the desired state and what the
 /// backend accepted. The brain's `StateStore`, in `PlingBuddySDK`, changes it
@@ -104,6 +116,10 @@ public final class State {
   public var lastPermission: String?
   /// The last dirty mark handed out.
   public var nextMark: Int64 = 0
+  /// The deletion of the recipient waiting to be sent, or nil.
+  public var deletion: PendingDeletion?
+  /// After a deletion: the new installation isn't sent until the next foreground or a change.
+  public var awaitingForeground = false
 
   /// Creates a state for a new installation of the scope (`applicationId`, `baseUrl`), never accepted.
   public init(applicationId: String, baseUrl: String, installationId: String, installationSecret: String, anchor: String) {
@@ -167,6 +183,9 @@ public enum StateCodec {
     state.lastAcceptedToken = json["lastAcceptedToken"] as? String
     state.lastPermission = json["lastPermission"] as? String
     state.nextMark = nextMark
+    // Both are newer than the file format, so a file without them reads as no deletion.
+    if let deletion = json["deletion"] as? [String: Any] { state.deletion = PendingDeletion(externalId: deletion["externalId"] as? String) }
+    state.awaitingForeground = json["awaitingForeground"] as? Bool ?? false
     return state
   }
 
