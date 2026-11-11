@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'PlingBuddySDK'
-  s.version          = '0.1.0'
+  s.version          = '1.0.0'
   s.summary          = 'The PlingBuddy iOS SDK.'
   s.description      = <<-DESC
 Registers an iOS app's devices with PlingBuddy, the notification service

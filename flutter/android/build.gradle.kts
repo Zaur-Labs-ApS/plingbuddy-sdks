@@ -1,5 +1,5 @@
 group = "dk.zaur.plingbuddy"
-version = "1.0-SNAPSHOT"
+version = "1.0.0"
 
 buildscript {
     val kotlinVersion = "2.2.20"
@@ -79,7 +79,7 @@ dependencies {
     // The PlingBuddy Android SDK in ../../android. The host app's settings
     // include that build (includeBuild), which substitutes this dependency;
     // the example does. `api`, so apps can call the SDK's hooks themselves.
-    api("dk.zaur:plingbuddy-android:0.1.0")
+    api("dk.zaur:plingbuddy-android:1.0.0")
 
     testImplementation("org.jetbrains.kotlin:kotlin-test")
     testImplementation("org.mockito:mockito-core:5.20.0")
