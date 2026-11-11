@@ -1,6 +1,6 @@
-## 0.1.0
+## 1.0.0
 
-Unreleased.
+Released 2026-11-11.
 
 * The PlingBuddy iOS SDK: registers the device with PlingBuddy, the notification service hosted by Zaur Labs, keeps it in sync and reports what happens to the service's notifications. Its brain moved here from the Flutter plugin, which is now built on it. Two modules: `PlingBuddySDK` for the app and `PlingBuddyExtension` for its Notification Service Extension, as a Swift package (manifest at the repository root) and as CocoaPods pods.
 * Each install is an *installation* on the service, with an id and a secret made on the device and kept in one state file, in the App Group (or else Application Support), excluded from backup and readable after the first unlock. A copy on another phone, from a device-to-device transfer, is noticed and never used. Everything is sent through one idempotent `PUT /sdk/v1/installations/{id}/`.

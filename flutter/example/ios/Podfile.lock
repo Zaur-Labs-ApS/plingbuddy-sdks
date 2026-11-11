@@ -2,11 +2,11 @@ PODS:
   - Flutter (1.0.0)
   - integration_test (0.0.1):
     - Flutter
-  - plingbuddy (0.0.1):
+  - plingbuddy (1.0.0):
     - Flutter
     - PlingBuddySDK
-  - PlingBuddyExtension (0.1.0)
-  - PlingBuddySDK (0.1.0):
+  - PlingBuddyExtension (1.0.0)
+  - PlingBuddySDK (1.0.0):
     - PlingBuddyExtension
 
 DEPENDENCIES:
@@ -31,9 +31,9 @@ EXTERNAL SOURCES:
 SPEC CHECKSUMS:
   Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
   integration_test: 4a889634ef21a45d28d50d622cf412dc6d9f586e
-  plingbuddy: 33f576f9274f62391e9d37ef0dad5e71d27c3b9b
-  PlingBuddyExtension: 9009dea6ca2aa3aa600cbc5f61d1201ca6609d05
-  PlingBuddySDK: 747ddf130d8933866b3234c1a80f61098f0e219e
+  plingbuddy: 32302defe6e25168189a0d908395a5cd52831866
+  PlingBuddyExtension: d44ddad41cc91503645ddfa30fc8f89b164ece07
+  PlingBuddySDK: 1c1dc15f12dd4bb99bcd3e828ec392da03dedf44
 
 PODFILE CHECKSUM: 73361f612244f306b6d688c55209c0f7e1623b4b
 

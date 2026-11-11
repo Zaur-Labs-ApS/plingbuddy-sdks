@@ -1,6 +1,6 @@
-## 0.1.0
+## 1.0.0
 
-Unreleased.
+Released 2026-11-11.
 
 * The PlingBuddy Android SDK: registers the device with PlingBuddy, the notification service hosted by Zaur Labs, keeps it in sync, shows the service's notifications and reports what happens to them. Its brain moved here from the Flutter plugin, which is now built on it.
 * Each install is an *installation* on the service, with an id and a secret made on the device and kept in one state file in `noBackupFilesDir`, which backups and device transfers leave out; a copy that still reaches another phone is noticed and never used. Everything is sent through one idempotent `PUT /sdk/v1/installations/{id}/`.
