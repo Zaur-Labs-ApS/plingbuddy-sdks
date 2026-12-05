@@ -60,7 +60,7 @@ Your own backend makes the token after the user signed in there, and the app han
 
 It has no `aud` claim, and may name the signing key in its header as `kid`.
 
-Your backend signs it with the identity key's private key, which the dashboard gives you as a PEM file. In most languages it's a few lines with a common JWT library. Each example reads the key and your application id from environment variables and makes a token that's valid for 15 minutes:
+Your backend signs it with the identity key's private key, which the dashboard gives you as a PEM file. In most languages it's a few lines with a common JWT library. Each example reads the key and your application id from environment variables and makes a token whose `exp` is 15 minutes away; the service accepts it for 30 minutes after that (see below), so it's usable for up to 45 minutes:
 
 === "Node.js"
 
@@ -219,7 +219,7 @@ To set it up, open the application's **Identity verification** page in the dashb
 
 1. Generate a key. The dashboard shows its private key once, to download or copy; PlingBuddy keeps only the public half. Store the private key in your backend's secret store, never in the app.
 2. Have your backend sign a token for each signed-in user with it, and your app pass the tokens to the SDK (see your platform's *Users and data* page).
-3. Turn identity verification on, last: until then the service ignores the tokens, so you can ship the app first. It can't be turned on without a key.
+3. Turn identity verification on, last: until then the service ignores the tokens, so you can ship the app first. Wait until app versions that don't send tokens are no longer in use: once it's on, their signed-in users' calls are refused. It can't be turned on without a key.
 
 What the service checks:
 

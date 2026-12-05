@@ -24,7 +24,7 @@ All of it is linked to the recipient and never used for tracking. The events are
 
 **Provided by your app:** the external id, everything in `RecipientData` (email, country, language, time zone, metadata, notification preference), tags and device properties. You decide whether to send these, so you declare them. With `fetchLocaleAndTimezone: true` the country, language and time zone count as collected by the SDK instead.
 
-**Kept on the device:** the SDK's state (the installation id and its secret, the configuration, the user and the data waiting to be sent) is one file, in Android's no-backup directory, and on iOS in the App Group (or else Application Support) in a directory excluded from backup, readable after the first unlock. It's never in `UserDefaults`, the keychain or a backup. On iOS a device-to-device transfer can still copy it (Android's leaves the no-backup directory out), so the SDK notices a file made on another phone and starts a new installation, never using that phone's. Events wait in the same place until they're sent, for at most 30 days. On iOS the SDK also remembers which notifications it reported as shown. The installation's secret is a credential that only leaves the device in requests to the service, and isn't declared as collected data. The device id the SDK keeps to notice a state file copied from another phone (`ANDROID_ID`, `identifierForVendor`) is never sent, nor declared.
+**Kept on the device:** the SDK's state (the installation id and its secret, the configuration, the user and the data waiting to be sent) is one file, in Android's no-backup directory, and on iOS in the App Group (or else Application Support) in a directory excluded from backup, readable after the first unlock. It's never in `UserDefaults`, the keychain or a backup. A device-to-device transfer can still copy it, so the SDK notices a file made on another phone and starts a new installation, never using that phone's. Events wait in the same place until they're sent, for at most 30 days. On iOS the SDK also remembers which notifications it reported as shown. The installation's secret is a credential that only leaves the device in requests to the service, and isn't declared as collected data. The device id the SDK keeps to notice a state file copied from another phone (`ANDROID_ID`, `identifierForVendor`) is never sent, nor declared.
 
 ## App Store privacy details
 
@@ -65,7 +65,7 @@ Both PlingBuddy URLs use `https`, so the data is encrypted in transit; the SDK r
 
 - A device that can no longer get notifications (they were turned off, or Apple or Google refused its push token at a send, as they do once the app is uninstalled) is deleted 24 months after its last activity; one that can still get them is kept. A recipient left without devices is deleted 12 months after it was last seen.
 - Notifications sent are kept for 365 days, and events for 90 days.
-- [Deleting the user](deleting-the-user.md) erases their recipient right away; the service then keeps only a record of the deletion for 90 days.
+- [Deleting the user](deleting-the-user.md) erases their recipient once the deletion reaches the service (the call answers *deleted*; a *pending* one is sent later, and a *refused* one erases nothing); the service then keeps only a record of the deletion for 90 days.
 
 ## Your privacy policy
 

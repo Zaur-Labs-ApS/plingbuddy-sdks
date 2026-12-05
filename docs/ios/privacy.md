@@ -57,7 +57,7 @@ Both PlingBuddy URLs use `https`, so the data is encrypted in transit; the SDK r
 
 - A device that can no longer get notifications (they were turned off, or Apple or Google refused its push token at a send, as they do once the app is uninstalled) is deleted 24 months after its last activity; one that can still get them is kept. A recipient left without devices is deleted 12 months after it was last seen.
 - Notifications sent are kept for 365 days, and events for 90 days.
-- [Deleting the user](deleting-the-user.md) erases their recipient right away; the service then keeps only a record of the deletion for 90 days.
+- [Deleting the user](deleting-the-user.md) erases their recipient once the deletion reaches the service (the call answers *deleted*; a *pending* one is sent later, and a *refused* one erases nothing); the service then keeps only a record of the deletion for 90 days.
 
 ## Your privacy policy
 

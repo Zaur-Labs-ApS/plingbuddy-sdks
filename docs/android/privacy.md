@@ -50,7 +50,7 @@ Add the app-provided data you send, such as email or user id. Firebase Cloud Mes
 
 ## Kept on the device
 
-The SDK's state (the installation id and its secret, the configuration, the user and the data waiting to be sent) is one file in the app's no-backup directory, which cloud backup and device transfer leave out. Events wait in the same directory until they're sent, for at most 30 days.
+The SDK's state (the installation id and its secret, the configuration, the user and the data waiting to be sent) is one file in the app's no-backup directory, which cloud backup leaves out. If a device-to-device transfer copies it, the SDK notices a file made on another phone and starts a new installation, never using that phone's. Events wait in the same directory until they're sent, for at most 30 days.
 
 The installation's secret is a credential that never leaves the device except in requests to the service, and isn't declared as collected data. The device's `ANDROID_ID`, which the SDK keeps to notice a state file copied from another phone, is never sent, nor declared.
 
@@ -60,7 +60,7 @@ Both PlingBuddy URLs use `https`, so the data is encrypted in transit; the SDK r
 
 - A device that can no longer get notifications (they were turned off, or Apple or Google refused its push token at a send, as they do once the app is uninstalled) is deleted 24 months after its last activity; one that can still get them is kept. A recipient left without devices is deleted 12 months after it was last seen.
 - Notifications sent are kept for 365 days, and events for 90 days.
-- [Deleting the user](deleting-the-user.md) erases their recipient right away; the service then keeps only a record of the deletion for 90 days.
+- [Deleting the user](deleting-the-user.md) erases their recipient once the deletion reaches the service (the call answers *deleted*; a *pending* one is sent later, and a *refused* one erases nothing); the service then keeps only a record of the deletion for 90 days.
 
 ## Your privacy policy
 

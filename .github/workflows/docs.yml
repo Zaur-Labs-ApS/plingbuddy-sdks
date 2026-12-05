@@ -156,7 +156,10 @@ jobs:
               echo "::error::'$version' isn't a release version such as 1.2.0."
               exit 1
             fi
-            newest=$({ git tag --list | grep -E "$release_pattern"; echo "$version"; } | sort -V | tail -n 1)
+            # Releases published by a manual run may have no tag, so the ones
+            # already on gh-pages count too.
+            published=$(git show origin/gh-pages:versions.json 2>/dev/null | jq -r '.[].version' || true)
+            newest=$({ git tag --list; echo "$published"; echo "$version"; } | grep -E "$release_pattern" | sort -V | tail -n 1)
             [ "$newest" = "$version" ] && latest=true
           fi
           echo "Publishing $version (latest: $latest)."
