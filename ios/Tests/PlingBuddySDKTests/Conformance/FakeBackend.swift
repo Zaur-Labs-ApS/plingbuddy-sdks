@@ -116,11 +116,18 @@ final class FakeBackend: HttpTransport {
       switch answer.error {
       case "network": throw URLError(.notConnectedToInternet)
       case "timeout": try await wait { _ in }
+      case "committed_then_network":
+        _ = model(recorded)
+        throw URLError(.notConnectedToInternet)
       default: break
       }
       if let status = answer.status { return HttpResponse(status: status, body: answer.body, headers: answer.headers) }
     }
     activity.bump()
+    return model(recorded)
+  }
+
+  private func model(_ recorded: Recorded) -> HttpResponse {
     switch recorded.kind {
     case "put": return installationModel(recorded)
     case "delete": return deleteModel(recorded)

@@ -29,6 +29,8 @@ struct Snapshot {
   let deviceFilledFields: Set<String>
   /// Whether its installation was accepted before.
   let wasAccepted: Bool
+  /// Whether an earlier `PUT` was already unconfirmed when this one was taken.
+  let followedUnconfirmed: Bool
 }
 
 /// The answer to a `deleteRecipient` call: given once, to any number of
@@ -320,8 +322,10 @@ final class SyncEngine {
     guard let deletion = state.deletion else { return .noDeletion }
     // The backend refused the login, and the user reverted: the device never got on the user to delete.
     if state.externalId != deletion.externalId { return .refused }
-    // The backend deletes the recipient the device is on there, which must be the user to delete.
-    return state.accepted?.externalId != deletion.externalId ? .finishingPut : .delete
+    // The backend deletes the recipient the device is on there, which must be the user to delete. An
+    // unconfirmed PUT, such as a logout whose answer was lost, may have moved it off the accepted user.
+    let onDeletionUser = state.accepted?.externalId == deletion.externalId && !state.putUnconfirmed
+    return onDeletionUser ? .delete : .finishingPut
   }
 
   /// Sends the pending deletion with the installation's credentials, and the
@@ -483,6 +487,7 @@ final class SyncEngine {
     if state.awaitingForeground && state.accepted == nil && !state.hasAppData { return false }
     guard let accepted = state.accepted else { return true }
     return checkInDue
+      || state.putUnconfirmed
       || state.externalId != accepted.externalId
       || state.record.isDirty
       || Json.objectText(state.deviceProperties) != accepted.deviceProperties
@@ -548,7 +553,9 @@ final class SyncEngine {
 
   private func takeSnapshot(_ state: State, facts: DeviceFacts, refused: Set<String>) -> Snapshot {
     let candidate = recipientCandidate(state, facts: facts, refused: refused)
+    let followedUnconfirmed = state.putUnconfirmed
     state.revision += 1
+    state.putUnconfirmed = true
     var body: [String: Any] = [
       "application_id": state.applicationId,
       "installation_secret": state.installationSecret,
@@ -576,7 +583,8 @@ final class SyncEngine {
         deviceProperties: Json.objectText(state.deviceProperties), locale: candidate.deviceLocale),
       recipientFields: Set(candidate.recipient.keys),
       deviceFilledFields: Set(candidate.deviceLocale.keys),
-      wasAccepted: state.isAccepted)
+      wasAccepted: state.isAccepted,
+      followedUnconfirmed: followedUnconfirmed)
   }
 
   /// Sends `snapshot`, with the user's identity token when there's one, and
@@ -765,6 +773,7 @@ final class SyncEngine {
     let previousToken = store.update { state -> String? in
       let previous = state.lastAcceptedToken
       state.accepted = snapshot.accepted
+      state.putUnconfirmed = false
       if let token { state.lastAcceptedToken = token }
       state.record.accept(snapshot.carriedMarks)
       // The backend recreated an installation it had accepted before, so its recipient may lack the record.
@@ -794,6 +803,8 @@ final class SyncEngine {
 
   /// A 400 (`spec/api.md`, *Refusals*): a refused field never blocks the token, permission and check-in for good.
   private func refused(_ snapshot: Snapshot, response: HttpResponse, startedIn: Int64) -> Bool {
+    // Nothing of a refused PUT is stored, so only an earlier unanswered one can have moved the device.
+    store.update { $0.putUnconfirmed = snapshot.followedUnconfirmed }
     guard let body = Json.object(from: response.body) else {
       reporter.report(.requestRefused, "The service refused the request")
       stopSync(.untilInitialize, startedIn: startedIn)

@@ -224,6 +224,7 @@ extension StateCodec {
       "nextMark": state.nextMark,
       "deletion": state.deletion.map { ["externalId": $0.externalId ?? NSNull()] as [String: Any] } ?? NSNull(),
       "awaitingForeground": state.awaitingForeground,
+      "putUnconfirmed": state.putUnconfirmed,
     ]
     if let accepted = state.accepted {
       json["accepted"] = [
