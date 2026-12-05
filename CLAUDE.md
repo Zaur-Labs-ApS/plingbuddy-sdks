@@ -24,6 +24,13 @@ The user-facing docs for app developers are a static site, docs.plingbuddy.com, 
 - Build with `zensical build --strict` from the repo root, after `pip install -r docs/requirements.txt` in a virtualenv (`.venv/`, gitignored, like `site/` and `.cache/`); strict fails on broken links and anchors. Zensical builds an empty site inside the Claude Code sandbox without an error, so run it outside. `zensical serve` previews it.
 - `docs/requirements.txt` pins Zensical and the mike fork that works with it (squidfunk/mike, not on PyPI, so by commit SHA); bump them together and rebuild.
 
+Versions and publishing (`.github/workflows/docs.yml`):
+- The SDKs share one version and one release tag (`1.2.0`, no `v`). mike keeps each version as a folder on the `gh-pages` branch, with `versions.json` for the theme's version selector and a root `index.html` redirecting to `latest`, the default.
+- A pull request that touches the docs (`mkdocs.yml`, `docs/`, the SDK changelogs or the workflow) runs a strict build. A push to `main` publishes `next`, the unreleased docs, with a banner (`docs/overrides/main.html`) that every version other than `latest` shows. A release tag publishes that version and moves `latest` to it, unless a newer release exists (a patch to an older line). A manual run publishes the chosen ref as the version it's given: for a release whose tag predates the docs, as for 1.0.0, or to fix an old version's docs from a branch.
+- Not a required check, so it has a `paths` filter (tag pushes ignore it). The publish job is the repo's only one with `contents: write`; it checks out without stored credentials, so the docs' dependencies never see the token, and only the final step pushes, plainly: a push that lost a race to another publish is refused and is re-run, never forced. Runs for the same ref queue; tags and manual versions have groups of their own, so a push to `main` can't cancel a release's publish.
+- `latest` is a copied folder, not a symlink, because Cloudflare Pages doesn't follow symlinks.
+- Cloudflare Pages serves `gh-pages` through its Git integration (production branch `gh-pages`, no build command, output directory `/`, preview deployments off), with the custom domain docs.plingbuddy.com. That's set up in Cloudflare's dashboard, not in the repo.
+
 ## The backend
 
 PlingBuddy is a notification service that Zaur Labs hosts for applications; "the backend" below is its Django code. App owners don't run it: they get an application id from Zaur Labs, and user-facing docs must say so.
