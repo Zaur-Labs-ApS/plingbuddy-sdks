@@ -10,7 +10,7 @@ Before you install it, create your app's application in the PlingBuddy dashboard
 
 The SDK isn't published yet, so the app builds it from a checkout of the `plingbuddy-sdks` repository. Include its `android/` directory as a composite build and depend on `dk.zaur:plingbuddy-android`:
 
-```kotlin
+```kotlin title="Kotlin"
 // settings.gradle.kts
 includeBuild("path/to/plingbuddy-sdks/android")
 

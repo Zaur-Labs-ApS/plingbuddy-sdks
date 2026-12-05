@@ -2,7 +2,7 @@
 
 Nothing throws, so the SDK can't crash your app. Every call returns, and every error goes to the log under the tag `plingbuddy`, and to a listener:
 
-```kotlin
+```kotlin title="Kotlin"
 PlingBuddy.setErrorListener { error -> Log.w("app", "PlingBuddy ${error.code}: ${error.message}") }
 ```
 

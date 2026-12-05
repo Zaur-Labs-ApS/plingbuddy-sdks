@@ -2,7 +2,7 @@
 
 For your app's "delete my account" (GDPR's right to erasure), `deleteRecipient` erases the current user's recipient on the service: every device of theirs (this one and the others), the notifications sent to them and every event about them. It can't be undone.
 
-```kotlin
+```kotlin title="Kotlin"
 when (PlingBuddy.deleteRecipient()) {
     DeletionOutcome.DELETED -> showAccountDeleted()
     DeletionOutcome.PENDING -> showDeletionPending()

@@ -1,6 +1,6 @@
 # plingbuddy_example
 
-A small app for trying the PlingBuddy Flutter SDK (`plingbuddy`) against PlingBuddy, the notification service hosted by Zaur Labs.
+A small app for trying the PlingBuddy Flutter SDK (`plingbuddy`) against PlingBuddy, the hosted notification service.
 
 - It starts the SDK on launch, without an external id.
 - It asks for notification permission and shows the push token.

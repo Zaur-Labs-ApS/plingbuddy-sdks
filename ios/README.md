@@ -1,6 +1,6 @@
 # PlingBuddy iOS SDK
 
-Registers an iOS app's devices with PlingBuddy, the notification service hosted by Zaur Labs, keeps them in sync, and reports what happens to the service's notifications. App owners don't run the service: they create their application in the PlingBuddy dashboard and pass its application id to the SDK.
+Registers an iOS app's devices with PlingBuddy, the hosted notification service, keeps them in sync, and reports what happens to the service's notifications. App owners don't run the service: they create their application in the PlingBuddy dashboard and pass its application id to the SDK.
 
 The SDK is written in Swift and has no framework dependency. It needs iOS 15 or later. Framework SDKs (the Flutter plugin in `../flutter`) are built on top of it. It has two modules:
 - `PlingBuddySDK` for the app;

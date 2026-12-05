@@ -1,8 +1,8 @@
 # PlingBuddy SDKs
 
-PlingBuddy is the notification service hosted by Zaur Labs. Its SDKs register your app's devices with the service, keep them in sync, show the service's push notifications where the platform needs the app to, and report what happens to them, so the dashboard shows more than what was sent.
+PlingBuddy is a hosted notification service. Its SDKs register your app's devices with the service, keep them in sync, show the service's push notifications where the platform needs the app to, and report what happens to them, so the dashboard shows more than what was sent.
 
-You don't run the service yourself: you create an account and your app's application in the PlingBuddy dashboard, and the SDK needs nothing but its **application id** to start. [Getting started](getting-started.md) walks through it.
+It's hosted for you: you create an account and your app's application in the PlingBuddy dashboard, and the SDK needs nothing but its **application id** to start. [Getting started](getting-started.md) walks through it.
 
 ## Pick your platform
 

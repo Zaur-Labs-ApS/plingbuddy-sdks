@@ -1,6 +1,6 @@
 # Getting started
 
-Before you add an SDK to your app, set your app up on PlingBuddy. It takes a few minutes in the dashboard, and gives you the application id the SDK starts with.
+PlingBuddy is hosted for you, and can't be run on your own servers. Before you add an SDK to your app, set your app up on PlingBuddy. It takes a few minutes in the dashboard, and gives you the application id the SDK starts with.
 
 ## 1. Create an account
 

@@ -2,7 +2,7 @@
 
 Nothing throws, so the SDK can't crash your app. Every call returns, and every error goes to the log and to a listener:
 
-```swift
+```swift title="Swift"
 PlingBuddy.setErrorListener { error in
   print("PlingBuddy \(error.code): \(error.message)")
 }

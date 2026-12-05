@@ -3,7 +3,7 @@ Pod::Spec.new do |s|
   s.version          = '1.1.0'
   s.summary          = 'Notification Service Extension helper of the PlingBuddy iOS SDK.'
   s.description      = <<-DESC
-Handles pushes from PlingBuddy, the notification service hosted by Zaur Labs,
+Handles pushes from PlingBuddy, the hosted notification service,
 in an app's Notification Service Extension, and holds the state file and event
 queue the app and its extension share.
                        DESC

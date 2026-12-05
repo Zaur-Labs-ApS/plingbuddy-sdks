@@ -20,8 +20,8 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * The PlingBuddy SDK: registers this device with PlingBuddy, the notification
- * service Zaur Labs hosts, and keeps it in sync.
+ * The PlingBuddy SDK: registers this device with PlingBuddy, the hosted
+ * notification service, and keeps it in sync.
  *
  * Call [initialize] at startup, in `Application.onCreate`, then
  * [askForPermission] when the app wants to offer notifications. Every call

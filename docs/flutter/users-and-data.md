@@ -4,7 +4,7 @@
 
 The SDK works without users: a device without one belongs to an anonymous recipient.
 
-```dart
+```dart title="Dart"
 await plingBuddy.login('user-42'); // the user signed in
 await plingBuddy.logout();          // the user signed out
 ```
@@ -18,7 +18,7 @@ await plingBuddy.logout();          // the user signed out
 
 If the application has [identity verification](../concepts.md#identity-verification) turned on, give `Configuration` an `identityTokenProvider` that gets a token for the user from your own backend. The SDK asks it whenever it needs a token, and waits at most 10 seconds for the answer:
 
-```dart
+```dart title="Dart"
 await plingBuddy.initialize(Configuration(
   applicationId: '<your application id>',
   identityTokenProvider: (externalId) => myBackend.plingBuddyToken(externalId),
@@ -34,7 +34,7 @@ await plingBuddy.initialize(Configuration(
 
 ## Recipient data, tags and device properties
 
-```dart
+```dart title="Dart"
 await plingBuddy.setRecipientData(const RecipientData(
   email: 'jane@example.com',
   country: 'DK',            // ISO 3166-1 alpha-2
@@ -56,7 +56,7 @@ await plingBuddy.setDeviceProperties({'model': 'Pixel 9'});
 
 Users can choose in your app whether they want all notifications or only the required ones (receipts, security alerts and the like). Campaigns are marked required or promotional in the dashboard, and a promotional campaign leaves out every user who chose required only.
 
-```dart
+```dart title="Dart"
 await plingBuddy.setNotificationPreference(NotificationPreference.required);
 ```
 
@@ -69,7 +69,7 @@ await plingBuddy.setNotificationPreference(NotificationPreference.required);
 
 With `fetchLocaleAndTimezone: true`, the SDK reads the recipient's country, language and time zone from the device, instead of the app setting them:
 
-```dart
+```dart title="Dart"
 await plingBuddy.initialize(const Configuration(
   applicationId: '<your application id>',
   fetchLocaleAndTimezone: true,

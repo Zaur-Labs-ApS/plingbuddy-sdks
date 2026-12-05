@@ -2,7 +2,7 @@
 
 For your app's "delete my account" (GDPR's right to erasure, App Store guideline 5.1.1(v)), `deleteRecipient` erases the current user's recipient on the service: every device of theirs (this one and the others), the notifications sent to them and every event about them. It can't be undone.
 
-```swift
+```swift title="Swift"
 switch await PlingBuddy.deleteRecipient() {
 case .deleted: showAccountDeleted()
 case .pending: showDeletionPending()

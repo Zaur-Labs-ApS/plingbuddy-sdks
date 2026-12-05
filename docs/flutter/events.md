@@ -9,7 +9,8 @@ The SDK tells the service what happens to its notifications and to the device, s
 | `suppressed` | Notifications or the channel turned off, or hidden in the foreground | Hidden while the app is open |
 | `opened` | Tapped | Tapped |
 | `dismissed` | Swiped away or cleared | Not reported |
-| `app_opened` | The app comes to the foreground, not when launched in the background | Same |
+| `app_launched` | The app comes to the foreground for the first time since it was started, also after a launch in the background | Same |
+| `app_resumed` | The app comes back to the foreground after being in the background | Same |
 | `permission_granted`, `permission_denied` | The permission changed since the app last looked | Same, plus `permission_provisional` |
 | `token_refreshed` | The push token changed | Same |
 

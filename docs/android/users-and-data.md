@@ -4,7 +4,7 @@
 
 The SDK works without users: a device without one belongs to an anonymous recipient (see [Concepts](../concepts.md#recipients-and-users)).
 
-```kotlin
+```kotlin title="Kotlin"
 PlingBuddy.login("user-42")   // the user signed in
 PlingBuddy.logout()           // the user signed out
 ```
@@ -18,7 +18,7 @@ PlingBuddy.logout()           // the user signed out
 
 If the application has [identity verification](../concepts.md#identity-verification) turned on, give `Configuration` an `identityTokenProvider` that gets a token for the user from your own backend. The SDK asks it whenever it needs a token:
 
-```kotlin
+```kotlin title="Kotlin"
 PlingBuddy.initialize(this, Configuration(
     applicationId = "<your application id>",
     identityTokenProvider = IdentityTokenProvider { externalId ->
@@ -34,7 +34,7 @@ PlingBuddy.initialize(this, Configuration(
 
 ## Recipient data, tags and device properties
 
-```kotlin
+```kotlin title="Kotlin"
 PlingBuddy.setRecipientData(RecipientData(
     email = "jane@example.com",
     country = "DK",               // ISO 3166-1 alpha-2
@@ -56,7 +56,7 @@ PlingBuddy.setDeviceProperties(mapOf("model" to Build.MODEL))
 
 Let users choose between all notifications and only the required ones (see [Concepts](../concepts.md#notification-preference)):
 
-```kotlin
+```kotlin title="Kotlin"
 PlingBuddy.setNotificationPreference(NotificationPreference.REQUIRED)
 ```
 

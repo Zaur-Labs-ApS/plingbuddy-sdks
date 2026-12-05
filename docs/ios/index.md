@@ -15,7 +15,7 @@ Before you install it, create your app's application in the PlingBuddy dashboard
 
 The SDK isn't published yet, so the app builds it from a checkout of the `plingbuddy-sdks` repository. With CocoaPods, add both pods with a path:
 
-```ruby
+```ruby title="Ruby (Podfile)"
 target 'MyApp' do
   use_frameworks!
   pod 'PlingBuddySDK', :path => 'path/to/plingbuddy-sdks/ios'

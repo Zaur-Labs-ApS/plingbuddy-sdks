@@ -2,7 +2,7 @@
 
 The `applicationId` is your application's id, from its settings page in the dashboard ([Getting started](../getting-started.md#4-find-the-application-id)). The SDK talks to PlingBuddy's production service unless the configuration names another `baseUrl` (see [Staging](#staging)).
 
-```dart
+```dart title="Dart"
 import 'package:plingbuddy/plingbuddy.dart';
 
 final plingBuddy = PlingBuddy();
@@ -31,7 +31,7 @@ final allowed = await plingBuddy.askForPermission(
 
 To try your app against PlingBuddy's [staging service](../getting-started.md#staging), with the `applicationId` of your application there, pass its URL:
 
-```dart
+```dart title="Dart"
 await plingBuddy.initialize(const Configuration(
   applicationId: '<your staging application id>',
   baseUrl: PlingBuddy.stagingUrl, // https://staging.plingbuddy.com/
@@ -42,7 +42,7 @@ Switching between staging and production starts a new installation for the other
 
 ## Notifications while the app is open
 
-```dart
+```dart title="Dart"
 await plingBuddy.initialize(const Configuration(
   applicationId: '<your application id>',
   showNotificationsInForeground: true,

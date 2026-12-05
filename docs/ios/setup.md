@@ -11,7 +11,7 @@
 
 Start the SDK and forward the APNs callbacks in your `AppDelegate`. There's no swizzling.
 
-```swift
+```swift title="Swift"
 import PlingBuddySDK
 
 func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
@@ -44,7 +44,7 @@ func application(_ application: UIApplication, didFailToRegisterForRemoteNotific
 
 For staging:
 
-```swift
+```swift title="Swift"
 PlingBuddy.initialize(Configuration(
   applicationId: "<your staging application id>",
   baseUrl: PlingBuddy.stagingUrl
@@ -55,7 +55,7 @@ PlingBuddy.initialize(Configuration(
 
 Ask when the app wants to offer notifications:
 
-```swift
+```swift title="Swift"
 let allowed = await PlingBuddy.askForPermission()
 ```
 
@@ -63,7 +63,7 @@ let allowed = await PlingBuddy.askForPermission()
 - It also upgrades provisional (quiet) delivery to full authorization.
 - Change the alert's texts with a `SettingsPrompt`:
 
-```swift
+```swift title="Swift"
 let allowed = await PlingBuddy.askForPermission(settingsPrompt: SettingsPrompt(
   title: "Notifications are off",
   message: "Open Settings to turn them on.",

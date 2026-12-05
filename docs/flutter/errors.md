@@ -12,7 +12,7 @@ On web and desktop, the plugin itself reports `unsupported_platform` for every c
 
 To act on the errors yourself, wrap the handler that is already set, so a crash reporter that installed its own still gets every report. Set this after the crash reporter's setup:
 
-```dart
+```dart title="Dart"
 final previousOnError = FlutterError.onError;
 FlutterError.onError = (details) {
   if (details.library == 'plingbuddy' && !details.silent) {

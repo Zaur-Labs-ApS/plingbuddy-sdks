@@ -6,7 +6,7 @@ The service sends alert pushes, which iOS shows by itself. The SDK decides wheth
 
 The service's notifications are hidden while the app is open, iOS's default, unless the configuration says so:
 
-```swift
+```swift title="Swift"
 PlingBuddy.initialize(Configuration(
   applicationId: "<your application id>",
   showNotificationsInForeground: true
@@ -22,7 +22,7 @@ iOS tells an app about a notification arriving while it's open, and about taps, 
 - At `initialize` the SDK makes itself the delegate, and passes everything that isn't the service's on to the delegate that was there before. Taps on the service's notifications are passed on too, so your own code still sees them.
 - If you set your own delegate after `initialize`, let the SDK answer first:
 
-```swift
+```swift title="Swift"
 func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
   if PlingBuddy.handleWillPresent(notification, withCompletionHandler: completionHandler) { return }
@@ -52,7 +52,7 @@ A Notification Service Extension is a small separate program in your app that iO
 3. **Tell the SDK the group:** add the key `PlingBuddyAppGroup`, with the group id as its value, to **both** targets' `Info.plist`. The SDK keeps its state file and event queue in the group, named after the app's bundle id. An app that adds the group in an update keeps its installation: the SDK moves its state into the group.
 4. **Link the helper:** give the extension target `pod 'PlingBuddyExtension'` in the Podfile, outside the app's target, or the `PlingBuddyExtension` package product.
 
-    ```ruby
+    ```ruby title="Ruby (Podfile)"
     target 'NotificationService' do
       use_frameworks!
       pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks/ios'
@@ -61,7 +61,7 @@ A Notification Service Extension is a small separate program in your app that iO
 
 5. **Forward pushes to it:**
 
-    ```swift
+    ```swift title="Swift"
     import PlingBuddyExtension
     import UserNotifications
 

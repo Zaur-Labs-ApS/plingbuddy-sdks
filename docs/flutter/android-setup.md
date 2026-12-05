@@ -5,7 +5,7 @@
 
     In `android/settings.gradle.kts`:
 
-    ```kotlin
+    ```kotlin title="Kotlin"
     plugins {
         // ...
         id("com.google.gms.google-services") version "4.4.4" apply false
@@ -14,7 +14,7 @@
 
     In `android/app/build.gradle.kts`:
 
-    ```kotlin
+    ```kotlin title="Kotlin"
     plugins {
         // ...
         id("com.google.gms.google-services")
@@ -44,7 +44,7 @@ The SDK posts to one notification channel, `plingbuddy_default`, named "Notifica
 
 To change the name, the small icon or the accent colour, define a resource with the same name in your app's `android/app/src/main/res/`:
 
-```xml
+```xml title="XML"
 <!-- values/strings.xml, plus values-da/strings.xml etc. for translations -->
 <string name="plingbuddy_channel_name">News</string>
 
@@ -60,7 +60,7 @@ Android delivers FCM messages to only one messaging service per app. The `fireba
 
 `firebase_messaging` receives messages for its Dart handlers through a separate broadcast receiver, and uses its service only for `onTokenRefresh`. So declare one service in your app that does both: it extends `firebase_messaging`'s service and passes messages to the SDK. In `android/app/src/main/kotlin/<your package>/AppMessagingService.kt`:
 
-```kotlin
+```kotlin title="Kotlin"
 package <your package>
 
 import com.google.firebase.messaging.RemoteMessage
@@ -76,7 +76,7 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
 
 Then declare it in `android/app/src/main/AndroidManifest.xml` and remove both plugins' services:
 
-```xml
+```xml title="XML"
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>

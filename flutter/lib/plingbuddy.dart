@@ -18,8 +18,8 @@ export 'src/types.dart'
         RecipientData,
         SettingsPrompt;
 
-/// Registers this device with PlingBuddy, the notification service hosted by
-/// Zaur Labs, keeps it in sync, and reports what happens to the service's
+/// Registers this device with PlingBuddy, the hosted notification service,
+/// keeps it in sync, and reports what happens to the service's
 /// notifications.
 ///
 /// The work is done by the native Android and iOS SDKs; this class forwards

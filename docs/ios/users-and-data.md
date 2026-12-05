@@ -4,7 +4,7 @@
 
 The SDK works without users: a device without one belongs to an anonymous recipient (see [Concepts](../concepts.md#recipients-and-users)).
 
-```swift
+```swift title="Swift"
 PlingBuddy.login("user-42")   // the user signed in
 PlingBuddy.logout()           // the user signed out
 ```
@@ -18,7 +18,7 @@ PlingBuddy.logout()           // the user signed out
 
 If the application has [identity verification](../concepts.md#identity-verification) turned on, give `Configuration` an `identityTokenProvider` that gets a token for the user from your own backend. The SDK asks it whenever it needs a token:
 
-```swift
+```swift title="Swift"
 PlingBuddy.initialize(Configuration(
   applicationId: "<your application id>",
   identityTokenProvider: { externalId in
@@ -34,7 +34,7 @@ PlingBuddy.initialize(Configuration(
 
 ## Recipient data, tags and device properties
 
-```swift
+```swift title="Swift"
 PlingBuddy.setRecipientData(RecipientData(
   email: "jane@example.com",
   country: "DK",               // ISO 3166-1 alpha-2
@@ -56,7 +56,7 @@ PlingBuddy.setDeviceProperties(["model": "iPhone 17"])
 
 Let users choose between all notifications and only the required ones (see [Concepts](../concepts.md#notification-preference)):
 
-```swift
+```swift title="Swift"
 PlingBuddy.setNotificationPreference(.required)
 ```
 

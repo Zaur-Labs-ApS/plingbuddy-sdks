@@ -24,7 +24,7 @@ Which setup you need depends on what else in your app uses that delegate:
 
 Setting the delegate yourself replaces the SDK's. Let the SDK answer for the service's notifications first:
 
-```swift
+```swift title="Swift"
 import PlingBuddySDK
 
 func userNotificationCenter(
@@ -54,7 +54,7 @@ Some push SDKs, such as `firebase_messaging`, take over the delegate when the ap
 
 The fix is to make your `AppDelegate` the delegate before the plugins register. Neither this plugin nor `firebase_messaging` replaces a `FlutterAppDelegate`; it passes each call on to every plugin. Let the SDK answer for the service's notifications, and hand the rest to `super`, which reaches `firebase_messaging`:
 
-```swift
+```swift title="Swift"
 import Flutter
 import PlingBuddySDK
 import UIKit
@@ -108,7 +108,7 @@ A Flutter plugin can't add an extension to your app, so you add it in Xcode. The
     - In the extension's build settings, set *Marketing Version* (`MARKETING_VERSION`) to `$(FLUTTER_BUILD_NAME)` and *Current Project Version* (`CURRENT_PROJECT_VERSION`) to `$(FLUTTER_BUILD_NUMBER)`.
     - These come from `Flutter/Generated.xcconfig`, so give the extension an xcconfig per build configuration that includes it, and set each one as the configuration's base in the project's *Info* tab. Include the extension's Pods xcconfig too. For `Debug`:
 
-        ```
+        ```text title="Xcode build settings (.xcconfig)"
         #include? "../Pods/Target Support Files/Pods-NotificationService/Pods-NotificationService.debug.xcconfig"
         #include "../Flutter/Generated.xcconfig"
         ```
@@ -119,7 +119,7 @@ A Flutter plugin can't add an extension to your app, so you add it in Xcode. The
 5. **Tell the SDK the group.** Add the key `PlingBuddyAppGroup`, with the group id as its value, to **both** `Runner/Info.plist` and the extension's `Info.plist`. The SDK keeps its state and event queue in the group; an app that adds the group in an update keeps its installation, because the SDK moves its state there.
 6. **Link the helper.** Add the extension target to `ios/Podfile`, outside the `Runner` target so it doesn't get Flutter, then run `flutter build ios --config-only` or `pod install`:
 
-    ```ruby
+    ```ruby title="Ruby (Podfile)"
     target 'NotificationService' do
       use_frameworks!
 
@@ -129,7 +129,7 @@ A Flutter plugin can't add an extension to your app, so you add it in Xcode. The
 
 7. **Forward pushes to the helper.** Replace the extension's `NotificationService.swift` with:
 
-    ```swift
+    ```swift title="Swift"
     import PlingBuddyExtension
     import UserNotifications
 

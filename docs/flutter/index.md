@@ -22,19 +22,19 @@ Before you install it, create your app's application in the PlingBuddy dashboard
 
 Neither the plugin nor the native SDKs are published yet, so the app builds them from a checkout of the `plingbuddy-sdks` repository. With the repository cloned at `path/to/plingbuddy-sdks`:
 
-```yaml
+```yaml title="YAML"
 # pubspec.yaml
 dependencies:
   plingbuddy:
     path: path/to/plingbuddy-sdks/flutter
 ```
 
-```kotlin
+```kotlin title="Kotlin"
 // android/settings.gradle.kts, after include(":app")
 includeBuild("path/to/plingbuddy-sdks/android")
 ```
 
-```ruby
+```ruby title="Ruby (Podfile)"
 # ios/Podfile, inside target 'Runner'
 pod 'PlingBuddySDK', :path => 'path/to/plingbuddy-sdks/ios'
 pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks/ios'

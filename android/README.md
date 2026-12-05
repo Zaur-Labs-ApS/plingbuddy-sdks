@@ -1,6 +1,6 @@
 # PlingBuddy Android SDK
 
-Registers an Android app's devices with PlingBuddy, the notification service hosted by Zaur Labs, keeps them in sync, and shows the service's push notifications. App owners don't run the service: they create their application in the PlingBuddy dashboard and pass its application id to the SDK.
+Registers an Android app's devices with PlingBuddy, the hosted notification service, keeps them in sync, and shows the service's push notifications. App owners don't run the service: they create their application in the PlingBuddy dashboard and pass its application id to the SDK.
 
 The SDK is written in Kotlin and has no framework dependency. It needs Android 7.0 (API 24) or later. Framework SDKs (the Flutter plugin in `../flutter`) are built on top of it.
 

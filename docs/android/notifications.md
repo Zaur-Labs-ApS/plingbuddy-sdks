@@ -14,7 +14,7 @@ Tapping opens the app's launch activity, with the notification's id in the `dk.z
 
 A running app gets the tap in `onNewIntent` instead; pass it on there:
 
-```kotlin
+```kotlin title="Kotlin"
 override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     PlingBuddy.handleIntent(this, intent)
@@ -27,7 +27,7 @@ The SDK posts to one notification channel, `plingbuddy_default`, named "Notifica
 
 To change the name, the small icon or the accent colour, define a resource with the same name in your app:
 
-```xml
+```xml title="XML"
 <!-- values/strings.xml, plus values-da/strings.xml etc. for translations -->
 <string name="plingbuddy_channel_name">News</string>
 
@@ -41,7 +41,7 @@ The small icon is `drawable/plingbuddy_ic_notification`, a white bell by default
 
 Android delivers FCM messages to one messaging service per app. If your app has its own, remove the SDK's and pass messages on from yours:
 
-```kotlin
+```kotlin title="Kotlin"
 class AppMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         if (!PlingBuddyMessaging.handleMessage(this, message)) {
@@ -51,7 +51,7 @@ class AppMessagingService : FirebaseMessagingService() {
 }
 ```
 
-```xml
+```xml title="XML"
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>

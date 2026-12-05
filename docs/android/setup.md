@@ -11,7 +11,7 @@ Without Firebase set up, the SDK still runs, but never gets a push token.
 
 Start the SDK in your `Application`'s `onCreate`, so it also runs when a push starts the app's process:
 
-```kotlin
+```kotlin title="Kotlin"
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
@@ -36,7 +36,7 @@ class App : Application() {
 
 For staging:
 
-```kotlin
+```kotlin title="Kotlin"
 PlingBuddy.initialize(this, Configuration(
     applicationId = "<your staging application id>",
     baseUrl = PlingBuddy.STAGING_URL,
@@ -47,7 +47,7 @@ PlingBuddy.initialize(this, Configuration(
 
 Ask when the app wants to offer notifications:
 
-```kotlin
+```kotlin title="Kotlin"
 lifecycleScope.launch {
     val allowed = PlingBuddy.askForPermission()
 }
@@ -56,7 +56,7 @@ lifecycleScope.launch {
 - It shows the system prompt while Android still allows it, and once it doesn't (the user denied it), a dialog offering the app's notification settings. It answers whether notifications are allowed afterwards.
 - Change the dialog's texts with a `SettingsPrompt`:
 
-```kotlin
+```kotlin title="Kotlin"
 val allowed = PlingBuddy.askForPermission(SettingsPrompt(
     title = "Notifications are off",
     message = "Open Settings to turn them on.",
