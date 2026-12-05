@@ -130,7 +130,8 @@ If the App Group can't be opened, the extension still shows the notification but
 | `displayed` | Shown while the app is open, found in Notification Center when the app comes to the foreground, or tapped |
 | `suppressed` | Hidden while the app is open |
 | `opened` | Tapped |
-| `app_opened` | The app comes to the foreground, not when launched in the background |
+| `app_launched` | The app comes to the foreground for the first time since it was started, also after a launch in the background |
+| `app_resumed` | The app comes back to the foreground after being in the background |
 | `permission_granted`, `permission_provisional`, `permission_denied` | The permission changed since the app last looked |
 | `token_refreshed` | The push token changed |
 

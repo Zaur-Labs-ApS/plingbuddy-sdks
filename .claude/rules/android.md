@@ -76,7 +76,7 @@ All from `android/`.
 - `EventQueue` keeps one file per event in `noBackupFilesDir/plingbuddy_events/`.
 - `EventReporter` is the one-shot sender of the messaging service, the dismiss receiver and taps: it queues, then sends once on `nativeReportExecutor`.
 - `QueuedEventSender` is the brain's retrying sender. It runs after every run of the sync loop, one round at a time; a request during a round gives exactly one more.
-- `DeviceEvents` queues `app_opened`, permission changes and `token_refreshed`.
+- `DeviceEvents` queues `app_launched` (the process's first foreground) or `app_resumed` (a later one), permission changes and `token_refreshed`. The mark is in memory, one `DeviceEvents` per `Brain`, so a new process launches again.
 
 **Platform glue** (`AndroidPlatform.kt`, `PlingBuddyPermissionActivity.kt`, `Taps.kt`):
 - **Tokens:** `AndroidPlatform` fetches FCM tokens through `TokenSource`. Concurrent calls share one fetch, and one older than 15 s is replaced.

@@ -1,3 +1,9 @@
+## 1.1.0
+
+Unreleased.
+
+* The app coming to the foreground is reported as `app_launched` the first time in the process, also after a launch in the background, and as `app_resumed` after that, instead of `app_opened`.
+
 ## 1.0.0
 
 Released 2026-11-11.

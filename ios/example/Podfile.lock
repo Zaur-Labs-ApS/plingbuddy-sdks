@@ -1,6 +1,6 @@
 PODS:
-  - PlingBuddyExtension (1.0.0)
-  - PlingBuddySDK (1.0.0):
+  - PlingBuddyExtension (1.1.0)
+  - PlingBuddySDK (1.1.0):
     - PlingBuddyExtension
 
 DEPENDENCIES:
@@ -14,8 +14,8 @@ EXTERNAL SOURCES:
     :path: ".."
 
 SPEC CHECKSUMS:
-  PlingBuddyExtension: d44ddad41cc91503645ddfa30fc8f89b164ece07
-  PlingBuddySDK: 1c1dc15f12dd4bb99bcd3e828ec392da03dedf44
+  PlingBuddyExtension: c8524e2499d94e666f07cd6af015020c6be3e3e1
+  PlingBuddySDK: 83f9a9fb0b8adfa3d15e1d4fb78bb52b79a157d9
 
 PODFILE CHECKSUM: d33f67ed9c89ceba68653d8160b850c6fb29a393
 
