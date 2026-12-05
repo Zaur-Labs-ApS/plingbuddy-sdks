@@ -133,9 +133,9 @@ Fields:
   ```
 
   - `request`: `put`, `delete`, `events` (either events endpoint), `notifications` or `devices`.
-  - `error`: instead of `status`, `"network"` for a network error, or `"timeout"` for a request that never answers (the 20 s timeout ends it).
+  - `error`: instead of `status`, `"network"` for a network error, `"timeout"` for a request that never answers (the 20 s timeout ends it), or `"committed_then_network"` for a request the model answers and stores, followed by a network error instead of its answer (a `PUT` the backend committed whose answer was lost).
   - `hold: true`: the request waits unanswered until a `release` step, then gets the answer. Without `status` or `error`, the model answers it on release.
-  - A scripted answer with a `status` or `error` bypasses the model, so nothing is stored.
+  - A scripted answer with a `status` or `error` bypasses the model, so nothing is stored, except `committed_then_network`.
 
 ## `when`: steps
 

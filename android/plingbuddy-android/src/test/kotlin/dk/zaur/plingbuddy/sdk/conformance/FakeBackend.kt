@@ -97,14 +97,20 @@ internal class FakeBackend : HttpTransport {
             when (answer.error) {
                 "network" -> throw IOException("network error")
                 "timeout" -> awaitCancellation()
+                "committed_then_network" -> {
+                    model(recorded)
+                    throw IOException("network error")
+                }
             }
             if (answer.status != null) return HttpResponse(answer.status, answer.body, answer.headers)
         }
-        return when (recorded.kind) {
-            "put" -> installationModel(recorded)
-            "delete" -> deleteModel(recorded)
-            else -> eventsModel(recorded)
-        }
+        return model(recorded)
+    }
+
+    private fun model(recorded: Recorded): HttpResponse = when (recorded.kind) {
+        "put" -> installationModel(recorded)
+        "delete" -> deleteModel(recorded)
+        else -> eventsModel(recorded)
     }
 
     private fun deleteModel(request: Recorded): HttpResponse {

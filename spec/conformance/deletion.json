@@ -1228,6 +1228,121 @@
       }
     },
     {
+      "name": "a-delete-after-an-unanswered-logout-first-puts-the-user-back",
+      "rule": "A logout the backend stored but whose answers were lost may have left the device on a new anonymous recipient, which the delete would erase instead of the user: so the user goes back with a PUT first, and the delete then erases them.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-x"
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "backend": {
+            "answers": [
+              {
+                "request": "put",
+                "error": "committed_then_network",
+                "times": 3
+              }
+            ]
+          }
+        },
+        {
+          "call": "logout"
+        },
+        {
+          "advance": 500
+        },
+        {
+          "advance": 2000
+        },
+        {
+          "together": [
+            {
+              "call": "login",
+              "arguments": {
+                "externalId": "user-x",
+                "identityToken": "token-x"
+              }
+            },
+            {
+              "call": "deleteRecipient"
+            }
+          ]
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-x"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": null
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": null
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": null
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 4,
+            "body": {
+              "external_id": "user-x"
+            },
+            "authorization": "token-x"
+          }
+        ],
+        "deletes": [
+          {
+            "installation": "<installation 1>",
+            "body": {
+              "application_id": "app-1",
+              "installation_secret": "<secret 1>"
+            },
+            "authorization": "token-x"
+          }
+        ],
+        "results": {
+          "5.1": "deleted"
+        },
+        "state": {
+          "installationId": "<installation 2>",
+          "externalId": null,
+          "accepted": false
+        }
+      }
+    },
+    {
       "name": "a-refused-login-before-the-delete-refuses-it",
       "rule": "When the backend refuses the login that had to go before the delete, the device never got on that user, so the deletion is refused rather than erasing the previous user.",
       "given": {
