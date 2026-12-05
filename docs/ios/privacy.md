@@ -1,3 +1,7 @@
+---
+description: "What the PlingBuddy iOS SDK collects and keeps, for your App Store privacy details and privacy policy, and how long the service keeps it."
+---
+
 # Privacy
 
 The SDK sends data to PlingBuddy, the hosted notification service, at the configured `baseUrl` (by default `https://app.plingbuddy.com/`). The service processes it on your behalf, as a service provider, to deliver your app's notifications.

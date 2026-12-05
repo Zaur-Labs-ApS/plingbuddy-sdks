@@ -39,6 +39,12 @@ theme:
         icon: material/brightness-4
         name: Switch to light mode
 
+# Every version's canonical URLs and sitemap point at latest, the only
+# version search engines should index.
+plugins:
+  - mike:
+      canonical_version: latest
+
 extra_css:
   - assets/stylesheets/plingbuddy.css
 

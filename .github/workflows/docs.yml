@@ -9,9 +9,9 @@ name: Docs
 # - a manual run publishes the chosen ref as the version it's given, to
 #   publish a release whose tag predates the docs, or fix an old version's
 #   docs from a branch.
-# The SDK changelogs are part of the site, so they count as docs. This
-# workflow isn't a required check, so a paths filter can't block a PR. Tag
-# pushes ignore the paths filter.
+# The SDK changelogs and pages-root/ are part of the site, so they count as
+# docs. This workflow isn't a required check, so a paths filter can't block a
+# PR. Tag pushes ignore the paths filter.
 on:
   pull_request:
     branches: [main]
@@ -21,6 +21,7 @@ on:
       - android/CHANGELOG.md
       - ios/CHANGELOG.md
       - flutter/CHANGELOG.md
+      - pages-root/**
       - .github/workflows/docs.yml
   push:
     branches: [main]
@@ -31,6 +32,7 @@ on:
       - android/CHANGELOG.md
       - ios/CHANGELOG.md
       - flutter/CHANGELOG.md
+      - pages-root/**
       - .github/workflows/docs.yml
   workflow_dispatch:
     inputs:
@@ -182,6 +184,33 @@ jobs:
           else
             mike deploy "$VERSION"
           fi
+
+      # pages-root/ holds the files that belong at the site's root, outside
+      # every version folder: robots.txt, Cloudflare's _headers and
+      # _redirects, and a 404 page. Only main and the release that becomes
+      # latest write them, so an older docs branch can't bring back old ones.
+      # A ref without pages-root/ leaves the root as it is rather than failing
+      # the release's publish.
+      - name: Commit the site root to gh-pages
+        if: (steps.version.outputs.version == 'unreleased' || steps.version.outputs.latest == 'true') && hashFiles('pages-root/**') != ''
+        run: |
+          root="$RUNNER_TEMP/gh-pages"
+          git worktree add "$root" gh-pages
+          # The files the last run copied are listed on gh-pages, so one
+          # removed or renamed in pages-root/ goes too, and nothing else does.
+          manifest="$root/.pages-root-files"
+          if [ -f "$manifest" ]; then
+            while IFS= read -r name; do
+              git -C "$root" rm --quiet --ignore-unmatch -- "$name"
+            done < "$manifest"
+          fi
+          cp -R pages-root/. "$root/"
+          (cd pages-root && find . -type f | sed 's|^\./||' | sort) > "$manifest"
+          git -C "$root" add -A
+          if ! git -C "$root" diff --cached --quiet; then
+            git -C "$root" commit -m "Update the site root"
+          fi
+          git worktree remove "$root"
 
       # A plain push: if gh-pages moved since the checkout, it's refused,
       # never overwritten.

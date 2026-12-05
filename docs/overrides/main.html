@@ -1,6 +1,42 @@
 {% extends "base.html" %}
 
+{#- Pages of different SDKs share titles (Setup, Errors), so the SDK goes in
+    the title, unless the page's own title names it already (iOS SDK). -#}
+{% macro page_title() -%}
+  {%- set section = (page.ancestors | first).title if page.ancestors else "" -%}
+  {%- if nav.homepage and page.url == nav.homepage.url -%}
+    {{ config.site_name }}: push notification SDKs for iOS, Android and Flutter
+  {%- elif not page.title -%}
+    {{ config.site_name }}
+  {%- elif section and section not in page.title -%}
+    {{ page.title | striptags }} - {{ section }} - {{ config.site_name }}
+  {%- else -%}
+    {{ page.title | striptags }} - {{ config.site_name }}
+  {%- endif -%}
+{%- endmacro %}
+
+{% block htmltitle %}
+  <title>{{ page_title() }}</title>
+{% endblock %}
+
+{#- Link previews. No og:url: the canonical URL points at latest, where a
+    page only in unreleased doesn't exist yet, so scrapers use the URL shared. -#}
+{% block extrahead %}
+  {% set preview_description = page.meta.description if page.meta and page.meta.description else config.site_description %}
+  {#- A versioned build's site_url ends in "latest", without a slash. -#}
+  {% set preview_image = (config.site_url | trim("/")) ~ "/assets/images/social.png" %}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ config.site_name }}">
+  <meta property="og:title" content="{{ page_title() | e }}">
+  <meta property="og:description" content="{{ preview_description | e }}">
+  <meta property="og:image" content="{{ preview_image }}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="PlingBuddy developer documentation: push notifications for iOS and Android">
+  <meta name="twitter:card" content="summary_large_image">
+{% endblock %}
+
 {% block outdated %}
   These docs aren't for the latest release.
-  <a href="{{ '../' ~ base_url }}">Go to the latest release's docs.</a>
+  <a href="/latest/">Go to the latest release's docs.</a>
 {% endblock %}

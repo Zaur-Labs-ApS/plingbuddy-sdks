@@ -1,3 +1,7 @@
+---
+description: "Move to PlingBuddy from another push service: import recipients and devices from a CSV file or OneSignal, then ship the SDK, which takes the devices over."
+---
+
 # Migrating
 
 Moving from another push service, you can bring your users and their devices with you, so they keep getting notifications before every user has updated to a version of your app with the PlingBuddy SDK.

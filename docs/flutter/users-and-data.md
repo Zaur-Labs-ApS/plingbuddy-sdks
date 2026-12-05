@@ -1,3 +1,7 @@
+---
+description: "Log users in and out with the PlingBuddy Flutter plugin, send recipient data, tags, preferences, country, language and time zone, and verify identities."
+---
+
 # Users and data
 
 ## Users

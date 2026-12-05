@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://docs.plingbuddy.com/latest/sitemap.xml

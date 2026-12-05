@@ -1,3 +1,7 @@
+---
+description: "Set up the PlingBuddy Flutter plugin on iOS: the Push Notifications capability, the notification delegate and the Notification Service Extension."
+---
+
 # iOS setup
 
 1. In Xcode, add the **Push Notifications** capability to the Runner target. That gives the app the `aps-environment` entitlement APNs needs.

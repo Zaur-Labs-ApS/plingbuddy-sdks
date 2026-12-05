@@ -1,3 +1,7 @@
+---
+description: "What the PlingBuddy Flutter plugin collects and keeps on iOS and Android, for App Store and Google Play disclosures, and how long the service keeps it."
+---
+
 # Privacy
 
 The SDK sends data to PlingBuddy, the hosted notification service, at the configured `baseUrl` (by default `https://app.plingbuddy.com/`). The service processes it on your behalf, as a service provider, to deliver the app's notifications.

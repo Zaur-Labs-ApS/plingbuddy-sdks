@@ -1,3 +1,7 @@
+---
+description: "How the PlingBuddy iOS SDK handles notifications: showing them while the app is open, the notification delegate, and the Notification Service Extension."
+---
+
 # Notifications
 
 The service sends alert pushes, which iOS shows by itself. The SDK decides whether they show while the app is open, reports what happens to them, and, with a Notification Service Extension, reports that they arrived.

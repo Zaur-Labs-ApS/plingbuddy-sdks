@@ -1,3 +1,7 @@
+---
+description: "The PlingBuddy Flutter plugin: push notifications for iOS and Android apps built with Flutter, on the native PlingBuddy SDKs. Flutter 3.41 or later."
+---
+
 # Flutter SDK
 
 The Flutter plugin `plingbuddy` registers your app's devices with PlingBuddy, keeps them in sync, and reports what happens to the service's notifications. The work is done by the PlingBuddy SDKs for [iOS](../ios/index.md) and [Android](../android/index.md); the plugin forwards each call to them.

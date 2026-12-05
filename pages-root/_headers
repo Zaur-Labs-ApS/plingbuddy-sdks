@@ -1,0 +1,11 @@
+# Cloudflare Pages response headers. Only latest is for search engines: every
+# other version (and anything new) is noindex, so older and unreleased docs
+# never compete with it. The search index isn't a page.
+/*
+  X-Robots-Tag: noindex
+
+/latest/*
+  ! X-Robots-Tag
+
+/latest/search.json
+  X-Robots-Tag: noindex

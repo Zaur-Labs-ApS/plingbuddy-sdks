@@ -1,3 +1,7 @@
+---
+description: "How the PlingBuddy iOS SDK reports errors without throwing: the log, the error listener, and every error code with what to do about it."
+---
+
 # Errors
 
 Nothing throws, so the SDK can't crash your app. Every call returns, and every error goes to the log (subsystem `dk.zaur.plingbuddy`) and to a listener:

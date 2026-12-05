@@ -1,3 +1,7 @@
+---
+description: "Add push notifications to your iOS, Android or Flutter app with the PlingBuddy SDKs: devices, users, notifications and events, on a hosted service."
+---
+
 # PlingBuddy SDKs
 
 PlingBuddy is a hosted notification service. Its SDKs register your app's devices with the service, keep them in sync, show the service's push notifications where the platform needs the app to, and report what happens to them, so the dashboard shows more than what was sent.

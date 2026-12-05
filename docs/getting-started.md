@@ -1,3 +1,7 @@
+---
+description: "Set your app up on PlingBuddy before adding an SDK: create an account and an application, add the APNs and Firebase connections, and find the application id."
+---
+
 # Getting started
 
 PlingBuddy is hosted for you, and can't be run on your own servers. Before you add an SDK to your app, set your app up on PlingBuddy. It takes a few minutes in the dashboard, and gives you the application id the SDK starts with.

@@ -1,3 +1,7 @@
+---
+description: "The notification and device events the PlingBuddy Android SDK reports by itself, such as received, opened and permission changes, and how they're sent."
+---
+
 # Events
 
 The SDK tells the service what happens to its notifications and to the device, so the dashboard shows more than what was sent. Apps don't call anything for it.

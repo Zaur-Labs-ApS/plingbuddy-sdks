@@ -1,3 +1,7 @@
+---
+description: "How the PlingBuddy Android SDK shows notifications: duplicates, taps, the notification channel, icon and colour, and your own messaging service."
+---
+
 # Notifications
 
 The service sends Android *data messages*, which Android doesn't show by itself. The SDK's messaging service shows them, also while the app is in the background or not running. It needs no setup, unless your app has its own messaging service (see [below](#your-own-messaging-service)).

@@ -1,3 +1,7 @@
+---
+description: "Set up the PlingBuddy iOS SDK: the Push Notifications capability, initialize and the APNs callbacks in your AppDelegate, configuration and permission."
+---
+
 # Setup
 
 ## Push Notifications capability

@@ -1,3 +1,7 @@
+---
+description: "The PlingBuddy iOS SDK in Swift: register devices over APNs, keep users and data in sync, and report what happens to notifications. iOS 15 or later."
+---
+
 # iOS SDK
 
 The PlingBuddy iOS SDK registers your app's devices with PlingBuddy, keeps them in sync, and reports what happens to the service's notifications. It's written in Swift, uses APNs directly, and has no other dependencies.

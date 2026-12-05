@@ -1,3 +1,7 @@
+---
+description: "How the PlingBuddy Flutter plugin reports errors without throwing, through FlutterError.onError, and every error code with what to do about it."
+---
+
 # Errors
 
 Nothing throws, so the SDK can't crash your app. Every call returns, and every error goes to `FlutterError.onError` with `library == 'plingbuddy'`, as a `PlingBuddyError` with a `code`, a `message`, the `field` it concerns if any, and `transient`.

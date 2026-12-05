@@ -1,3 +1,7 @@
+---
+description: "Use the PlingBuddy Flutter plugin: initialize it, ask for notification permission, read the push token, use staging and show notifications in the app."
+---
+
 # Usage
 
 The `applicationId` is your application's id, from its settings page in the dashboard ([Getting started](../getting-started.md#4-find-the-application-id)). The SDK talks to PlingBuddy's production service unless the configuration names another `baseUrl` (see [Staging](#staging)).

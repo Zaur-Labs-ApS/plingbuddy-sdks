@@ -1,3 +1,7 @@
+---
+description: "Set up the PlingBuddy Flutter plugin on Android: Firebase, how notifications are shown, the channel, icon and colour, and using firebase_messaging too."
+---
+
 # Android setup
 
 1. Create a Firebase project, register your Android app in it and download `google-services.json` into `android/app/`.

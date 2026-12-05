@@ -1,3 +1,7 @@
+---
+description: "Set up the PlingBuddy Android SDK: Firebase, initialize in your Application's onCreate, configuration and asking for notification permission."
+---
+
 # Setup
 
 ## Firebase

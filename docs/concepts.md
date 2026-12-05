@@ -1,3 +1,7 @@
+---
+description: "What every PlingBuddy SDK works with: applications and environments, recipients and users, identity verification, preferences, sending and audiences."
+---
+
 # Concepts
 
 What every PlingBuddy SDK works with, whatever the platform.

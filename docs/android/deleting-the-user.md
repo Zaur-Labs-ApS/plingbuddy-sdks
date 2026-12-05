@@ -1,3 +1,7 @@
+---
+description: "Erase a user's recipient, devices, notifications and events from PlingBuddy with deleteRecipient in the Android SDK, for GDPR account deletion."
+---
+
 # Deleting the user
 
 For your app's "delete my account" (GDPR's right to erasure), `deleteRecipient` erases the current user's recipient on the service: every device of theirs (this one and the others), the notifications sent to them and every event about them. It can't be undone.
