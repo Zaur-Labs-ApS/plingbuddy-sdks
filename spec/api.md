@@ -180,10 +180,10 @@ The backend counts tags after merging with what it stores, and two devices of on
 The brain keeps one record of what the backend should know, the **desired state**, and reconciles it with one idempotent `PUT`. In Django terms, it's a model instance that's edited and then `save()`d as a whole.
 
 ```
-while the desired state differs from what was accepted, or a check-in is due:
-    snapshot = desired state with revision + 1      (persisted before sending)
+while the desired state differs from what was accepted, the last PUT is unconfirmed, or a check-in is due:
+    snapshot = desired state with revision + 1      (persisted before sending, marking the PUT unconfirmed)
     PUT it, retrying transient failures with the same revision
-    2xx  → record it as accepted, clear the dirty marks it carried
+    2xx  → record it as accepted, clear the dirty marks it carried and the unconfirmed mark
            (201 for an installation accepted before: mark the whole record dirty and continue)
     409  → take the answered revision, continue (the next snapshot is + 1)
     400  → Refusals
@@ -201,6 +201,11 @@ while the desired state differs from what was accepted, or a check-in is due:
 - On a `2xx`, the snapshot's values become the last accepted values.
 - A dirty mark is cleared only if the key hasn't been set, removed or marked dirty again since the snapshot was taken. That's a counter per mark, not a comparison of values: a `login` from anonymous that marks the whole record again while a `PUT` is in flight must survive that `PUT`'s answer, even though no value changed.
 - The first `2xx` marks the installation as accepted, which lets events be sent under it.
+
+**Unconfirmed:** the backend may have stored a `PUT` whose answer never arrived, so the last accepted values aren't always where the backend holds the device. A logout whose answers were all lost may have moved it to a new anonymous recipient while the device still has the user as accepted.
+- The snapshot's saved update marks the `PUT` unconfirmed, before it's sent. Only a `2xx` clears the mark. A `400` stores nothing, so it puts back the mark as it was before the snapshot: set only if an earlier `PUT` was unconfirmed. A `409` or `404` leaves it, since neither says where an earlier unanswered attempt left the device, and so does anything that schedules the catch-up.
+- While the mark is set, the loop sends the desired state as if it differed from what was accepted. So a `login` back to the accepted user after a lost `logout` is sent, and the device returns to that user's recipient.
+- A new installation (a `404`'s, or a deletion's) starts without the mark.
 
 **A `201` for an installation accepted before** means the backend recreated it (it was deleted on the dashboard). The whole record is marked dirty and sent again.
 
@@ -243,7 +248,7 @@ while the desired state differs from what was accepted, or a check-in is due:
 The backend deletes the recipient the installation is on **in the backend**. So the device must be on the user being deleted when the delete arrives, and nothing may reach the backend under the installation after it (a late `PUT` would make the installation again, or move it to another user who'd be deleted instead). While a deletion is pending, each run of the loop does this before anything else, and sends no other `PUT`, no check-in included:
 
 1. **The stored user is no longer the deletion's user** (the backend refused the login and the user reverted, *Refusals*): the deletion is `refused`.
-2. **Finishing `PUT`.** When the backend may hold the device on someone else, the desired state is sent first, as any snapshot, with the usual answers. That's when the deletion's user is signed in and isn't the last accepted user (a login not sent yet, or an installation never accepted), or when the deletion's user is anonymous and the last accepted user isn't (a logout not sent yet). A `PUT` that stops the loop makes the deletion `refused`; one that schedules the catch-up leaves it `pending`.
+2. **Finishing `PUT`.** When the backend may hold the device on someone else, the desired state is sent first, as any snapshot, with the usual answers. That's when the deletion's user is signed in and isn't the last accepted user (a login not sent yet, or an installation never accepted), or when the deletion's user is anonymous and the last accepted user isn't (a logout not sent yet), or when the last `PUT` is unconfirmed (*Unconfirmed*: a lost logout may have left the device on a new anonymous recipient, which the delete would erase instead, answering `204`). A `PUT` that stops the loop makes the deletion `refused`; one that schedules the catch-up leaves it `pending`.
 3. **The delete:** first the retrying sender's round in flight, if any, gets its answer, so no events batch arrives after the delete. Then `POST sdk/v1/installations/<installation id>/delete-recipient/` with `{"application_id", "installation_secret"}` and nothing else. For a signed-in user it carries `Authorization: Bearer <token>`, got as for a `PUT` (*Identity*). It's on the `registration` budget, with the `PUT`'s timeout and in-call retries.
 
 | Answer to the delete | What happens |

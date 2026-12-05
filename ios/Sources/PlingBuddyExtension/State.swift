@@ -120,6 +120,9 @@ public final class State {
   public var deletion: PendingDeletion?
   /// After a deletion: the new installation isn't sent until the next foreground or a change.
   public var awaitingForeground = false
+  /// A `PUT` went out and no 2xx answered it yet, so the backend may hold the
+  /// device elsewhere than `accepted` says (`spec/api.md`, *Unconfirmed*).
+  public var putUnconfirmed = false
 
   /// Creates a state for a new installation of the scope (`applicationId`, `baseUrl`), never accepted.
   public init(applicationId: String, baseUrl: String, installationId: String, installationSecret: String, anchor: String) {
@@ -183,9 +186,10 @@ public enum StateCodec {
     state.lastAcceptedToken = json["lastAcceptedToken"] as? String
     state.lastPermission = json["lastPermission"] as? String
     state.nextMark = nextMark
-    // Both are newer than the file format, so a file without them reads as no deletion.
+    // These are newer than the file format, so a file without them reads as no deletion and a confirmed PUT.
     if let deletion = json["deletion"] as? [String: Any] { state.deletion = PendingDeletion(externalId: deletion["externalId"] as? String) }
     state.awaitingForeground = json["awaitingForeground"] as? Bool ?? false
+    state.putUnconfirmed = json["putUnconfirmed"] as? Bool ?? false
     return state
   }
 

@@ -46,6 +46,8 @@ internal class Snapshot(
     val recipientFields: Set<String>,
     val deviceFilledFields: Set<String>,
     val wasAccepted: Boolean,
+    /** Whether an earlier `PUT` was already unconfirmed when this one was taken. */
+    val followedUnconfirmed: Boolean,
 )
 
 /** What a `PUT` would carry for the record, before a snapshot is taken. */
@@ -286,8 +288,10 @@ internal class SyncEngine(
         val deletion = state.deletion ?: return DeletionStep.NO_DELETION
         // The backend refused the login, and the user reverted: the device never got on the user to delete.
         if (state.externalId != deletion.externalId) return DeletionStep.REFUSED
-        // The backend deletes the recipient the device is on there, which must be the user to delete.
-        return if (state.accepted?.externalId != deletion.externalId) DeletionStep.FINISHING_PUT else DeletionStep.DELETE
+        // The backend deletes the recipient the device is on there, which must be the user to delete. An
+        // unconfirmed PUT, such as a logout whose answer was lost, may have moved it off the accepted user.
+        val onDeletionUser = state.accepted?.externalId == deletion.externalId && !state.putUnconfirmed
+        return if (onDeletionUser) DeletionStep.DELETE else DeletionStep.FINISHING_PUT
     }
 
     /**
@@ -441,6 +445,7 @@ internal class SyncEngine(
         if (state.awaitingForeground && state.accepted == null && !state.hasAppData) return false
         val accepted = state.accepted ?: return true
         return checkInDue ||
+            state.putUnconfirmed ||
             state.externalId != accepted.externalId ||
             state.record.isDirty ||
             state.deviceProperties.toString() != accepted.deviceProperties ||
@@ -504,7 +509,9 @@ internal class SyncEngine(
 
     private fun takeSnapshot(state: State, facts: DeviceFacts, refused: Set<String>): Snapshot {
         val candidate = recipientCandidate(state, facts, refused)
+        val followedUnconfirmed = state.putUnconfirmed
         state.revision += 1
+        state.putUnconfirmed = true
         val body = JSONObject()
             .put("application_id", state.applicationId)
             .put("installation_secret", state.installationSecret)
@@ -537,6 +544,7 @@ internal class SyncEngine(
             recipientFields = candidate.recipient.keys().asSequence().toSet(),
             deviceFilledFields = candidate.deviceLocale.keys,
             wasAccepted = state.isAccepted,
+            followedUnconfirmed = followedUnconfirmed,
         )
     }
 
@@ -723,6 +731,7 @@ internal class SyncEngine(
         val previousToken = store.update { state ->
             val previous = state.lastAcceptedToken
             state.accepted = snapshot.accepted
+            state.putUnconfirmed = false
             if (token != null) state.lastAcceptedToken = token
             state.record.accept(snapshot.carriedMarks)
             // The backend recreated an installation it had accepted before, so its recipient may lack the record.
@@ -754,6 +763,8 @@ internal class SyncEngine(
 
     /** A 400 (`spec/api.md`, *Refusals*): a refused field never blocks the token, permission and check-in for good. */
     private fun refused(snapshot: Snapshot, response: HttpResponse, startedIn: Long): Boolean {
+        // Nothing of a refused PUT is stored, so only an earlier unanswered one can have moved the device.
+        store.update { it.putUnconfirmed = snapshot.followedUnconfirmed }
         val body = try {
             JSONObject(response.body)
         } catch (error: JSONException) {

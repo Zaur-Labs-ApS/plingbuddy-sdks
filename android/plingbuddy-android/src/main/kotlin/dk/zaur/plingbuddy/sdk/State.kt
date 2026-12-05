@@ -133,6 +133,12 @@ internal class State(
     /** After a deletion: the new installation isn't sent until the next foreground or a change. */
     var awaitingForeground: Boolean = false
 
+    /**
+     * A `PUT` went out and no 2xx answered it yet, so the backend may hold the
+     * device elsewhere than [accepted] says (`spec/api.md`, *Unconfirmed*).
+     */
+    var putUnconfirmed: Boolean = false
+
     val isAccepted: Boolean get() = accepted != null
 
     /** Whether the app gave the state something to send: a user, a change to the record or device properties. */
@@ -150,6 +156,7 @@ internal class State(
         installationSecret = Credentials.newInstallationSecret()
         revision = 0
         accepted = null
+        putUnconfirmed = false
         // The new installation's first reading is reported, like a device's first.
         lastPermission = null
         markWholeRecordDirty()
@@ -165,6 +172,7 @@ internal class State(
         installationSecret = Credentials.newInstallationSecret()
         revision = 0
         accepted = null
+        putUnconfirmed = false
         lastAcceptedToken = null
         lastPermission = null
         externalId = null
@@ -294,6 +302,7 @@ internal object StateCodec {
         .put("nextMark", state.nextMark)
         .put("deletion", state.deletion?.let { JSONObject().put("externalId", it.externalId ?: JSONObject.NULL) } ?: JSONObject.NULL)
         .put("awaitingForeground", state.awaitingForeground)
+        .put("putUnconfirmed", state.putUnconfirmed)
 
     /** Reads a state file's JSON, or throws [JSONException] for one this version can't read. */
     fun decode(json: JSONObject): State {
@@ -318,9 +327,10 @@ internal object StateCodec {
         state.lastAcceptedToken = json.optStringOrNull("lastAcceptedToken")
         state.lastPermission = json.optStringOrNull("lastPermission")
         state.nextMark = json.getLong("nextMark")
-        // Both are newer than the file format, so a file without them reads as no deletion.
+        // These are newer than the file format, so a file without them reads as no deletion and a confirmed PUT.
         state.deletion = json.optJSONObject("deletion")?.let { PendingDeletion(it.optStringOrNull("externalId")) }
         state.awaitingForeground = json.optBoolean("awaitingForeground")
+        state.putUnconfirmed = json.optBoolean("putUnconfirmed")
         return state
     }
 

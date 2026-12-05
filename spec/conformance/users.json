@@ -303,6 +303,102 @@
           }
         ]
       }
+    },
+    {
+      "name": "a-login-back-after-an-unanswered-logout-is-sent",
+      "rule": "A logout the backend stored but whose answers were lost may have moved the device to a new anonymous recipient, so logging back in as the last accepted user is still sent.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": "user-x"
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "backend": {
+            "answers": [
+              {
+                "request": "put",
+                "error": "committed_then_network",
+                "times": 3
+              }
+            ]
+          }
+        },
+        {
+          "call": "logout"
+        },
+        {
+          "advance": 500
+        },
+        {
+          "advance": 2000
+        },
+        {
+          "call": "login",
+          "arguments": {
+            "externalId": "user-x"
+          }
+        }
+      ],
+      "then": {
+        "puts": [
+          {
+            "installation": "<installation 1>",
+            "revision": 2,
+            "body": {
+              "external_id": "user-x"
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": null
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": null
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 3,
+            "body": {
+              "external_id": null
+            }
+          },
+          {
+            "installation": "<installation 1>",
+            "revision": 4,
+            "body": {
+              "external_id": "user-x"
+            }
+          }
+        ],
+        "state": {
+          "externalId": "user-x"
+        },
+        "errors": [
+          {
+            "code": "unreachable"
+          }
+        ]
+      }
     }
   ]
 }

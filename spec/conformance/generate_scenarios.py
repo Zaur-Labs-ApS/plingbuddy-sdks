@@ -239,6 +239,24 @@ files["users"] = [
         {"puts": [put(2, external_id="user-y")]},
         given={"state": USER_Y},
     ),
+    scenario(
+        "a-login-back-after-an-unanswered-logout-is-sent",
+        "A logout the backend stored but whose answers were lost may have moved the device to a new anonymous recipient, so logging back in as the last accepted user is still sent.",
+        [
+            call("initialize"),
+            {"backend": {"answers": [answer("put", error="committed_then_network", times=3)]}},
+            call("logout"),
+            {"advance": 500},
+            {"advance": 2000},
+            call("login", externalId="user-x"),
+        ],
+        {
+            "puts": [put(2, external_id="user-x"), put(3, external_id=None), put(3, external_id=None), put(3, external_id=None), put(4, external_id="user-x")],
+            "state": {"externalId": "user-x"},
+            "errors": [{"code": "unreachable"}],
+        },
+        given={"state": accepted_state(externalId="user-x")},
+    ),
 ]
 
 ANONYMOUS_WITH_TAGS = accepted_state(recipient={"tags": {"plan": "pro", "beta": "true"}, "email": "a@example.com"})
@@ -1743,6 +1761,25 @@ files["deletion"] = [
         ],
         {"events": [events("devices", types=["app_opened"])], "queue": [], "results": {"2": "deleted"}},
         given={"state": accepted_state()},
+    ),
+    scenario(
+        "a-delete-after-an-unanswered-logout-first-puts-the-user-back",
+        "A logout the backend stored but whose answers were lost may have left the device on a new anonymous recipient, which the delete would erase instead of the user: so the user goes back with a PUT first, and the delete then erases them.",
+        [
+            call("initialize"),
+            {"backend": {"answers": [answer("put", error="committed_then_network", times=3)]}},
+            call("logout"),
+            {"advance": 500},
+            {"advance": 2000},
+            {"together": [call("login", externalId="user-x", identityToken="token-x"), call("deleteRecipient")]},
+        ],
+        {
+            "puts": [put(2, external_id="user-x"), put(3, external_id=None), put(3, external_id=None), put(3, external_id=None), put(4, external_id="user-x", authorization="token-x")],
+            "deletes": [delete(authorization="token-x")],
+            "results": {"5.1": "deleted"},
+            "state": {"installationId": "<installation 2>", "externalId": None, "accepted": False},
+        },
+        given={"state": accepted_state(externalId="user-x")},
     ),
     scenario(
         "a-refused-login-before-the-delete-refuses-it",

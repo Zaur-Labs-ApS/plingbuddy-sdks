@@ -58,6 +58,7 @@ extension State {
     installationSecret = Credentials.newInstallationSecret()
     revision = 0
     accepted = nil
+    putUnconfirmed = false
     // The new installation's first reading is reported, like a device's first.
     lastPermission = nil
     markWholeRecordDirty()
@@ -74,6 +75,7 @@ extension State {
     installationSecret = Credentials.newInstallationSecret()
     revision = 0
     accepted = nil
+    putUnconfirmed = false
     lastAcceptedToken = nil
     lastPermission = nil
     externalId = nil
