@@ -3,7 +3,7 @@ name: Docs
 # Builds the developer docs (mkdocs.yml, docs/) on pull requests, and
 # publishes them to the gh-pages branch, which Cloudflare Pages serves at
 # docs.plingbuddy.com. Each version is a folder there, made by mike:
-# - a push to main publishes `next`, the unreleased docs; only main does;
+# - a push to main publishes `unreleased`, the unreleased docs; only main does;
 # - a release tag (1.2.0) publishes that version, and points `latest`, the
 #   site's default, at it unless a newer release exists;
 # - a manual run publishes the chosen ref as the version it's given, to
@@ -35,7 +35,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Publish this ref's docs as this release version, such as 1.0.0. Empty publishes next, from main only.
+        description: Publish this ref's docs as this release version, such as 1.0.0. Empty publishes unreleased, from main only.
         required: false
         default: ''
 
@@ -85,14 +85,14 @@ jobs:
     permissions:
       contents: write
     # Runs for the same ref queue one after another, and a newer pending run
-    # replaces an older one: fine for `next`, where the newest main wins.
-    # A manual run for `next` joins main's group. Each tag, and each manually
+    # replaces an older one: fine for `unreleased`, where the newest main wins.
+    # A manual run for `unreleased` joins main's group. Each tag, and each manually
     # published release version, has a group of its own, so a push to main
     # can never cancel a release's publish. Two groups that
     # publish at once make the second push fail rather than overwrite; re-run
     # it.
     concurrency:
-      group: docs-publish-${{ github.ref }}-${{ inputs.version != 'next' && inputs.version || '' }}
+      group: docs-publish-${{ github.ref }}-${{ inputs.version != 'unreleased' && inputs.version || '' }}
       cancel-in-progress: false
     steps:
       # The whole history, for the release tags and the gh-pages branch.
@@ -139,17 +139,17 @@ jobs:
         run: |
           if [ "$EVENT_NAME" = push ] && [ "$REF_TYPE" = tag ]; then
             version="$REF_NAME"
-          elif [ "$EVENT_NAME" = workflow_dispatch ] && [ -n "$INPUT_VERSION" ] && [ "$INPUT_VERSION" != next ]; then
+          elif [ "$EVENT_NAME" = workflow_dispatch ] && [ -n "$INPUT_VERSION" ] && [ "$INPUT_VERSION" != unreleased ]; then
             version="$INPUT_VERSION"
           elif [ "$REF_TYPE" = branch ] && [ "$REF_NAME" = main ]; then
-            version=next
+            version=unreleased
           else
-            echo "::error::Only main publishes next; give a release version to publish $REF_NAME."
+            echo "::error::Only main publishes unreleased; give a release version to publish $REF_NAME."
             exit 1
           fi
           release_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
           latest=false
-          if [ "$version" != next ]; then
+          if [ "$version" != unreleased ]; then
             if ! [[ "$version" =~ $release_pattern ]]; then
               echo "::error::'$version' isn't a release version such as 1.2.0."
               exit 1
@@ -174,8 +174,8 @@ jobs:
           if git rev-parse --verify --quiet origin/gh-pages > /dev/null; then
             git branch --force gh-pages origin/gh-pages
           fi
-          if [ "$VERSION" = next ]; then
-            mike deploy --title 'next (unreleased)' next
+          if [ "$VERSION" = unreleased ]; then
+            mike deploy --title 'Latest (Unreleased)' unreleased
           elif [ "$LATEST" = true ]; then
             mike deploy --update-aliases --alias-type copy "$VERSION" latest
             mike set-default latest

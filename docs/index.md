@@ -18,4 +18,4 @@ New to PlingBuddy? Start with [Getting started](getting-started.md), then read [
 
 ## Versions
 
-These docs are versioned with the SDKs. Pick your SDK's version in the selector at the top of the page; *latest* is the newest release, and *next* describes what's on its way and isn't released yet.
+These docs are versioned with the SDKs. Pick your SDK's version in the selector at the top of the page; the newest release is the default, and *Latest (Unreleased)* describes what's on its way and isn't released yet.
