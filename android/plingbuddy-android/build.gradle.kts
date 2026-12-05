@@ -8,7 +8,7 @@ plugins {
 // Composite builds substitute dependencies by group and project name, so the
 // Flutter example's dependency on dk.zaur:plingbuddy-android resolves to this module.
 group = "dk.zaur"
-version = "1.0.0"
+version = "1.1.0"
 
 // The conformance scenarios both native SDKs run; a changed scenario reruns the tests.
 val conformanceDirectory: File = rootProject.file("../spec/conformance")

@@ -67,7 +67,7 @@
             "endpoint": "devices",
             "installation": "<installation 2>",
             "types": [
-              "app_opened"
+              "app_launched"
             ]
           }
         ],

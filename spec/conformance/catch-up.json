@@ -583,7 +583,7 @@
             "installation": "<installation 1>",
             "types": [
               "permission_granted",
-              "app_opened"
+              "app_launched"
             ]
           }
         ]

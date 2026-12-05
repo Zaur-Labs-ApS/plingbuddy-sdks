@@ -1,9 +1,10 @@
 package dk.zaur.plingbuddy.sdk
 
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Queues the device events: `app_opened`, permission changes and
+ * Queues the device events: `app_launched`, `app_resumed`, permission changes and
  * `token_refreshed`. They go into the same queue as the native notification
  * events, stamped with the installation if the backend accepted it.
  */
@@ -12,7 +13,15 @@ internal class DeviceEvents(
     private val queue: EventQueue,
     private val clock: () -> Long,
 ) {
-    fun appOpened() = queueEvent("app_opened")
+    private val launched = AtomicBoolean(false)
+
+    /**
+     * The app came to the foreground: `app_launched` the first time in this
+     * process, `app_resumed` after that.
+     */
+    fun appForeground() {
+        queueEvent(if (launched.getAndSet(true)) "app_resumed" else "app_launched")
+    }
 
     fun tokenRefreshed() = queueEvent("token_refreshed")
 

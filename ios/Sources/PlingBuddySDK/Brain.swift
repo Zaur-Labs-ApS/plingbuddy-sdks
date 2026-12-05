@@ -344,7 +344,7 @@ final class Brain {
   }
 
   private func onForeground() {
-    deviceEvents.appOpened()
+    deviceEvents.appForeground()
     engine.foreground()
   }
 

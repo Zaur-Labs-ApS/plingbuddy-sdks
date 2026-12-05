@@ -44,7 +44,7 @@ internal class StateStoreTest {
             state.accepted = AcceptedValues("user-1", null, "1.0", "14", null, "{}", emptyMap())
             state
         }!!
-        queue.add(EventEndpoint.DEVICES, state.installationId, JSONObject().put("event_type", "app_opened"))
+        queue.add(EventEndpoint.DEVICES, state.installationId, JSONObject().put("event_type", "app_launched"))
         queue.add(EventEndpoint.DEVICES, null, JSONObject().put("event_type", "permission_granted"))
         return state
     }

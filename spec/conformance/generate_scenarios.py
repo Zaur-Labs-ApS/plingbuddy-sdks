@@ -993,7 +993,7 @@ files["catch-up"] = [
         "a-rate-limited-put-does-not-pause-events",
         "The PUT and the events have separate rate-limit budgets.",
         [call("initialize")],
-        {"putCount": 1, "events": [events("devices", types=["permission_granted", "app_opened"])]},
+        {"putCount": 1, "events": [events("devices", types=["permission_granted", "app_launched"])]},
         given={
             "state": accepted_state(),
             "queue": [queued("devices", "<installation 1>", device_event("permission_granted"))],
@@ -1196,7 +1196,7 @@ files["events"] = [
         "events-wait-for-the-first-accepted-put",
         "Queued events wait until the installation has been accepted, then go under it.",
         [call("initialize"), {"expect": {"events": []}}, {"advance": 30000}],
-        {"events": [events("devices", types=["permission_granted", "app_opened"])], "queue": []},
+        {"events": [events("devices", types=["permission_granted", "app_launched"])], "queue": []},
         given={"queue": [queued("devices", None, device_event("permission_granted"))], "backend": {"answers": [answer("put", 500)]}},
     ),
     scenario(
@@ -1207,7 +1207,7 @@ files["events"] = [
             "events": [
                 events("notifications", count=100),
                 events("notifications", count=50),
-                events("devices", types=["permission_granted", "app_opened"]),
+                events("devices", types=["permission_granted", "app_launched"]),
             ],
             "queue": [],
         },
@@ -1223,7 +1223,7 @@ files["events"] = [
         "a-refused-batch-is-dropped",
         "A 400 on an events batch drops it: the backend will never take it.",
         [call("initialize")],
-        {"events": [events("devices", types=["permission_granted", "app_opened"])], "queue": []},
+        {"events": [events("devices", types=["permission_granted", "app_launched"])], "queue": []},
         given={
             "state": accepted_state(),
             "queue": [queued("devices", "<installation 1>", device_event("permission_granted"))],
@@ -1235,7 +1235,7 @@ files["events"] = [
         "A failed batch is kept and stops its endpoint for the round, while the other endpoint is still sent.",
         [call("initialize")],
         {
-            "events": [events("notifications", count=1), events("devices", types=["permission_granted", "app_opened"])],
+            "events": [events("notifications", count=1), events("devices", types=["permission_granted", "app_launched"])],
             "queue": [{"endpoint": "notifications", "installation": "<installation 1>", "type": "received"}],
         },
         given={
@@ -1252,7 +1252,7 @@ files["events"] = [
         "Events get the same in-call retries as a PUT: a 503 is sent again after 0.5 s, and the batch is removed once it's accepted.",
         [call("initialize"), {"advance": 500}],
         {
-            "events": [events("notifications", count=1), events("notifications", count=1), events("devices", types=["permission_granted", "app_opened"])],
+            "events": [events("notifications", count=1), events("notifications", count=1), events("devices", types=["permission_granted", "app_launched"])],
             "queue": [],
         },
         given={
@@ -1272,7 +1272,7 @@ files["events"] = [
             "events": [
                 events("notifications", count=1),
                 events("notifications", count=1),
-                events("devices", types=["permission_granted", "app_opened"]),
+                events("devices", types=["permission_granted", "app_launched"]),
             ],
             "queue": [],
         },
@@ -1289,7 +1289,7 @@ files["events"] = [
         "another-installations-events-are-removed-unsent",
         "Events stamped with another installation are removed without being sent.",
         [call("initialize")],
-        {"events": [events("devices", types=["permission_denied", "app_opened"])], "queue": []},
+        {"events": [events("devices", types=["permission_denied", "app_launched"])], "queue": []},
         given={
             "state": accepted_state(),
             "queue": [
@@ -1306,11 +1306,11 @@ files["events"] = [
             {"queue": {"endpoint": "devices", "event": device_event("token_refreshed")}},
             {"lifecycle": "background"},
             {"lifecycle": "foreground"},
-            {"expect": {"events": [events("devices", types=["app_opened"])]}},
+            {"expect": {"events": [events("devices", types=["app_launched"])]}},
             {"release": True},
         ],
         {
-            "events": [events("devices", types=["app_opened"]), events("devices", types=["token_refreshed", "app_opened"])],
+            "events": [events("devices", types=["app_launched"]), events("devices", types=["token_refreshed", "app_resumed"])],
             "queue": [],
         },
         given={"state": accepted_state(), "backend": {"answers": [answer("devices", hold=True)]}},
@@ -1319,24 +1319,37 @@ files["events"] = [
 
 files["device-events"] = [
     scenario(
-        "the-app-opening-is-reported-at-each-foreground",
-        "app_opened is queued at each foreground start of the app.",
+        "the-first-foreground-is-a-launch-and-later-ones-are-resumes",
+        "A process's first foreground queues app_launched, and each later one app_resumed.",
         [call("initialize"), {"lifecycle": "background"}, {"lifecycle": "foreground"}],
-        {"events": [events("devices", types=["app_opened"]), events("devices", types=["app_opened"])]},
+        {"events": [events("devices", types=["app_launched"]), events("devices", types=["app_resumed"])]},
         given={"state": accepted_state()},
     ),
     scenario(
-        "a-background-launch-is-not-an-opening",
-        "A process started in the background reports no app_opened.",
-        [call("initialize")],
-        {"events": [], "queue": []},
+        "a-relaunch-is-a-launch-again",
+        "A new process reports app_launched again at its first foreground.",
+        [call("initialize"), {"lifecycle": "background"}, {"lifecycle": "foreground"}, {"lifecycle": "relaunch"}, call("initialize")],
+        {
+            "events": [
+                events("devices", types=["app_launched"]),
+                events("devices", types=["app_resumed"]),
+                events("devices", types=["app_launched"]),
+            ],
+        },
+        given={"state": accepted_state()},
+    ),
+    scenario(
+        "a-background-launch-reports-nothing-until-the-foreground",
+        "A process started in the background reports nothing, and app_launched once it first comes to the foreground.",
+        [call("initialize"), {"expect": {"events": [], "queue": []}}, {"lifecycle": "foreground"}],
+        {"events": [events("devices", types=["app_launched"])], "queue": []},
         given={"state": accepted_state(), "platform": {"inForeground": False}},
     ),
     scenario(
         "the-first-permission-reading-is-reported",
         "The first permission reading counts as a change.",
         [call("initialize")],
-        {"events": [events("devices", types=["app_opened", "permission_granted"])]},
+        {"events": [events("devices", types=["app_launched", "permission_granted"])]},
         given={"state": accepted_state(), "platform": {"permission": "granted"}},
     ),
     scenario(
@@ -1344,7 +1357,7 @@ files["device-events"] = [
         "A permission is reported only when it differs from the last one stored.",
         [call("initialize"), {"lifecycle": "background"}, {"platform": {"permission": "denied"}}, {"lifecycle": "foreground"}],
         {
-            "events": [events("devices", types=["app_opened"]), events("devices", types=["app_opened", "permission_denied"])],
+            "events": [events("devices", types=["app_launched"]), events("devices", types=["app_resumed", "permission_denied"])],
             "state": {"lastPermission": "denied"},
         },
         given={"state": accepted_state(lastPermission="granted", lastAcceptedToken="push-token-1"), "platform": {"permission": "granted"}},
@@ -1353,28 +1366,28 @@ files["device-events"] = [
         "not-determined-is-remembered-but-never-reported",
         "notDetermined is stored but never reported, so granting afterwards is reported again.",
         [call("initialize"), {"lifecycle": "background"}, {"platform": {"permission": "granted"}}, {"lifecycle": "foreground"}],
-        {"events": [events("devices", types=["app_opened"]), events("devices", types=["app_opened", "permission_granted"])]},
+        {"events": [events("devices", types=["app_launched"]), events("devices", types=["app_resumed", "permission_granted"])]},
         given={"state": accepted_state(lastPermission="granted")},
     ),
     scenario(
         "a-new-token-reports-token-refreshed",
         "An accepted PUT whose token differs from the non-null token sent before it reports token_refreshed.",
         [call("initialize")],
-        {"puts": [put(2, provider_token="push-token-1")], "events": [events("devices", types=["app_opened", "token_refreshed"])]},
+        {"puts": [put(2, provider_token="push-token-1")], "events": [events("devices", types=["app_launched", "token_refreshed"])]},
         given={"state": accepted_state(lastAcceptedToken="push-token-0", lastPermission="granted"), "platform": {"permission": "granted"}},
     ),
     scenario(
         "a-first-token-is-not-a-refresh",
         "The first token a device sends isn't a refresh.",
         [call("initialize")],
-        {"events": [events("devices", types=["app_opened"])]},
+        {"events": [events("devices", types=["app_launched"])]},
         given={"state": accepted_state(lastPermission="granted"), "platform": {"permission": "granted"}},
     ),
     scenario(
         "a-refresh-whose-put-failed-is-reported-once-it-is-accepted",
         "token_refreshed is reported once, when the PUT carrying the new token is accepted.",
         [call("initialize"), {"advance": 30000}],
-        {"events": [events("devices", types=["app_opened"]), events("devices", types=["token_refreshed"])]},
+        {"events": [events("devices", types=["app_launched"]), events("devices", types=["token_refreshed"])]},
         given={
             "state": accepted_state(lastAcceptedToken="push-token-0", lastPermission="granted"),
             "platform": {"permission": "granted"},
@@ -1388,7 +1401,7 @@ files["device-events"] = [
         {
             "results": {"1": True},
             "puts": [put(2, provider_token=None), put(3, provider_token="push-token-1", is_subscribed=True)],
-            "events": [events("devices", types=["app_opened"]), events("devices", types=["permission_granted"])],
+            "events": [events("devices", types=["app_launched"]), events("devices", types=["permission_granted"])],
         },
         given={"state": accepted_state()},
     ),
@@ -1396,7 +1409,7 @@ files["device-events"] = [
         "a-denied-prompt-answers-false",
         "askForPermission answers false when the user denies, and the device stays unsubscribed.",
         [call("initialize"), call("askForPermission")],
-        {"results": {"1": False}, "puts": [put(2, provider_token=None)], "events": [events("devices", types=["app_opened"]), events("devices", types=["permission_denied"])]},
+        {"results": {"1": False}, "puts": [put(2, provider_token=None)], "events": [events("devices", types=["app_launched"]), events("devices", types=["permission_denied"])]},
         given={"state": accepted_state(), "platform": {"promptAnswer": "denied"}},
     ),
 ]
@@ -1498,7 +1511,7 @@ files["scope"] = [
         {
             "puts": [put(1, installation=2, application_id="app-2", external_id=None, absent=["recipient"])],
             "state": {"applicationId": "app-2", "installationId": "<installation 2>", "externalId": None},
-            "events": [events("devices", installation=2, types=["app_opened"])],
+            "events": [events("devices", installation=2, types=["app_launched"])],
             "queue": [],
         },
         given={
@@ -1580,7 +1593,7 @@ files["deletion"] = [
                 put(1, installation=2, installation_secret="<secret 2>", external_id=None, absent=["recipient"], device_properties={}),
             ],
             "deletes": [delete(authorization="token-x")],
-            "events": [events("devices", installation=1, types=["app_opened"]), events("devices", installation=2, types=["app_opened"])],
+            "events": [events("devices", installation=1, types=["app_launched"]), events("devices", installation=2, types=["app_resumed"])],
             "state": {"installationId": "<installation 2>", "externalId": None, "accepted": True},
             "errors": [],
         },
@@ -1658,7 +1671,7 @@ files["deletion"] = [
             {"release": True},
         ],
         {
-            "events": [events("devices", types=["token_refreshed", "app_opened"])],
+            "events": [events("devices", types=["token_refreshed", "app_launched"])],
             "deletes": [delete(authorization=None)],
             "results": {"1": "deleted"},
             "queue": [],
@@ -1738,11 +1751,11 @@ files["deletion"] = [
             {"backend": {"answers": [answer("delete", 400, body={"installation_secret": ["Invalid."]}, hold=True)]}},
             call("deleteRecipient"),
             {"queue": {"endpoint": "notifications", "event": notification_event()}},
-            {"expect": {"events": [events("devices", types=["app_opened"])], "queue": [{"endpoint": "notifications", "installation": "<installation 1>", "type": "received"}]}},
+            {"expect": {"events": [events("devices", types=["app_launched"])], "queue": [{"endpoint": "notifications", "installation": "<installation 1>", "type": "received"}]}},
             {"release": True},
         ],
         {
-            "events": [events("devices", types=["app_opened"]), events("notifications", types=["received"])],
+            "events": [events("devices", types=["app_launched"]), events("notifications", types=["received"])],
             "queue": [],
             "results": {"2": "refused"},
             "errors": [{"code": "request_refused"}],
@@ -1759,7 +1772,7 @@ files["deletion"] = [
             {"queue": {"endpoint": "notifications", "event": notification_event()}},
             {"release": True},
         ],
-        {"events": [events("devices", types=["app_opened"])], "queue": [], "results": {"2": "deleted"}},
+        {"events": [events("devices", types=["app_launched"])], "queue": [], "results": {"2": "deleted"}},
         given={"state": accepted_state()},
     ),
     scenario(

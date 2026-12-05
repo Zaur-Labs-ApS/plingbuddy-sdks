@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'PlingBuddyExtension'
-  s.version          = '1.0.0'
+  s.version          = '1.1.0'
   s.summary          = 'Notification Service Extension helper of the PlingBuddy iOS SDK.'
   s.description      = <<-DESC
 Handles pushes from PlingBuddy, the notification service hosted by Zaur Labs,
