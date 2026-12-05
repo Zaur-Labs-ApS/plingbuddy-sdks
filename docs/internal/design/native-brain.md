@@ -70,7 +70,7 @@ Both SDKs have the same modules under the same names, so a reviewer can read the
 | `SyncEngine` | Reconciles the desired state with the backend (4.3). |
 | `BackendClient` | HTTP: timeouts, retries, `Retry-After`, the two rate-limit budgets (registration, events), the identity header. |
 | `EventQueue`, `EventSender` | Today's on-device queue and one-shot senders, plus the retrying sender that was Dart's `EventService`. |
-| `DeviceEvents` | `app_opened`, permission changes, `token_refreshed`. |
+| `DeviceEvents` | `app_launched`/`app_resumed`, permission changes, `token_refreshed`. |
 | `Bridge` | The framework-neutral command API (section 6). |
 | Platform glue | Android: FCM token source, `PlingBuddyPermissionActivity`, `PlingBuddyMessaging`, `NotificationDisplayer`, taps and dismissals. iOS: APNs registration, permission and Settings alert, `NotificationCenterDelegate`, `AppNotificationEvents`. Mostly today's code. |
 
@@ -206,11 +206,11 @@ The Dart brain relied on one event loop; native code has threads.
     - It keeps a pending request across a rotation.
     - It never needs the app's current activity, which a late `initialize` (Flutter) wouldn't have seen.
   - **Taps**: `ActivityLifecycleCallbacks` registered by `initialize`, plus `PlingBuddy.handleIntent(context, intent)`, which wrappers call with the launch intent when their activity attaches and from `onNewIntent`. It skips `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` and an intent without the SDK's per-install tap key (the launch activity is exported, so any app can start it with a made-up id, but no app can read a `PendingIntent`'s extras), and removes the extras.
-  - **`app_opened`** on each `ProcessLifecycleOwner` start; the check-in only at the first (4.3).
+  - **`app_launched`** on the first `ProcessLifecycleOwner` start, **`app_resumed`** on each later one; the check-in only at the first (4.3).
 - **iOS**:
   - No swizzling. The app or wrapper forwards the APNs registration callbacks.
   - The notification delegate keeps today's three-way sharing; its Flutter-specific part (`FlutterAppLifeCycleProvider`) moves into the plugin, which installs the SDK's delegate at launch through `installNotificationDelegate(leavingAlone:)`.
-  - **`app_opened`** at `initialize` unless launched in the background, then on `willEnterForegroundNotification`, never `didBecomeActive`.
+  - **`app_launched`** at the first foreground (`initialize` unless launched in the background, else the first `willEnterForegroundNotification`), **`app_resumed`** on each later `willEnterForegroundNotification`, never `didBecomeActive`.
 - **One instance per process.** All Flutter engines share it, and there's no teardown. Android's has an internal `reset` for its own tests. iOS tests start at `Brain` instead: `PlingBuddy.initialize` touches `UNUserNotificationCenter.current()`, which crashes the Swift package's test host, as it has no app bundle.
 
 ## 5. Public API
@@ -293,7 +293,7 @@ events: (name, JSON payload)
   - one round at a time, and a request during a round gives exactly one more round;
   - a round runs after every write (also failed ones), after a permission request, after a resume and after the catch-up;
   - events wait for the first accepted `PUT`, and events of another scope, or stamped with another installation (a replaced one, or another device's after a transfer), are removed unsent.
-- Device events: `app_opened`, permission changes (with Android's was-enabled marker) and `token_refreshed`.
+- Device events: `app_launched`/`app_resumed`, permission changes (with Android's was-enabled marker) and `token_refreshed`.
 - All of Android's notification display, channel, image loading, seen ids, taps and dismissals, and all of iOS's delegate sharing, extension helper, delivered-notification reconcile and reported ids.
 - Permission flows, Settings dialogs, token timeouts and coalescing, and the permission marker files.
 - The privacy manifests and the Play Data safety table, with two changes. The installation id is added (`DeviceID`; *Device or other IDs*). The `UserDefaults` required-reason entry is removed, because the state is a file now. The secret is a credential, not user data, and the device anchor never leaves the device, so neither is declared.

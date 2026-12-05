@@ -1,3 +1,9 @@
+## 1.1.0
+
+Unreleased.
+
+* Built on the 1.1.0 native SDKs, which report the app coming to the foreground as `app_launched` the first time in the process and as `app_resumed` after that, instead of `app_opened`.
+
 ## 1.0.0
 
 Released 2026-11-11.

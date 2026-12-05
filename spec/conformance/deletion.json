@@ -91,14 +91,14 @@
             "endpoint": "devices",
             "installation": "<installation 1>",
             "types": [
-              "app_opened"
+              "app_launched"
             ]
           },
           {
             "endpoint": "devices",
             "installation": "<installation 2>",
             "types": [
-              "app_opened"
+              "app_resumed"
             ]
           }
         ],
@@ -469,7 +469,7 @@
             "installation": "<installation 1>",
             "types": [
               "token_refreshed",
-              "app_opened"
+              "app_launched"
             ]
           }
         ],
@@ -1118,7 +1118,7 @@
                 "endpoint": "devices",
                 "installation": "<installation 1>",
                 "types": [
-                  "app_opened"
+                  "app_launched"
                 ]
               }
             ],
@@ -1141,7 +1141,7 @@
             "endpoint": "devices",
             "installation": "<installation 1>",
             "types": [
-              "app_opened"
+              "app_launched"
             ]
           },
           {
@@ -1217,7 +1217,7 @@
             "endpoint": "devices",
             "installation": "<installation 1>",
             "types": [
-              "app_opened"
+              "app_launched"
             ]
           }
         ],

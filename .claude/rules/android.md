@@ -77,7 +77,7 @@ All from `android/`.
 - `EventQueue` keeps one file per event in `noBackupFilesDir/plingbuddy_events/`.
 - `EventReporter` is the one-shot sender of the messaging service, the dismiss receiver and taps: it queues, then sends once on `nativeReportExecutor`.
 - `QueuedEventSender` is the brain's retrying sender. It runs after every run of the sync loop, one round at a time; a request during a round gives exactly one more.
-- `DeviceEvents` queues `app_opened`, permission changes and `token_refreshed`.
+- `DeviceEvents` queues `app_launched` (the process's first foreground) or `app_resumed` (a later one), permission changes and `token_refreshed`. The mark is in memory, one `DeviceEvents` per `Brain`, so a new process launches again.
 
 **Platform glue** (`AndroidPlatform.kt`, `PlingBuddyPermissionActivity.kt`, `Taps.kt`):
 - **Tokens:** `AndroidPlatform` fetches FCM tokens through `TokenSource`. Concurrent calls share one fetch, and one older than 15 s is replaced.
@@ -156,3 +156,5 @@ Deliberate choices that reviews shouldn't raise again.
 - The one-shot reporters send an event once even if it couldn't be queued, and ignore `Retry-After`: at most one request per push, well inside the per-installation limit.
 - The catch-up, the rate-limit pauses and the event retry timer live in memory, so a relaunch sends right away even inside a wait; the backend answers another 429.
 - Android ensures the notification channel on every push, an extra system call per message, which also renames the channel after a language change.
+- The SDKs send `app_launched` or `app_resumed` for a foreground, never `app_opened`, although the backend's `SDK_CHANGELOG.md` says to send `app_opened` too. The backend keeps accepting it from older SDKs.
+- The launch mark is set even when `app_launched` couldn't be queued, so that process reports no launch. Setting the mark only after a successful write would report the launch at a later resume instead, at the wrong time. Losing the event is what every other event does when the queue can't be written.
