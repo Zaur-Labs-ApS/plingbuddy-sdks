@@ -24,8 +24,9 @@ final allowed = await plingBuddy.askForPermission(
 ```
 
 - `permissionStatus()` reads the permission without prompting: `granted`, `provisional` (iOS), `denied` or `notDetermined`.
-- `pushToken()` answers the push token while notifications are allowed, otherwise null.
-- `initialize` can be called again to apply a new configuration. Each call replaces the whole configuration, so pass every setting again, `baseUrl` included: a configuration without it goes to production, which starts a new installation there.
+- `pushToken()` answers the push token while notifications are allowed, otherwise null; it gives up after 15 seconds without one.
+- `initialize` can be called again to apply a new configuration. Each call replaces the whole configuration, so pass every setting again, `baseUrl` included: a configuration without it goes to production, which starts a new installation there and forgets the stored user and data (see [Concepts](../concepts.md#application-and-environments)).
+- `baseUrl` defaults to `PlingBuddy.productionUrl`. It must be `https`, except for a local development server (`localhost` or a private address). A configuration with a blank `applicationId` or an invalid `baseUrl` is reported as `invalid_argument` and the whole call is ignored: the SDK keeps the configuration it had, except the identity token provider, which the plugin takes from every call.
 
 ## Staging
 

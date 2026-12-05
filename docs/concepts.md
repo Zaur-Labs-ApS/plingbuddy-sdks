@@ -11,7 +11,7 @@ The service runs in two environments, each with its own applications:
 - **Production**, `https://app.plingbuddy.com/`, which the SDKs use by default.
 - **Staging**, `https://staging.plingbuddy.com/`, for trying your app before release, with accounts and applications of its own and access on request (see [Getting started](getting-started.md#staging)). Pass the SDK's staging constant (`PlingBuddy.stagingUrl` in Swift and Dart, `PlingBuddy.STAGING_URL` in Kotlin) with the application id from staging.
 
-Switching an install of your app between the two starts a new installation on the other one.
+Switching an install of your app between the two, or to another application id, starts a new installation there, and the SDK forgets what it stored for the old one: the user, their data, tags and device properties, and events not sent yet. Pass the user again in that same `initialize` to keep them signed in.
 
 ## Recipients and users
 
@@ -21,7 +21,7 @@ A **recipient** is a person who gets your app's notifications. Each of their dev
 - When the user signs in, you tell the SDK their **external id**: your own id for the user, such as the id in your database. The device then belongs to that user's recipient, together with their other devices.
 - When they sign out, the device moves to a new anonymous recipient, so the previous user no longer gets its notifications.
 
-The SDK remembers the user across launches. Recipients carry optional data (email, country, language, time zone, metadata), tags and the notification preference, which the dashboard can use.
+The SDK remembers the user across launches. Recipients carry optional data (email, country, language, time zone, metadata), tags and the notification preference. What the service does with each is under [Audiences, languages and time zones](#audiences-languages-and-time-zones).
 
 ## Installations
 
@@ -31,11 +31,16 @@ Each install of your app is an **installation** on the service, with an id and a
 
 Every SDK call returns as soon as its change is saved on the device. The SDK sends it to the service itself, combines changes made together into one request, and sends again later when the service can't be reached, also after a relaunch. You never wait for the network, and nothing is lost offline.
 
-The exceptions are deleting the user, which answers how its first attempt ended, and calls made while a deletion is pending: they wait in memory until it ends and aren't saved, so a relaunch before then loses them. Each platform's *Deleting the user* page has the details.
+There are two exceptions, where calls wait in memory and a process that ends first loses them; pass your user and data to `initialize` at every launch, and nothing is lost for long:
+
+- **Deleting the user** answers how its first attempt ended, and the calls made while it's pending wait until it ends. Each platform's *Deleting the user* page has the details.
+- **Before the device's first unlock** after a restart, the SDK can't read its saved state yet, so calls made then (by an app woken in the background) wait until the unlock.
 
 ## Notification preference
 
 Users can choose whether they want **all** notifications or only the **required** ones (receipts, security alerts and the like). Campaigns are marked required or promotional in the dashboard, and a promotional campaign leaves out every user who chose required only. A user the service was never told about gets all notifications.
+
+A changed preference applies to campaigns that start after it; a campaign already sending still reaches the user. Test sends ignore it.
 
 ## Identity verification
 
@@ -210,15 +215,36 @@ To set it up, open the application's **Identity verification** page in the dashb
 
 1. Generate a key. The dashboard shows its private key once, to download or copy; PlingBuddy keeps only the public half. Store the private key in your backend's secret store, never in the app.
 2. Have your backend sign a token for each signed-in user with it, and your app pass the tokens to the SDK (see your platform's *Users and data* page).
-3. Turn identity verification on, last: until then the service ignores the tokens, so you can ship the app first.
+3. Turn identity verification on, last: until then the service ignores the tokens, so you can ship the app first. It can't be turned on without a key.
+
+What the service checks:
+
+- `iss` must be the application id exactly as the dashboard shows it, in lowercase with hyphens.
+- A token is still accepted for 30 minutes past its `exp`, since a call the SDK queued may arrive after the token it was made with expired.
+- A token with any `aud` claim is refused.
+- `kid`, when you set it in the header, is the key's id from the page's keys table; only that key is tried. Without it, every key of the application is.
+- An application has at most two keys, so you can rotate: generate the new one, move your backend to it, then delete the old one. While identity verification is on, its last key can't be deleted.
 
 Identity verification is also what lets a signed-in user delete their data from the app: without it, anyone who knows a user's external id could erase that user.
 
 ## Sending
 
-The dashboard saves **campaigns**, which the service sends to every reachable subscribed device or, for a test campaign, to the application's test devices. Devices are added as test devices from a recipient's page in the dashboard. There's no API for apps to send notifications yet.
+The dashboard saves **campaigns**: a title and body, who gets it, and when. A campaign goes to the audiences you pick, or to every device with notifications allowed, leaving out audiences you exclude and, for a promotional campaign, users who chose required only. It's sent right away, at a set time, or at a time of day in each recipient's own time zone.
 
-Delivery is at least once: a notification can arrive twice when the service didn't hear back from Apple or Google, and the SDK shows and counts it once.
+A **test campaign** goes only to the application's test devices, which you add from a recipient's page in the dashboard. There's no API for apps to send notifications yet.
+
+Delivery is at least once: a notification can arrive twice when the service didn't hear back from Apple or Google. The service counts it once. On Android the SDK shows it once too; on iOS the second copy replaces the first while that's still in Notification Center.
+
+## Audiences, languages and time zones
+
+What your app sends about a user decides which campaigns reach them, in which language and when:
+
+- **Audiences** are saved filters in the dashboard. They can filter on when a device was first or last seen, its platform, OS version and app version, whether it's a test device, the recipient's language, country, time zone and notification preference, and tags (compared as text or as numbers). New applications start with three: *Test devices*, *Engaged devices* (seen in the last 30 days) and *Inactive devices*.
+- **Tags are what you target with.** Put anything you want to pick users by in tags. Metadata, email and device properties can't be filtered on; the dashboard shows them, and its recipient search finds metadata and device property values.
+- **Languages.** An application has a default language and optional additional ones, set in its settings, and a campaign has a title and body in the default language, and optionally in each additional one. Each recipient gets the text in their language, else in a related one, else in the default language.
+- **Time zones.** A campaign sent at a time of day in each recipient's time zone uses the recipient's time zone, or the campaign's own for a recipient without one.
+
+So a recipient without a language, country or time zone gets the default language, the campaign's time zone, and is left out by audience filters that pick values (*is one of*), though it matches *is none of*. Either set them with your recipient data, or let the SDK read them from the device with `fetchLocaleAndTimezone` (see your platform's *Users and data* page).
 
 ## Events
 

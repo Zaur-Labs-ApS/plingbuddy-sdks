@@ -25,7 +25,9 @@ PlingBuddy sends notifications through Apple and Google, so it needs your app's 
     - A service account file, from the Firebase console under *Project settings → Service accounts → Generate new private key*.
     - The **Firebase project ID**, under *Project settings → General*. It's in the service account file too.
 
-Without a connection, devices still register, but the service can't send them notifications.
+An application has one connection per provider, so its Apple connection reaches one APNs environment. An application on *Production* can't reach builds run from Xcode, test devices included. Use your staging application, with a *Sandbox* connection, for development builds.
+
+Without a connection, devices still register, but the service can't send them notifications. If Apple or Google later refuse the credentials, the connection is switched off and the dashboard shows why; update it with working credentials to turn it back on. A device whose push token Apple or Google reject stops getting notifications, and its page in the dashboard shows the error.
 
 ## 4. Find the application id
 
@@ -42,6 +44,8 @@ Pick your platform and follow its setup:
 - [Flutter](flutter/index.md)
 
 Once a device has registered, it shows up in the dashboard as a recipient. To try a notification on your own phone, open its recipient in the dashboard, add the device as a **test device**, and send a test campaign.
+
+Moving from another push service? [Migrating](migrating.md) covers importing your users and devices.
 
 ## Staging
 

@@ -13,14 +13,14 @@
 |---|---|
 | `not_initialized` | A call before the first `initialize`. |
 | `invalid_argument` | The app passed data that breaks a data rule; `field` names it. Nothing was stored. |
-| `invalid_application` | The service doesn't know the application id. |
+| `invalid_application` | The service doesn't know the application id, or the application was deleted. |
 | `field_refused` | The service refused a field; `field` names it. A field the request carried was dropped; otherwise it's only named as possibly wrong. |
 | `external_id_refused` | The service refused the external id; the user went back to the previous one. |
 | `request_refused` | The service refused the request for another reason. The sync stops until the next `initialize`. |
 | `setup_error` | The service keeps answering that the installation doesn't exist, for example because of a wrong `baseUrl`. The sync stops until the next `initialize`. |
 | `identity_setup_error` | Identity tokens keep being refused, or none can be had. See identity verification on the *Users and data* page. |
 | `identity_mismatch` | The identity token is for another user. |
-| `identity_verification_required` | `deleteRecipient` for a signed-in user, while the application doesn't verify identities. Your backend has to erase the user another way. |
+| `identity_verification_required` | `deleteRecipient` for a signed-in user, while the application doesn't verify identities. An organization admin can delete the recipient from its page in the dashboard instead; there's no API for it yet. |
 | `storage_error` | The SDK's state file can't be written, or a corrupt one was set aside. |
 | `permission_error` | The platform failed while asking for permission or reading the push token. |
 

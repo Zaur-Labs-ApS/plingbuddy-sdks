@@ -28,16 +28,17 @@ func application(_ application: UIApplication, didFailToRegisterForRemoteNotific
 }
 ```
 
-- `initialize` runs on the main actor. Call it at every launch.
+- `initialize` runs on the main actor. Call it at every launch, in `didFinishLaunchingWithOptions`, so a tap that launched the app is reported. A SwiftUI app gets an `AppDelegate` with `@UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate` in its `App`.
 - When the app knows its user at launch, pass it as well, so the first request already names the user: `initialize(configuration, externalId: "user-42")`. See [Users and data](users-and-data.md).
-- `initialize` can be called again. Each call replaces the whole configuration, so pass every setting again, `baseUrl` included: a configuration without it goes to production, which starts a new installation there.
+- `initialize` can be called again. Each call replaces the whole configuration, so pass every setting again, `baseUrl` included: a configuration without it goes to production, which starts a new installation there and forgets the stored user and data (see [Concepts](../concepts.md#application-and-environments)).
+- A configuration with a blank `applicationId` or an invalid `baseUrl` is reported as `invalid_argument` and the whole call is ignored; the SDK keeps the configuration it had.
 
 ### Configuration
 
 | Parameter | Default | |
 |---|---|---|
 | `applicationId` | | Your application's id, from its settings page in the dashboard ([Getting started](../getting-started.md#4-find-the-application-id)). |
-| `baseUrl` | production | `PlingBuddy.stagingUrl` for [staging](../concepts.md#application-and-environments). |
+| `baseUrl` | `PlingBuddy.productionUrl` | `PlingBuddy.stagingUrl` for [staging](../concepts.md#application-and-environments). It must be `https`, except for a local development server (`localhost` or a private address). |
 | `showNotificationsInForeground` | `nil`: hidden | Whether the service's notifications show while the app is open. See [Notifications](notifications.md#notifications-while-the-app-is-open). |
 | `fetchLocaleAndTimezone` | `false` | Fill in the user's country, language and time zone from the device. See [Users and data](users-and-data.md#country-language-and-time-zone). |
 | `identityTokenProvider` | `nil` | For applications with [identity verification](users-and-data.md#identity-verification). |
@@ -72,4 +73,4 @@ let allowed = await PlingBuddy.askForPermission(settingsPrompt: SettingsPrompt(
 ))
 ```
 
-`PlingBuddy.permissionStatus()` reads the permission without prompting: `.granted`, `.provisional`, `.denied` or `.notDetermined`. `PlingBuddy.pushToken()` answers the APNs token, as lowercase hex, while notifications are allowed, and otherwise `nil`.
+`await PlingBuddy.permissionStatus()` reads the permission without prompting: `.granted`, `.provisional`, `.denied` or `.notDetermined`. `await PlingBuddy.pushToken()` answers the APNs token, as lowercase hex, while notifications are allowed, and otherwise `nil`; it gives up after 15 seconds without one. Like `askForPermission` and `deleteRecipient`, both are `async` and run on the main actor.

@@ -35,7 +35,7 @@ The notification service sends Android *data messages*, which Android doesn't sh
 - **Turned off:** nothing is shown while notifications, or the SDK's channel, are turned off for the app.
 - **In the foreground:** shown, unless the configuration says `showNotificationsInForeground: false`.
 - **Pictures:** a notification with a picture shows it when expanded. The picture is downloaded over https only, at most 5 MB and within 5 seconds; otherwise the notification is shown without it.
-- **Tapping** opens the app's launch activity, with the notification's id in the `dk.zaur.plingbuddy.notification_id` intent extra. A running app gets the intent in `onNewIntent`, and native activities on top of the launch activity are closed. The SDK reports the tap when an activity starts with it, and the plugin passes it on from the Flutter activity's `onNewIntent`.
+- **Tapping** opens the app's launch activity, and native activities on top of it are closed. A running app gets the intent in `onNewIntent`. The SDK reports the tap when an activity starts with it, and the plugin passes it on from the Flutter activity's `onNewIntent`. The SDK removes the notification id from the intent once reported and doesn't hand the tapped notification to the app.
 - **Only the service's messages** are shown: those whose `data` has a `notification_id`. Messages from other senders, including ones with a `notification` block, are left to the app.
 
 ### Channel, icon and colour

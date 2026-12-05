@@ -14,7 +14,7 @@ The SDK:
 - ships a helper for an optional iOS Notification Service Extension. See [iOS setup](ios-setup.md#notification-service-extension).
 - reports what happens to the service's notifications and to the device. See [Events](events.md).
 
-Supported platforms: iOS 15+ and Android 7.0 (API 24)+. On other platforms every call reports an `unsupported_platform` error (see [Errors](errors.md)) and does nothing else.
+It needs Flutter 3.41 or later (Dart 3.11), and runs on iOS 15+ and Android 7.0 (API 24)+; the Android app has to compile against API 35 or higher with JDK 17 or later. On other platforms every call reports an `unsupported_platform` error (see [Errors](errors.md)) and does nothing else.
 
 Before you install it, create your app's application in the PlingBuddy dashboard and add its Apple and Firebase connections; [Getting started](../getting-started.md) walks through it.
 

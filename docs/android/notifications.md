@@ -2,7 +2,7 @@
 
 The service sends Android *data messages*, which Android doesn't show by itself. The SDK's messaging service shows them, also while the app is in the background or not running. It needs no setup, unless your app has its own messaging service (see [below](#your-own-messaging-service)).
 
-- **Duplicates:** every notification has an id. The service may send a notification again when it didn't hear back from FCM, and a copy of one the device already received isn't shown again, even if the user dismissed the first.
+- **Duplicates:** every notification has an id. The service may send a notification again when it didn't hear back from FCM, and a copy of one the device already received isn't shown again, even if the user dismissed the first. The SDK remembers the last 100 ids.
 - **Turned off:** nothing is shown while notifications, or the SDK's channel, are turned off for the app.
 - **In the foreground:** shown, unless the configuration says `showNotificationsInForeground = false`. A hidden notification is reported to the service as suppressed.
 - **Pictures:** a notification with a picture shows it when expanded. The picture is downloaded over https only, at most 5 MB and within 5 seconds; otherwise the notification is shown without it.
@@ -10,7 +10,7 @@ The service sends Android *data messages*, which Android doesn't show by itself.
 
 ## Taps
 
-Tapping opens the app's launch activity, with the notification's id in the `dk.zaur.plingbuddy.notification_id` intent extra. The SDK reports the tap when an activity is created with that intent.
+Tapping opens the app's launch activity and closes activities above it. The intent carries the notification's id in an extra of the SDK's, which it removes once it has reported the tap; the SDK doesn't hand the tapped notification to the app. An app without a launch activity gets no tap action.
 
 A running app gets the tap in `onNewIntent` instead; pass it on there:
 

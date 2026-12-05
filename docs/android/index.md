@@ -1,8 +1,8 @@
 # Android SDK
 
-The PlingBuddy Android SDK registers your app's devices with PlingBuddy, keeps them in sync, shows the service's push notifications, and reports what happens to them. It's written in Kotlin, uses Firebase Cloud Messaging (FCM), and works from Java too.
+The PlingBuddy Android SDK registers your app's devices with PlingBuddy, keeps them in sync, shows the service's push notifications, and reports what happens to them. It's written in Kotlin, uses Firebase Cloud Messaging (FCM), and works from Java too, except for the identity token provider, which has to be written in Kotlin.
 
-It needs Android 7.0 (API 24) or later.
+It needs Android 7.0 (API 24) or later, and the app has to compile against API 35 or higher with JDK 17 or later.
 
 Before you install it, create your app's application in the PlingBuddy dashboard and add its Firebase connection; [Getting started](../getting-started.md) walks through it.
 

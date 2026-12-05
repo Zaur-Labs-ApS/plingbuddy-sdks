@@ -13,7 +13,7 @@ The SDK tells the service what happens to its notifications and to the device, s
 | `permission_granted`, `permission_provisional`, `permission_denied` | The permission changed since the app last looked |
 | `token_refreshed` | The push token changed |
 
-Each event is stored on the device first and sent right away. One that can't be sent, for example offline, is sent later, for up to 30 days. When the service rate limits them, they're kept and sent again once the wait it asked for has passed. Sending one twice is harmless.
+Each event is stored on the device first and sent right away. One that can't be sent, for example offline, is sent later, for up to 30 days. When the service rate limits them, they're kept and sent again once the wait it asked for has passed. Sending one twice is harmless. At most 1,000 events wait on the device; past that, the oldest are dropped.
 
 Limits to know when reading the numbers:
 

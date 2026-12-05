@@ -94,6 +94,8 @@ import UserNotifications
 
 If your app registers its plugins elsewhere, for example in `didInitializeImplicitFlutterEngine` with scenes, keep that and only add the first line of `didFinishLaunchingWithOptions` and the two overrides. The service's notifications never reach `firebase_messaging` this way, so its `onMessage` and `onMessageOpenedApp` don't see them. Its own notifications are presented as you set with `setForegroundNotificationPresentationOptions`.
 
+On iOS, delivery is at least once: the service may send a notification again when it didn't hear back from Apple. The copy has the same id, so it replaces the first while that's still in Notification Center, and the service counts it once.
+
 ## Notification service extension
 
 Optional. Notifications show without it, but then the service never learns that they arrived.
@@ -154,6 +156,6 @@ A Flutter plugin can't add an extension to your app, so you add it in Xcode. The
 
     `didReceive` returns false, without calling `contentHandler`, for pushes without a `notification_id`, so an extension that also serves other senders keeps handling theirs.
 
-To check it, run the app on a device, put it in the background and send a test notification from the dashboard. It should show as before, and the dashboard should count it as received. In Console.app, select the device and filter on the process name of the extension to see it run.
+To check it, run the app on a device, put it in the background and send a test notification from the dashboard. It should show as before, and the device's page in the dashboard should list the notification with `received` reported. In Console.app, select the device and filter on the process name of the extension to see it run.
 
 If the App Group can't be opened (the key is missing, or the group isn't in a target's capabilities or provisioning profile), the extension still shows the notification but reports nothing, and logs `plingbuddy: can't open the App Group …` once per process.

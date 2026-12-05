@@ -2,6 +2,8 @@
 
 The service sends alert pushes, which iOS shows by itself. The SDK decides whether they show while the app is open, reports what happens to them, and, with a Notification Service Extension, reports that they arrived.
 
+Delivery is at least once: the service may send a notification again when it didn't hear back from Apple. The copy has the same id, so it replaces the first while that's still in Notification Center, and the service counts it once.
+
 ## Notifications while the app is open
 
 The service's notifications are hidden while the app is open, iOS's default, unless the configuration says so:
@@ -80,8 +82,8 @@ A Notification Service Extension is a small separate program in your app that iO
     }
     ```
 
-    `didReceive` returns `false`, without calling `contentHandler`, for pushes without a `notification_id`, so an extension that also serves other senders keeps handling theirs.
+    `didReceive` returns `false`, without calling `contentHandler`, for pushes without a `notification_id`, so an extension that also serves other senders keeps handling theirs. To tell the service's pushes apart elsewhere, `PlingBuddyNotificationService.notificationId(from: userInfo)` answers a push's `notification_id`, or `nil` for another sender's.
 
-To check it, run the app on a device, put it in the background and send a test notification from the dashboard. It should show as before, and the dashboard should count it as received.
+To check it, run the app on a device, put it in the background and send a test notification from the dashboard. It should show as before, and the device's page in the dashboard should list the notification with `received` reported.
 
 If the App Group can't be opened (the key is missing, or the group isn't in a target's capabilities or provisioning profile), the extension still shows the notification but reports nothing, and logs `plingbuddy: can't open the App Group …` once per process.
