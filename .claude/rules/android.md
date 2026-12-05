@@ -155,3 +155,5 @@ Deliberate choices that reviews shouldn't raise again.
 - The one-shot reporters send an event once even if it couldn't be queued, and ignore `Retry-After`: at most one request per push, well inside the per-installation limit.
 - The catch-up, the rate-limit pauses and the event retry timer live in memory, so a relaunch sends right away even inside a wait; the backend answers another 429.
 - Android ensures the notification channel on every push, an extra system call per message, which also renames the channel after a language change.
+- The SDKs send `app_launched` or `app_resumed` for a foreground, never `app_opened`, although the backend's `SDK_CHANGELOG.md` says to send `app_opened` too. The backend keeps accepting it from older SDKs.
+- The launch mark is set even when `app_launched` couldn't be queued, so that process reports no launch. Setting the mark only after a successful write would report the launch at a later resume instead, at the wrong time. Losing the event is what every other event does when the queue can't be written.
