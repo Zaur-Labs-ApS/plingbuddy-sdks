@@ -3,8 +3,8 @@ Pod::Spec.new do |s|
   s.version          = '1.1.0'
   s.summary          = 'The PlingBuddy iOS SDK.'
   s.description      = <<-DESC
-Registers an iOS app's devices with PlingBuddy, the notification service
-hosted by Zaur Labs, keeps them in sync and reports notification events.
+Registers an iOS app's devices with PlingBuddy, the hosted notification
+service, keeps them in sync and reports notification events.
                        DESC
   s.homepage         = 'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks'
   s.license          = { :type => 'MIT', :file => '../LICENSE' }

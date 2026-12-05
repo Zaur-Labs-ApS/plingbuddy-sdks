@@ -1,0 +1,108 @@
+site_name: PlingBuddy SDK docs
+site_url: https://docs.plingbuddy.com/
+site_description: How to add the PlingBuddy SDKs for iOS, Android and Flutter to your app.
+copyright: Copyright &copy; Zaur Labs ApS
+
+docs_dir: docs
+exclude_docs: |
+  /internal/
+  /snippets/
+  /overrides/
+  /requirements*
+
+theme:
+  variant: modern
+  custom_dir: docs/overrides
+  favicon: assets/images/favicon.svg
+  # The fonts come from assets/stylesheets/plingbuddy.css, not Google Fonts.
+  font: false
+  features:
+    - content.code.copy
+    - content.tabs.link
+    - navigation.sections
+    - navigation.indexes
+    - navigation.footer
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+# Every version's canonical URLs and sitemap point at latest, the only
+# version search engines should index.
+plugins:
+  - mike:
+      canonical_version: latest
+
+extra_css:
+  - assets/stylesheets/plingbuddy.css
+
+extra:
+  generator: false
+  version:
+    provider: mike
+    default: latest
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.snippets:
+      base_path: .
+      check_paths: true
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Migrating: migrating.md
+  - Concepts: concepts.md
+  - iOS:
+      - ios/index.md
+      - Setup: ios/setup.md
+      - Users and data: ios/users-and-data.md
+      - Deleting the user: ios/deleting-the-user.md
+      - Notifications: ios/notifications.md
+      - Events: ios/events.md
+      - Errors: ios/errors.md
+      - Privacy: ios/privacy.md
+      - Changelog: ios/changelog.md
+  - Android:
+      - android/index.md
+      - Setup: android/setup.md
+      - Users and data: android/users-and-data.md
+      - Deleting the user: android/deleting-the-user.md
+      - Notifications: android/notifications.md
+      - Events: android/events.md
+      - Errors: android/errors.md
+      - Privacy: android/privacy.md
+      - Changelog: android/changelog.md
+  - Flutter:
+      - flutter/index.md
+      - iOS setup: flutter/ios-setup.md
+      - Android setup: flutter/android-setup.md
+      - Usage: flutter/usage.md
+      - Users and data: flutter/users-and-data.md
+      - Deleting the user: flutter/deleting-the-user.md
+      - Events: flutter/events.md
+      - Errors: flutter/errors.md
+      - Privacy: flutter/privacy.md
+      - Changelog: flutter/changelog.md

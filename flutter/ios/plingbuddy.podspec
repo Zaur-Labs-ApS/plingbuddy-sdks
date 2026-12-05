@@ -8,8 +8,8 @@ Pod::Spec.new do |s|
   s.summary          = 'iOS side of the PlingBuddy Flutter plugin.'
   s.description      = <<-DESC
 Forwards the PlingBuddy Flutter plugin's calls to the PlingBuddy iOS SDK,
-which registers the device with PlingBuddy, the notification service hosted
-by Zaur Labs.
+which registers the device with PlingBuddy, the hosted notification
+service.
                        DESC
   s.homepage         = 'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks'
   s.license          = { :type => 'MIT', :file => '../LICENSE' }

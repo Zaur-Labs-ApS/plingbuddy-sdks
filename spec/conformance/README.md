@@ -4,7 +4,7 @@ The shared behaviour tests of the two native brains. Each SDK's test target runs
 
 - A scenario that passes on one platform and fails on the other is a bug in that SDK, never a reason to fork the scenario.
 - **The JSON is generated.** `generate_scenarios.py` is the source: add or change a scenario there, run `python3 spec/conformance/generate_scenarios.py`, and commit the script and the JSON together. The Android CI job runs it with `--check`, which fails when a JSON file differs from what the script writes, so a hand edit fails the build.
-- A scenario that turns out wrong is fixed here, in its own commit. When the fix changes behaviour that `docs/design/native-brain.md` or `spec/api.md` describes, those change first.
+- A scenario that turns out wrong is fixed here, in its own commit. When the fix changes behaviour that `docs/internal/design/native-brain.md` or `spec/api.md` describes, those change first.
 - The runners fail when they find no scenario files, or a file without scenarios.
   - Android passes the directory as a Gradle `systemProperty`, declared with `inputs.dir` so a changed scenario reruns.
   - iOS finds it from `#filePath`.

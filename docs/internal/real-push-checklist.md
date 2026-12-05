@@ -42,6 +42,6 @@ Send a test from the dashboard (*Send test now* to the device's test devices) fo
 Run the Registration and Pushes steps again with the Flutter example (`flutter/example`), then these, which only the plugin's wiring shows:
 
 - [ ] iOS: a tap on a notification that launches the killed app is reported `opened` once, not twice. It arrives through the scene connection as well as the delegate.
-- [ ] iOS: with `firebase_messaging` added and the AppDelegate setup from `flutter/README.md`, a PlingBuddy push still follows `showNotificationsInForeground`, and a Firebase notification still shows in the foreground.
+- [ ] iOS: with `firebase_messaging` added and the AppDelegate setup from `docs/flutter/ios-setup.md`, a PlingBuddy push still follows `showNotificationsInForeground`, and a Firebase notification still shows in the foreground.
 - [ ] Android: a tap that starts the app, and a tap while it's open (`onNewIntent`), are each reported `opened` once.
 - [ ] Signing in with an `identityTokenProvider` on an application with identity verification: the provider is called from Dart, and the installation moves to the user.

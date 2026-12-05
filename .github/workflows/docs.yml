@@ -1,0 +1,226 @@
+name: Docs
+
+# Builds the developer docs (mkdocs.yml, docs/) on pull requests, and
+# publishes them to the gh-pages branch, which Cloudflare Pages serves at
+# docs.plingbuddy.com. Each version is a folder there, made by mike:
+# - a push to main publishes `unreleased`, the unreleased docs; only main does;
+# - a release tag (1.2.0) publishes that version, and points `latest`, the
+#   site's default, at it unless a newer release exists;
+# - a manual run publishes the chosen ref as the version it's given, to
+#   publish a release whose tag predates the docs, or fix an old version's
+#   docs from a branch.
+# The SDK changelogs and pages-root/ are part of the site, so they count as
+# docs. This workflow isn't a required check, so a paths filter can't block a
+# PR. Tag pushes ignore the paths filter.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - mkdocs.yml
+      - docs/**
+      - android/CHANGELOG.md
+      - ios/CHANGELOG.md
+      - flutter/CHANGELOG.md
+      - pages-root/**
+      - .github/workflows/docs.yml
+  push:
+    branches: [main]
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+    paths:
+      - mkdocs.yml
+      - docs/**
+      - android/CHANGELOG.md
+      - ios/CHANGELOG.md
+      - flutter/CHANGELOG.md
+      - pages-root/**
+      - .github/workflows/docs.yml
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Publish this ref's docs as this release version, such as 1.0.0. Empty publishes unreleased, from main only.
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: '3.14'
+
+jobs:
+  build:
+    name: Build
+    if: github.event_name == 'pull_request'
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
+    steps:
+      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1.8.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: docs/requirements.txt
+
+      - run: pip install --require-hashes -r docs/requirements.txt
+
+      # Strict fails on broken links and anchors.
+      - run: zensical build --strict
+
+      # exclude_docs is the only thing keeping docs/internal/ off the public
+      # site, so a Zensical change that stopped honouring it must fail here.
+      - name: Check that excluded files stayed out of the site
+        run: |
+          leaked=$(find site -path site/internal -o -path site/snippets -o -path site/overrides -o -name 'requirements*' | head -n 5)
+          if [ -n "$leaked" ]; then
+            echo "::error::Excluded files are in the built site: $leaked"
+            exit 1
+          fi
+
+  publish:
+    name: Publish
+    if: github.event_name != 'pull_request'
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # Runs for the same ref queue one after another, and a newer pending run
+    # replaces an older one: fine for `unreleased`, where the newest main wins.
+    # A manual run for `unreleased` joins main's group. Each tag, and each manually
+    # published release version, has a group of its own, so a push to main
+    # can never cancel a release's publish. Two groups that
+    # publish at once make the second push fail rather than overwrite; re-run
+    # it.
+    concurrency:
+      group: docs-publish-${{ github.ref }}-${{ inputs.version != 'unreleased' && inputs.version || '' }}
+      cancel-in-progress: false
+    steps:
+      # The whole history, for the release tags and the gh-pages branch.
+      # No credentials on disk while the docs' dependencies run; only the
+      # last step pushes, with the token in its own environment.
+      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1.8.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: docs/requirements.txt
+
+      # Every package is hash-checked, except mike, a git commit pinned by its
+      # SHA. Its dependencies and its build backend are in the lock, and
+      # without build isolation pip fetches nothing else to build it.
+      - run: |
+          pip install --require-hashes -r docs/requirements.txt
+          pip install --no-deps --no-build-isolation -r docs/requirements-mike.txt
+
+      # mike's own build isn't strict.
+      - run: zensical build --strict
+
+      # exclude_docs is the only thing keeping docs/internal/ off the public
+      # site, so a Zensical change that stopped honouring it must fail here.
+      - name: Check that excluded files stayed out of the site
+        run: |
+          leaked=$(find site -path site/internal -o -path site/snippets -o -path site/overrides -o -name 'requirements*' | head -n 5)
+          if [ -n "$leaked" ]; then
+            echo "::error::Excluded files are in the built site: $leaked"
+            exit 1
+          fi
+
+      - name: Choose the version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$EVENT_NAME" = push ] && [ "$REF_TYPE" = tag ]; then
+            version="$REF_NAME"
+          elif [ "$EVENT_NAME" = workflow_dispatch ] && [ -n "$INPUT_VERSION" ] && [ "$INPUT_VERSION" != unreleased ]; then
+            version="$INPUT_VERSION"
+          elif [ "$REF_TYPE" = branch ] && [ "$REF_NAME" = main ]; then
+            version=unreleased
+          else
+            echo "::error::Only main publishes unreleased; give a release version to publish $REF_NAME."
+            exit 1
+          fi
+          release_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
+          latest=false
+          if [ "$version" != unreleased ]; then
+            if ! [[ "$version" =~ $release_pattern ]]; then
+              echo "::error::'$version' isn't a release version such as 1.2.0."
+              exit 1
+            fi
+            # Releases published by a manual run may have no tag, so the ones
+            # already on gh-pages count too.
+            published=$(git show origin/gh-pages:versions.json 2>/dev/null | jq -r '.[].version' || true)
+            newest=$({ git tag --list; echo "$published"; echo "$version"; } | grep -E "$release_pattern" | sort -V | tail -n 1)
+            [ "$newest" = "$version" ] && latest=true
+          fi
+          echo "Publishing $version (latest: $latest)."
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+
+      # mike commits the built version to the local gh-pages branch, started
+      # from the remote one when it exists. `copy` aliases are real folders,
+      # which Cloudflare Pages serves without following symlinks.
+      - name: Commit the version to gh-pages
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          LATEST: ${{ steps.version.outputs.latest }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git rev-parse --verify --quiet origin/gh-pages > /dev/null; then
+            git branch --force gh-pages origin/gh-pages
+          fi
+          if [ "$VERSION" = unreleased ]; then
+            mike deploy --title 'Latest (Unreleased)' unreleased
+          elif [ "$LATEST" = true ]; then
+            mike deploy --update-aliases --alias-type copy "$VERSION" latest
+            mike set-default latest
+          else
+            mike deploy "$VERSION"
+          fi
+
+      # pages-root/ holds the files that belong at the site's root, outside
+      # every version folder: robots.txt, Cloudflare's _headers and
+      # _redirects, and a 404 page. Only main and the release that becomes
+      # latest write them, so an older docs branch can't bring back old ones.
+      # A ref without pages-root/ leaves the root as it is rather than failing
+      # the release's publish.
+      - name: Commit the site root to gh-pages
+        if: (steps.version.outputs.version == 'unreleased' || steps.version.outputs.latest == 'true') && hashFiles('pages-root/**') != ''
+        run: |
+          root="$RUNNER_TEMP/gh-pages"
+          git worktree add "$root" gh-pages
+          # The files the last run copied are listed on gh-pages, so one
+          # removed or renamed in pages-root/ goes too, and nothing else does.
+          manifest="$root/.pages-root-files"
+          if [ -f "$manifest" ]; then
+            while IFS= read -r name; do
+              git -C "$root" rm --quiet --ignore-unmatch -- "$name"
+            done < "$manifest"
+          fi
+          cp -R pages-root/. "$root/"
+          (cd pages-root && find . -type f | sed 's|^\./||' | sort) > "$manifest"
+          git -C "$root" add -A
+          if ! git -C "$root" diff --cached --quiet; then
+            git -C "$root" commit -m "Update the site root"
+          fi
+          git worktree remove "$root"
+
+      # A plain push: if gh-pages moved since the checkout, it's refused,
+      # never overwritten.
+      - name: Push gh-pages
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          basic_auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$basic_auth"
+          git -c http.extraheader="AUTHORIZATION: basic $basic_auth" push origin gh-pages:gh-pages

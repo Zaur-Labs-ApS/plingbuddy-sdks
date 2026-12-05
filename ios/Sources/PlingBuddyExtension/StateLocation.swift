@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where the state file and the event queue live (`docs/design/native-brain.md` 4.1).
+/// Where the state file and the event queue live (`docs/internal/design/native-brain.md` 4.1).
 ///
 /// With an App Group (the `PlingBuddyAppGroup` key in the target's Info.plist),
 /// they're in its container, so the app and its Notification Service Extension

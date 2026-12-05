@@ -3,7 +3,8 @@ package dk.zaur.plingbuddy.sdk
 /**
  * How the SDK connects, passed to [PlingBuddy.initialize].
  *
- * @property applicationId The application id Zaur Labs gives the app owner.
+ * @property applicationId The application's id, from its settings page in the
+ *   PlingBuddy dashboard.
  * @property baseUrl The service's root. Leave it out for PlingBuddy's
  *   production service, or pass [PlingBuddy.STAGING_URL]. Only `https`, or
  *   `http` for a local development backend.

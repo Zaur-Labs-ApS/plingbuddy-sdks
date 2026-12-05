@@ -2,8 +2,8 @@ import PlingBuddyExtension
 import UIKit
 import UserNotifications
 
-/// The PlingBuddy SDK: registers this device with PlingBuddy, the notification
-/// service Zaur Labs hosts, and keeps it in sync.
+/// The PlingBuddy SDK: registers this device with PlingBuddy, the hosted
+/// notification service, and keeps it in sync.
 ///
 /// Call `initialize` at launch, in `application(_:didFinishLaunchingWithOptions:)`,
 /// forward the APNs callbacks, then call `askForPermission` when the app wants

@@ -20,7 +20,7 @@ typedef IdentityTokenProvider = Future<String?> Function(String externalId);
 @immutable
 class Configuration {
   /// Creates a configuration for the application [applicationId], the id
-  /// Zaur Labs gives the app owner.
+  /// shown on the application's settings page in the PlingBuddy dashboard.
   ///
   /// - [baseUrl] is the service's root, [productionUrl] by default; pass
   ///   [stagingUrl] for staging. It must be `https`, except for a local
@@ -39,7 +39,7 @@ class Configuration {
     this.identityTokenProvider,
   });
 
-  /// The application id Zaur Labs gives the app owner.
+  /// The application's id, from its settings page in the dashboard.
   final String applicationId;
 
   /// The service's root URL.
@@ -179,7 +179,7 @@ class PlingBuddyError implements Exception {
   const PlingBuddyError({required this.code, required this.message, this.field, this.transient = false});
 
   /// What went wrong, such as `invalid_argument` or `unreachable`; the codes
-  /// are listed in the README.
+  /// are listed at https://docs.plingbuddy.com/latest/flutter/errors/.
   final String code;
 
   /// An English description, for developers.

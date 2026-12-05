@@ -21,7 +21,7 @@ public final class RecordEntry {
 }
 
 /// What the app set for the current user: the recipient fields, metadata keys
-/// and tags, each with a dirty mark (`docs/design/native-brain.md` 4.2).
+/// and tags, each with a dirty mark (`docs/internal/design/native-brain.md` 4.2).
 public final class Record {
   /// The kinds of entries and the field names, as the state file and the dirty keys spell them.
   public static let fieldsKind = "fields"
@@ -84,7 +84,7 @@ public struct PendingDeletion: Equatable {
   }
 }
 
-/// Everything the brain persists (`docs/design/native-brain.md` 4.1): the
+/// Everything the brain persists (`docs/internal/design/native-brain.md` 4.1): the
 /// scope, the installation, the configuration, the desired state and what the
 /// backend accepted. The brain's `StateStore`, in `PlingBuddySDK`, changes it
 /// under its lock; the extension only reads it, through `StateFile`.

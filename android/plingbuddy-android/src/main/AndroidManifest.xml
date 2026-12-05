@@ -3,7 +3,7 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
   <application>
-    <!-- Android delivers FCM messages to only one such service per app; an app with its own calls PlingBuddyMessaging.handleMessage (README). -->
+    <!-- Android delivers FCM messages to only one such service per app; an app with its own calls PlingBuddyMessaging.handleMessage (docs/android/notifications.md). -->
     <service
         android:name="dk.zaur.plingbuddy.sdk.PlingBuddyMessagingService"
         android:exported="false">
