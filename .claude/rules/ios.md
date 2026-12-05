@@ -3,6 +3,7 @@ paths:
   - "ios/**"
   - "Package.swift"
   - "spec/**"
+  - "docs/ios/**"
 ---
 
 # The iOS SDK (`ios/`)
@@ -10,7 +11,7 @@ paths:
 Guidance for Claude Code when working on the iOS SDK in `ios/` and the root `Package.swift`, or on `spec/`, which it implements. Paths are relative to `ios/`, except those that start with a top-level folder or file of the repository (`spec/`, `docs/`, `android/`, `ios/`, `flutter/`, `Package.swift`).
 
 The PlingBuddy iOS SDK: the Swift brain that registers a device with PlingBuddy (the notification service Zaur Labs hosts), keeps it in sync and sends its events, plus the helper for the app's Notification Service Extension. Framework SDKs (Flutter in `flutter/`) are translation layers over its `Bridge`.
-- **What it implements** is specified in `spec/` (`api.md`, `bridge.md`, `event-queue.md`, the conformance scenarios), and the design in `docs/design/native-brain.md`.
+- **What it implements** is specified in `spec/` (`api.md`, `bridge.md`, `event-queue.md`, the conformance scenarios), and the design in `docs/internal/design/native-brain.md`.
 - **The Android SDK** in `android/` (guidance in `.claude/rules/android.md`) has the same modules under the same names; review the two side by side.
 - **History:** the code was copied from `flutter/ios` when the brain moved to native code. Its history before that is found with `git log --follow -C --find-copies-harder -- <file>`.
 
@@ -99,7 +100,7 @@ The modules mirror the Android SDK's; `.claude/rules/android.md` describes each.
 - **Duplicated on purpose:** the Settings alert's default texts (`IOSPlatform.defaultTitle` and the rest) are the same as Android's in `PlingBuddyPermissionActivity`; change both.
 - **No required-reason API:** event ages come from the queue's file names, never file dates, and nothing uses `UserDefaults`. Keep it that way, or the privacy manifests need a reason.
 
-**Privacy:** `Sources/*/PrivacyInfo.xcprivacy` declare what the SDK collects by itself; `README.md` explains it. Whoever makes the SDK send another field automatically must add it to both.
+**Privacy:** `Sources/*/PrivacyInfo.xcprivacy` declare what the SDK collects by itself; `docs/ios/privacy.md` explains it. Whoever makes the SDK send another field automatically must add it to both, and to `docs/flutter/privacy.md`.
 
 ## Testing patterns
 
@@ -114,13 +115,13 @@ The modules mirror the Android SDK's; `.claude/rules/android.md` describes each.
   - The extension tests use `StubURLProtocol` for the one-shot sender and throwaway directories for the queue.
 - **The entry point:** tests build `Brain` with fakes (`BrainTests`, the conformance runner) rather than calling `PlingBuddy`, whose `initialize` touches `UNUserNotificationCenter.current()`; the test runner has no app bundle, so that crashes it. `PlingBuddy` is a thin forwarder; its hooks are covered through `NotificationCenterDelegate` and `IOSPlatform`.
 - **Async tests:** XCTest assertions can't contain `await`; assign the result first.
-- **Real devices:** the tests fake APNs, the notification delegate and the extension. Before a release, and after changing the notification delegate, the extension or the state file, run `docs/real-push-checklist.md` on an iPhone.
+- **Real devices:** the tests fake APNs, the notification delegate and the extension. Before a release, and after changing the notification delegate, the extension or the state file, run `docs/internal/real-push-checklist.md` on an iPhone.
 
 ## Accepted trade-offs
 
 Deliberate choices that reviews shouldn't raise again.
 
-- The design's own trade-offs (`docs/design/native-brain.md` section 11):
+- The design's own trade-offs (`docs/internal/design/native-brain.md` section 11):
   - The identity token is in memory only, so a relaunch needs the provider.
   - A field the backend refuses is dropped and only reported.
   - The device can't check the tag limit across devices; the backend refuses a call past it.

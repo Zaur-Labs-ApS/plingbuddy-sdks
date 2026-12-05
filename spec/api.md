@@ -1,6 +1,6 @@
 # PlingBuddy SDK API
 
-The canonical API every PlingBuddy SDK offers, and the behaviour behind it. The Android SDK (Kotlin), the iOS SDK (Swift), the bridge (`spec/bridge.md`) and every framework SDK use these names; only the calling style and the spelling conventions follow the language: Kotlin `suspend` functions plus callback overloads and `PRODUCTION_URL`-style constants, Swift `async`, Dart `Future`. Android's `initialize` and `handleIntent` also take a `Context`, and Android's `Bridge.shared(context)` one too. The design and its reasons are in `docs/design/native-brain.md`; the backend's contract is its `SDK_CHANGELOG.md` and `/sdk/v1/schema/`. The conformance scenarios in `spec/conformance/` test what this file says.
+The canonical API every PlingBuddy SDK offers, and the behaviour behind it. The Android SDK (Kotlin), the iOS SDK (Swift), the bridge (`spec/bridge.md`) and every framework SDK use these names; only the calling style and the spelling conventions follow the language: Kotlin `suspend` functions plus callback overloads and `PRODUCTION_URL`-style constants, Swift `async`, Dart `Future`. Android's `initialize` and `handleIntent` also take a `Context`, and Android's `Bridge.shared(context)` one too. The design and its reasons are in `docs/internal/design/native-brain.md`; the backend's contract is its `SDK_CHANGELOG.md` and `/sdk/v1/schema/`. The conformance scenarios in `spec/conformance/` test what this file says.
 
 ## Constants
 
@@ -325,7 +325,7 @@ The queue's format and its one-shot senders (`EventSender`, `EventReporter`) are
   - Whenever the device facts are read, the permission is compared with the last one stored.
   - A difference queues `permission_granted`, `permission_provisional` or `permission_denied`, and then stores the new status. `notDetermined` is stored but never reported.
   - The first reading counts as a change, and so does the first reading after a new installation.
-  - Android tells `notDetermined` from `denied` with its marker files (`docs/design/native-brain.md` section 8).
+  - Android tells `notDetermined` from `denied` with its marker files (`docs/internal/design/native-brain.md` section 8).
 - **`token_refreshed`**: queued once when a `PUT` is accepted whose token is non-null and differs from the last accepted non-null token. A first token isn't a refresh, and a refresh whose `PUT` failed is reported when its retry is accepted.
 
 ## Errors

@@ -34,3 +34,8 @@ DerivedData/
 xcuserdata/
 .build/
 .swiftpm/
+
+# Docs site build output
+site/
+.cache/
+.venv/

@@ -179,7 +179,7 @@ class PlingBuddyError implements Exception {
   const PlingBuddyError({required this.code, required this.message, this.field, this.transient = false});
 
   /// What went wrong, such as `invalid_argument` or `unreachable`; the codes
-  /// are listed in the README.
+  /// are listed at https://docs.plingbuddy.com/latest/flutter/errors/.
   final String code;
 
   /// An English description, for developers.

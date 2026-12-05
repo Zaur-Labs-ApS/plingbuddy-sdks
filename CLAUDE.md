@@ -6,12 +6,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Client SDKs for PlingBuddy, the notification service hosted by Zaur Labs, one directory per platform or framework. `README.md` is the overview and `LICENSE` is MIT (Zaur Labs ApS).
 
-The brain lives in the native SDKs (`docs/design/native-brain.md`): `spec/` holds the shared API, bridge and event queue specs and the conformance scenarios, `android/` the Android SDK, and `ios/` the iOS SDK, whose Swift package manifest is the root `Package.swift` (each with its own `README.md`, and its Claude Code guidance in `.claude/rules/android.md` and `.claude/rules/ios.md`). `flutter/` is the PlingBuddy Flutter SDK, the Flutter plugin `plingbuddy`, a translation layer over them:
+The brain lives in the native SDKs (`docs/internal/design/native-brain.md`): `spec/` holds the shared API, bridge and event queue specs and the conformance scenarios, `android/` the Android SDK, and `ios/` the iOS SDK, whose Swift package manifest is the root `Package.swift` (each with a short `README.md` pointing to the docs site, and its Claude Code guidance in `.claude/rules/android.md` and `.claude/rules/ios.md`). `flutter/` is the PlingBuddy Flutter SDK, the Flutter plugin `plingbuddy`, a translation layer over them:
 - Dart in `lib/` (public API in `plingbuddy.dart`, types in `lib/src/`), forwarding each call to the native `Bridge`.
 - The channel to the Android SDK in `android/`, and to the iOS SDK in `ios/` (CocoaPods only for now; the plugin's sources stay in SPM's layout, `ios/plingbuddy/Sources/plingbuddy/`).
 - The example app in `example/`, which wires the SDKs in from this repository.
 
-The plugin has its own `README.md` (user docs, including the privacy disclosures), and its commands and architecture are in `.claude/rules/flutter.md`.
+The plugin's commands and architecture are in `.claude/rules/flutter.md`.
+
+## Developer docs
+
+The user-facing docs for app developers are a static site, docs.plingbuddy.com, built with [Zensical](https://zensical.org/) (the successor of Material for MkDocs, which reached end of life in November 2026) from the root `mkdocs.yml` and `docs/`. They're the only copy: the SDK READMEs only point to them.
+- `docs/index.md` and `docs/concepts.md` are shared; `docs/ios/`, `docs/android/` and `docs/flutter/` are one section per SDK, each self-contained, with the Flutter section covering both platforms' setup. Each SDK's rule in `.claude/rules/` loads for its section.
+- `docs/<platform>/changelog.md` includes the SDK's `CHANGELOG.md`, and every Errors page the shared `docs/snippets/error-codes.md` (from `spec/api.md`'s error table), with `pymdownx.snippets`, whose paths are relative to the repo root.
+- `exclude_docs` keeps `docs/internal/` (the design doc and the real-push checklist), `docs/snippets/`, `docs/overrides/` (the theme override for the banner on versions other than the latest) and `docs/requirements.txt` out of the site.
+- A change that alters what an app developer does or sees (API, setup, behaviour, collected data) updates the affected platform pages in the same pull request, all three when the brain changes. Privacy pages are what apps' store disclosures are built from: a newly collected field goes on the native SDK's page and Flutter's.
+- User-facing wording follows *The backend* above: a hosted service, an application id from Zaur Labs, and the staging constant rather than URLs. The install steps describe building from a checkout until the SDKs are published.
+- Build with `zensical build --strict` from the repo root, after `pip install -r docs/requirements.txt` in a virtualenv (`.venv/`, gitignored, like `site/` and `.cache/`); strict fails on broken links and anchors. Zensical builds an empty site inside the Claude Code sandbox without an error, so run it outside. `zensical serve` previews it.
+- `docs/requirements.txt` pins Zensical and the mike fork that works with it (squidfunk/mike, not on PyPI, so by commit SHA); bump them together and rebuild.
 
 ## The backend
 
@@ -38,7 +49,7 @@ This is the behaviour of the backend's `main` plus the **Unreleased** entries in
 | `POST events/notifications/` | `application_id`, `installation_id`, `installation_secret`, `events`: 1–100 of `notification_id`, `event_type` (`received`, `displayed`, `suppressed`, `opened`, `dismissed`), `occurred_at`, optional `reason` (at most 100 characters) | 204, no body |
 | `POST events/devices/` | `application_id`, `installation_id`, `installation_secret`, `events`: 1–100 of `event_type` (`permission_granted`, `permission_provisional`, `permission_denied`, `app_opened`, `token_refreshed`), `occurred_at` | 204, no body |
 
-- **Credentials** are made on the device, once per install and scope (application and backend): `installation_id` a random UUID version 4, `installation_secret` 32 random bytes as unpadded base64url (43 characters of `[A-Za-z0-9_-]`), both from the cryptographic random source. The secret only goes in bodies. The changelog asks for the Keychain on iOS; the SDKs keep both in a state file that's never backed up instead (`docs/design/native-brain.md` 4.1).
+- **Credentials** are made on the device, once per install and scope (application and backend): `installation_id` a random UUID version 4, `installation_secret` 32 random bytes as unpadded base64url (43 characters of `[A-Za-z0-9_-]`), both from the cryptographic random source. The secret only goes in bodies. The changelog asks for the Keychain on iOS; the SDKs keep both in a state file that's never backed up instead (`docs/internal/design/native-brain.md` 4.1).
 - **One idempotent call.** The `PUT` carries the whole state the device has to send: the user, what changed on their recipient, and the device. There are no recipient or subscription ids to store.
   - `revision` is 1 to 2^53 − 1, raised for every call the SDK starts (a check-in and the resend after a `201` included), the same only when retrying the same call after a timeout or an error. A `409` means an older attempt than the stored one; nothing was stored, so send the current state with the stored revision + 1.
   - A `201` for an installation used before means it was deleted and made again: send all of the user's data once more.

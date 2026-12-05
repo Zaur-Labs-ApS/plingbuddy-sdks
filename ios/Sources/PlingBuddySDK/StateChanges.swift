@@ -1,7 +1,7 @@
 import Foundation
 import PlingBuddyExtension
 
-// The desired-state rules of `docs/design/native-brain.md` 4.2. They live in the
+// The desired-state rules of `docs/internal/design/native-brain.md` 4.2. They live in the
 // SDK, not the extension module, which only reads the state.
 
 extension Record {

@@ -49,7 +49,7 @@ spec/              api.md, bridge.md, event-queue.md, conformance/*.json: the si
 android/           the Android SDK: library module :plingbuddy-android, example app, tests, README
 ios/               the iOS SDK: Sources/, Tests/, two podspecs, example app, README
 flutter/           the Flutter plugin, as a translation layer
-docs/design/       this doc
+docs/internal/design/ this doc
 .claude/rules/     android.md, ios.md, flutter.md: each SDK's guidance for Claude Code, loaded by path
 ```
 
@@ -269,7 +269,7 @@ events: (name, JSON payload)
   - On a platform without a native SDK (web, desktop), every call reports a `PlingBuddyError` with the code `unsupported_platform` (`spec/api.md`) through `FlutterError.reportError` and answers its default.
   - The `http`, `shared_preferences` and `package_info_plus` dependencies go if nothing else needs them.
 - **`flutter/android` and `flutter/ios`**: the channels to the bridge, the platform hooks, and the Flutter-specific delegate logic.
-- **Tests**: translation only (6, step 4). Today's Dart tests are the behaviour spec: every rule they assert that survives becomes a conformance scenario or a native test before they're deleted. `docs/design/dart-test-mapping.md` (written in phase 1) says where each one went; phase 3 checks it and deletes it.
+- **Tests**: translation only (6, step 4). Today's Dart tests are the behaviour spec: every rule they assert that survives becomes a conformance scenario or a native test before they're deleted. `docs/internal/design/dart-test-mapping.md` (written in phase 1) says where each one went; phase 3 checks it and deletes it.
 - **Wiring during development.** A podspec can't depend on a path and a plugin's Gradle file can't include a project, so the host app wires the SDKs in:
   - **Android**: `flutter/example/android/settings.gradle.kts` does `includeBuild("../../../android")`, and the plugin depends on `dk.zaur:plingbuddy-android`. Composite builds substitute by `group` and project name, so the module is `:plingbuddy-android` with `group = "dk.zaur"`. `android/` pins the same Android Gradle Plugin and Kotlin versions as the example. A build needs `ANDROID_HOME` or a gitignored `android/local.properties`.
   - **CocoaPods**: the plugin podspec has `s.dependency 'PlingBuddySDK'`, and the example's Podfile adds `pod 'PlingBuddySDK'` and `pod 'PlingBuddyExtension'` with `:path => '../../../ios'` (the extension pod in the `NotificationService` block too).
@@ -395,7 +395,7 @@ The phases run one after the other.
 
 **Phase 0**:
 - **Preconditions**:
-  - This doc is committed (`git ls-files --error-unmatch docs/design/native-brain.md` succeeds, and `git status --porcelain -- docs/design` is empty).
+  - This doc is committed (`git ls-files --error-unmatch docs/internal/design/native-brain.md` succeeds, and `git status --porcelain -- docs/internal/design` is empty).
   - `installations-api.md` and `SDK_CHANGELOG.md` are read from the backend's `main`, not whatever the backend checkout has checked out: `git -C <backend checkout> fetch`, then `git -C <backend checkout> show origin/main:<file>`. The fetch needs its allow rule (**Permissions** below), so in phase 0 this check runs once the user says the rules are in. Every later phase reads them the same way.
   - If either check fails, stop and ask; the user can paste the file from GitHub.
   - Toolchains: JDK 17 or 21, Xcode, CocoaPods, Flutter 3.41.x, the Android SDK location, Docker (for `act`) and `actionlint`.
@@ -427,7 +427,7 @@ The phases run one after the other.
 
 **Phase 3, Flutter:**
 - Wire the plugin and the Flutter example to the native SDKs (section 7), and in the same part delete `flutter/android`'s and `flutter/ios`'s old native code and the Dart brain.
-- Replace the Dart tests with translation tests, after checking `docs/design/dart-test-mapping.md` and adding what it says is missing; the same part deletes that file. Update the example and the README.
+- Replace the Dart tests with translation tests, after checking `docs/internal/design/dart-test-mapping.md` and adding what it says is missing; the same part deletes that file. Update the example and the README.
 - The README keeps its Privacy section and Data safety table, with the installation id added and the `UserDefaults` entry removed (section 8), and names `android/README.md` and the `ios/` manifests as their source.
 - The plugin becomes CocoaPods-only (section 7).
 - Rewrite `flutter/CLAUDE.md` and the root `CLAUDE.md`'s layout paragraph (below).

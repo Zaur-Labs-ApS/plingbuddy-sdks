@@ -8,9 +8,9 @@ Client SDKs for PlingBuddy, the notification service hosted by Zaur Labs. They r
 | PlingBuddy iOS SDK (Swift, `PlingBuddySDK` and `PlingBuddyExtension`) | [`ios`](ios), with the Swift package's manifest at the root | iOS 15+ (APNs) |
 | PlingBuddy Flutter SDK (plugin `plingbuddy`), built on the two above | [`flutter`](flutter) | iOS, Android |
 
-The native SDKs do the work. Framework SDKs such as the Flutter plugin translate their calls into commands of the native SDKs' `Bridge`. What every SDK does is specified in [`spec`](spec): the API, the bridge, the event queue's format and the conformance scenarios both native SDKs run. The design behind it is [`docs/design/native-brain.md`](docs/design/native-brain.md).
+The native SDKs do the work. Framework SDKs such as the Flutter plugin translate their calls into commands of the native SDKs' `Bridge`. What every SDK does is specified in [`spec`](spec): the API, the bridge, the event queue's format and the conformance scenarios both native SDKs run. The design behind it is [`docs/internal/design/native-brain.md`](docs/internal/design/native-brain.md).
 
-See each SDK's README for setup, usage and the data it sends. None of them is published yet: an app builds them from a checkout of this repository, as the examples do.
+How to install and use each SDK, and the data it sends, is on [docs.plingbuddy.com](https://docs.plingbuddy.com/), versioned with the SDKs; the source is [`docs/`](docs). None of them is published yet: an app builds them from a checkout of this repository, as the examples do.
 
 ## Development
 
@@ -19,7 +19,14 @@ Pull requests to `main` run `.github/workflows/unittests.yml`:
 - **Android:** the Android SDK's tests and example, and the Flutter plugin's Android tests.
 - **iOS:** the Swift package's tests and builds, and the Flutter plugin's iOS tests on a simulator.
 
-Before a release, `docs/real-push-checklist.md` covers what the tests' fakes can't: real devices, FCM and APNs. Commands for running them locally are in each SDK's guide for Claude Code, in `.claude/rules/` (`android.md`, `ios.md`, `flutter.md`).
+The docs site is built with [Zensical](https://zensical.org/) from `mkdocs.yml` and `docs/`. To preview it:
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
+.venv/bin/zensical serve
+```
+
+Before a release, `docs/internal/real-push-checklist.md` covers what the tests' fakes can't: real devices, FCM and APNs. Commands for running them locally are in each SDK's guide for Claude Code, in `.claude/rules/` (`android.md`, `ios.md`, `flutter.md`).
 
 ## License
 
