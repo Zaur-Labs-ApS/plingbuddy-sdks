@@ -1,0 +1,1929 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="What every PlingBuddy SDK works with: applications and environments, recipients and users, identity verification, preferences, sending and audiences.">
+      
+      
+      
+        <link rel="canonical" href="https://docs.plingbuddy.com/latest/concepts/">
+      
+      
+      
+      
+        <link rel="prev" href="../migrating/">
+      
+      
+        <link rel="next" href="../ios/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.svg">
+      <meta name="generator" content="zensical-0.1.5">
+    
+    
+  <title>Concepts - PlingBuddy SDK docs</title>
+
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/modern/main.5cb9f1ba.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/plingbuddy.css">
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce(((e,t)=>(e<<5)-e+t.charCodeAt(0)),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="PlingBuddy SDK docs">
+  <meta property="og:title" content="Concepts - PlingBuddy SDK docs">
+  <meta property="og:description" content="What every PlingBuddy SDK works with: applications and environments, recipients and users, identity verification, preferences, sending and audiences.">
+  <meta property="og:image" content="https://docs.plingbuddy.com/latest/assets/images/social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="PlingBuddy developer documentation: push notifications for iOS and Android">
+  <meta name="twitter:card" content="summary_large_image">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+          <aside class="md-banner md-banner--warning">
+            <div class="md-banner__inner md-grid md-typeset">
+              
+  These docs aren't for the latest release.
+  <a href="/latest/">Go to the latest release's docs.</a>
+
+            </div>
+            <script>var el=document.querySelector("[data-md-component=outdated]"),base=new URL("..",location),outdated=__md_get("__outdated",sessionStorage,base);!0===outdated&&el&&(el.hidden=!1)</script>
+          </aside>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="./.." title="PlingBuddy SDK docs" class="md-header__button md-logo" aria-label="PlingBuddy SDK docs" data-md-component="logo">
+      <svg class="pb-logo" viewBox="0 0 30 30" aria-hidden="true">
+  <path class="pb-logo__mark" d="M6.99958 4C8.4985 4 9.7142 5.215 9.71443 6.71387V11.7949C11.0951 10.8436 12.7683 10.2861 14.5718 10.2861C16.021 10.2862 17.3858 10.6464 18.5826 11.2812C19.0861 12.5619 20.1873 13.5411 21.5435 13.875C22.549 15.2794 23.1431 16.9985 23.1431 18.8574C23.143 23.591 19.3054 27.4285 14.5718 27.4287C12.6743 27.4287 10.9216 26.8103 9.50153 25.7666C9.09038 26.7428 8.12533 27.4287 6.99958 27.4287C5.50072 27.4285 4.28571 26.2128 4.28571 24.7139V6.71387C4.28594 5.21514 5.50085 4.00023 6.99958 4Z"/>
+  <rect class="pb-logo__eye" x="12.2857" y="16.2861" width="2" height="4" rx="1"/>
+  <rect class="pb-logo__eye" x="16.5718" y="16.2861" width="2" height="4" rx="1"/>
+  <circle class="pb-logo__dot" cx="22.5714" cy="9.71429" r="2.85714"/>
+</svg>
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            PlingBuddy SDK docs
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Concepts
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="./.." title="PlingBuddy SDK docs" class="md-nav__button md-logo" aria-label="PlingBuddy SDK docs" data-md-component="logo">
+      <svg class="pb-logo" viewBox="0 0 30 30" aria-hidden="true">
+  <path class="pb-logo__mark" d="M6.99958 4C8.4985 4 9.7142 5.215 9.71443 6.71387V11.7949C11.0951 10.8436 12.7683 10.2861 14.5718 10.2861C16.021 10.2862 17.3858 10.6464 18.5826 11.2812C19.0861 12.5619 20.1873 13.5411 21.5435 13.875C22.549 15.2794 23.1431 16.9985 23.1431 18.8574C23.143 23.591 19.3054 27.4285 14.5718 27.4287C12.6743 27.4287 10.9216 26.8103 9.50153 25.7666C9.09038 26.7428 8.12533 27.4287 6.99958 27.4287C5.50072 27.4285 4.28571 26.2128 4.28571 24.7139V6.71387C4.28594 5.21514 5.50085 4.00023 6.99958 4Z"/>
+  <rect class="pb-logo__eye" x="12.2857" y="16.2861" width="2" height="4" rx="1"/>
+  <rect class="pb-logo__eye" x="16.5718" y="16.2861" width="2" height="4" rx="1"/>
+  <circle class="pb-logo__dot" cx="22.5714" cy="9.71429" r="2.85714"/>
+</svg>
+    </a>
+    PlingBuddy SDK docs
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Getting started
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Migrating
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Concepts
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Concepts
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#application-and-environments" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Application and environments
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#recipients-and-users" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Recipients and users
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#installations" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Installations
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#every-call-is-saved-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Every call is saved first
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#notification-preference" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Notification preference
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#identity-verification" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Identity verification
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sending" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Sending
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#audiences-languages-and-time-zones" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Audiences, languages and time zones
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#events" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Events
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../ios/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  iOS
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  iOS
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ios/setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Setup
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ios/users-and-data/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Users and data
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ios/deleting-the-user/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Deleting the user
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ios/notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Notifications
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ios/events/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Events
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ios/errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Errors
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ios/privacy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Privacy
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ios/changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Changelog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../android/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Android
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Android
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../android/setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Setup
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../android/users-and-data/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Users and data
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../android/deleting-the-user/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Deleting the user
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../android/notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Notifications
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../android/events/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Events
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../android/errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Errors
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../android/privacy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Privacy
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../android/changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Changelog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../flutter/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Flutter
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Flutter
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../flutter/ios-setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  iOS setup
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../flutter/android-setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Android setup
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../flutter/usage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Usage
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../flutter/users-and-data/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Users and data
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../flutter/deleting-the-user/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Deleting the user
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../flutter/events/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Events
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../flutter/errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Errors
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../flutter/privacy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Privacy
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../flutter/changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Changelog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#application-and-environments" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Application and environments
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#recipients-and-users" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Recipients and users
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#installations" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Installations
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#every-call-is-saved-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Every call is saved first
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#notification-preference" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Notification preference
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#identity-verification" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Identity verification
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sending" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Sending
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#audiences-languages-and-time-zones" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Audiences, languages and time zones
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#events" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Events
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+
+<h1 id="concepts">Concepts<a class="headerlink" href="#concepts" title="Permanent link">&para;</a></h1>
+<p>What every PlingBuddy SDK works with, whatever the platform.</p>
+<h2 id="application-and-environments">Application and environments<a class="headerlink" href="#application-and-environments" title="Permanent link">&para;</a></h2>
+<p>Your app is an <strong>application</strong> on PlingBuddy. You create it in the dashboard, under your organization, and add its connections to Apple and Firebase there. Its <strong>application id</strong>, shown on the application's settings page, is what you pass to the SDK when it starts. <a href="../getting-started/">Getting started</a> walks through it.</p>
+<p>The service runs in two environments, each with its own applications:</p>
+<ul>
+<li><strong>Production</strong>, <code>https://app.plingbuddy.com/</code>, which the SDKs use by default.</li>
+<li><strong>Staging</strong>, <code>https://staging.plingbuddy.com/</code>, for trying your app before release, with accounts and applications of its own and access on request (see <a href="../getting-started/#staging">Getting started</a>). Pass the SDK's staging constant (<code>PlingBuddy.stagingUrl</code> in Swift and Dart, <code>PlingBuddy.STAGING_URL</code> in Kotlin) with the application id from staging.</li>
+</ul>
+<p>Switching an install of your app between the two, or to another application id, starts a new installation there, and the SDK forgets what it stored for the old one: the user, their data, tags and device properties, and events not sent yet. Pass the user again in that same <code>initialize</code> to keep them signed in.</p>
+<h2 id="recipients-and-users">Recipients and users<a class="headerlink" href="#recipients-and-users" title="Permanent link">&para;</a></h2>
+<p>A <strong>recipient</strong> is a person who gets your app's notifications. Each of their devices belongs to one recipient.</p>
+<ul>
+<li>A device starts with an <strong>anonymous</strong> recipient, so the SDK works without users.</li>
+<li>When the user signs in, you tell the SDK their <strong>external id</strong>: your own id for the user, such as the id in your database. The device then belongs to that user's recipient, together with their other devices.</li>
+<li>When they sign out, the device moves to a new anonymous recipient, so the previous user no longer gets its notifications.</li>
+</ul>
+<p>The SDK remembers the user across launches. Recipients carry optional data (email, country, language, time zone, metadata), tags and the notification preference. What the service does with each is under <a href="#audiences-languages-and-time-zones">Audiences, languages and time zones</a>.</p>
+<h2 id="installations">Installations<a class="headerlink" href="#installations" title="Permanent link">&para;</a></h2>
+<p>Each install of your app is an <strong>installation</strong> on the service, with an id and a secret the SDK makes on the device. It holds the device's push token, whether notifications are allowed, the app and OS versions, and device properties you set. Deleting and reinstalling the app makes a new installation.</p>
+<h2 id="every-call-is-saved-first">Every call is saved first<a class="headerlink" href="#every-call-is-saved-first" title="Permanent link">&para;</a></h2>
+<p>Every SDK call returns as soon as its change is saved on the device. The SDK sends it to the service itself, combines changes made together into one request, and sends again later when the service can't be reached, also after a relaunch. You never wait for the network, and nothing is lost offline.</p>
+<p>There are two exceptions, where calls wait in memory and a process that ends first loses them; pass your user and data to <code>initialize</code> at every launch, and nothing is lost for long:</p>
+<ul>
+<li><strong>Deleting the user</strong> answers how its first attempt ended, and the calls made while it's pending wait until it ends. Each platform's <em>Deleting the user</em> page has the details.</li>
+<li><strong>Before the device's first unlock</strong> after a restart, the SDK can't read its saved state yet, so calls made then (by an app woken in the background) wait until the unlock.</li>
+</ul>
+<h2 id="notification-preference">Notification preference<a class="headerlink" href="#notification-preference" title="Permanent link">&para;</a></h2>
+<p>Users can choose whether they want <strong>all</strong> notifications or only the <strong>required</strong> ones (receipts, security alerts and the like). Campaigns are marked required or promotional in the dashboard, and a promotional campaign leaves out every user who chose required only. A user the service was never told about gets all notifications.</p>
+<p>A changed preference applies to campaigns that start after it; a campaign already sending still reaches the user. Test sends ignore it.</p>
+<h2 id="identity-verification">Identity verification<a class="headerlink" href="#identity-verification" title="Permanent link">&para;</a></h2>
+<p>By default, the SDK names the signed-in user by their external id alone. An application can turn on <strong>identity verification</strong>: then every request for a signed-in user needs an <em>identity token</em> proving the device's user is that user. Anonymous users, and signing out, need none.</p>
+<p>Your own backend makes the token after the user signed in there, and the app hands it to the SDK. It's a JSON Web Token signed with ES256, with these claims:</p>
+<table>
+<thead>
+<tr>
+<th>Claim</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>iss</code></td>
+<td>Your application id</td>
+</tr>
+<tr>
+<td><code>sub</code></td>
+<td>The user's external id</td>
+</tr>
+<tr>
+<td><code>exp</code></td>
+<td>When it expires. Keep tokens short-lived.</td>
+</tr>
+</tbody>
+</table>
+<p>It has no <code>aud</code> claim, and may name the signing key in its header as <code>kid</code>.</p>
+<p>Your backend signs it with the identity key's private key, which the dashboard gives you as a PEM file. In most languages it's a few lines with a common JWT library. Each example reads the key and your application id from environment variables and makes a token whose <code>exp</code> is 15 minutes away; the service accepts it for 30 minutes after that (see below), so it's usable for up to 45 minutes:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:7"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><input id="__tabbed_1_3" name="__tabbed_1" type="radio" /><input id="__tabbed_1_4" name="__tabbed_1" type="radio" /><input id="__tabbed_1_5" name="__tabbed_1" type="radio" /><input id="__tabbed_1_6" name="__tabbed_1" type="radio" /><input id="__tabbed_1_7" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">Node.js</label><label for="__tabbed_1_2">Python</label><label for="__tabbed_1_3">Ruby</label><label for="__tabbed_1_4">PHP</label><label for="__tabbed_1_5">Go</label><label for="__tabbed_1_6">Java</label><label for="__tabbed_1_7">C#</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><span class="filename">Node.js (jose)</span><pre><span></span><code><span class="k">import</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">SignJWT</span><span class="p">,</span><span class="w"> </span><span class="nx">importPKCS8</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s2">"jose"</span><span class="p">;</span>
+
+<span class="kd">const</span><span class="w"> </span><span class="nx">privateKey</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">importPKCS8</span><span class="p">(</span><span class="nx">process</span><span class="p">.</span><span class="nx">env</span><span class="p">.</span><span class="nx">PLINGBUDDY_IDENTITY_KEY</span><span class="p">,</span><span class="w"> </span><span class="s2">"ES256"</span><span class="p">);</span>
+
+<span class="k">export</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">plingBuddyToken</span><span class="p">(</span><span class="nx">externalId</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">SignJWT</span><span class="p">({})</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">setProtectedHeader</span><span class="p">({</span><span class="w"> </span><span class="nx">alg</span><span class="o">:</span><span class="w"> </span><span class="s2">"ES256"</span><span class="w"> </span><span class="p">})</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">setIssuer</span><span class="p">(</span><span class="nx">process</span><span class="p">.</span><span class="nx">env</span><span class="p">.</span><span class="nx">PLINGBUDDY_APPLICATION_ID</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">setSubject</span><span class="p">(</span><span class="nx">externalId</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">setExpirationTime</span><span class="p">(</span><span class="s2">"15m"</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">sign</span><span class="p">(</span><span class="nx">privateKey</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><span class="filename">Python (PyJWT, with cryptography)</span><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">jwt</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">plingbuddy_token</span><span class="p">(</span><span class="n">external_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+    <span class="n">claims</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"iss"</span><span class="p">:</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"PLINGBUDDY_APPLICATION_ID"</span><span class="p">],</span>
+        <span class="s2">"sub"</span><span class="p">:</span> <span class="n">external_id</span><span class="p">,</span>
+        <span class="s2">"exp"</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">())</span> <span class="o">+</span> <span class="mi">15</span> <span class="o">*</span> <span class="mi">60</span><span class="p">,</span>
+    <span class="p">}</span>
+    <span class="k">return</span> <span class="n">jwt</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="n">claims</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"PLINGBUDDY_IDENTITY_KEY"</span><span class="p">],</span> <span class="n">algorithm</span><span class="o">=</span><span class="s2">"ES256"</span><span class="p">)</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><span class="filename">Ruby (jwt)</span><pre><span></span><code><span class="nb">require</span><span class="w"> </span><span class="s2">"jwt"</span>
+<span class="nb">require</span><span class="w"> </span><span class="s2">"openssl"</span>
+
+<span class="no">PRIVATE_KEY</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="no">OpenSSL</span><span class="o">::</span><span class="no">PKey</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="no">ENV</span><span class="o">.</span><span class="n">fetch</span><span class="p">(</span><span class="s2">"PLINGBUDDY_IDENTITY_KEY"</span><span class="p">))</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">plingbuddy_token</span><span class="p">(</span><span class="n">external_id</span><span class="p">)</span>
+<span class="w">  </span><span class="n">claims</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="ss">iss</span><span class="p">:</span><span class="w"> </span><span class="no">ENV</span><span class="o">.</span><span class="n">fetch</span><span class="p">(</span><span class="s2">"PLINGBUDDY_APPLICATION_ID"</span><span class="p">),</span>
+<span class="w">    </span><span class="nb">sub</span><span class="p">:</span><span class="w"> </span><span class="n">external_id</span><span class="p">,</span>
+<span class="w">    </span><span class="ss">exp</span><span class="p">:</span><span class="w"> </span><span class="no">Time</span><span class="o">.</span><span class="n">now</span><span class="o">.</span><span class="n">to_i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">15</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">60</span><span class="p">,</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="w">  </span><span class="no">JWT</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="n">claims</span><span class="p">,</span><span class="w"> </span><span class="no">PRIVATE_KEY</span><span class="p">,</span><span class="w"> </span><span class="s2">"ES256"</span><span class="p">)</span>
+<span class="k">end</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><span class="filename">PHP (firebase/php-jwt)</span><pre><span></span><code><span class="cp">&lt;?php</span>
+<span class="k">use</span> <span class="nx">Firebase\JWT\JWT</span><span class="p">;</span>
+
+<span class="k">function</span> <span class="nf">plingBuddyToken</span><span class="p">(</span><span class="nx">string</span> <span class="nv">$externalId</span><span class="p">)</span><span class="o">:</span> <span class="nx">string</span>
+<span class="p">{</span>
+    <span class="nv">$claims</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="s1">'iss'</span> <span class="o">=&gt;</span> <span class="nb">getenv</span><span class="p">(</span><span class="s1">'PLINGBUDDY_APPLICATION_ID'</span><span class="p">),</span>
+        <span class="s1">'sub'</span> <span class="o">=&gt;</span> <span class="nv">$externalId</span><span class="p">,</span>
+        <span class="s1">'exp'</span> <span class="o">=&gt;</span> <span class="nb">time</span><span class="p">()</span> <span class="o">+</span> <span class="mi">15</span> <span class="o">*</span> <span class="mi">60</span><span class="p">,</span>
+    <span class="p">];</span>
+    <span class="k">return</span> <span class="nx">JWT</span><span class="o">::</span><span class="na">encode</span><span class="p">(</span><span class="nv">$claims</span><span class="p">,</span> <span class="nb">getenv</span><span class="p">(</span><span class="s1">'PLINGBUDDY_IDENTITY_KEY'</span><span class="p">),</span> <span class="s1">'ES256'</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><span class="filename">Go (golang-jwt/jwt/v5)</span><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="p">(</span>
+<span class="w">    </span><span class="s">"os"</span>
+<span class="w">    </span><span class="s">"time"</span>
+
+<span class="w">    </span><span class="s">"github.com/golang-jwt/jwt/v5"</span>
+<span class="p">)</span>
+
+<span class="kd">func</span><span class="w"> </span><span class="nx">PlingBuddyToken</span><span class="p">(</span><span class="nx">externalID</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="w"> </span><span class="p">(</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="kt">error</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nx">privateKey</span><span class="p">,</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">jwt</span><span class="p">.</span><span class="nx">ParseECPrivateKeyFromPEM</span><span class="p">([]</span><span class="kt">byte</span><span class="p">(</span><span class="nx">os</span><span class="p">.</span><span class="nx">Getenv</span><span class="p">(</span><span class="s">"PLINGBUDDY_IDENTITY_KEY"</span><span class="p">)))</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="kc">nil</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="s">""</span><span class="p">,</span><span class="w"> </span><span class="nx">err</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="nx">claims</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">jwt</span><span class="p">.</span><span class="nx">RegisteredClaims</span><span class="p">{</span>
+<span class="w">        </span><span class="nx">Issuer</span><span class="p">:</span><span class="w">    </span><span class="nx">os</span><span class="p">.</span><span class="nx">Getenv</span><span class="p">(</span><span class="s">"PLINGBUDDY_APPLICATION_ID"</span><span class="p">),</span>
+<span class="w">        </span><span class="nx">Subject</span><span class="p">:</span><span class="w">   </span><span class="nx">externalID</span><span class="p">,</span>
+<span class="w">        </span><span class="nx">ExpiresAt</span><span class="p">:</span><span class="w"> </span><span class="nx">jwt</span><span class="p">.</span><span class="nx">NewNumericDate</span><span class="p">(</span><span class="nx">time</span><span class="p">.</span><span class="nx">Now</span><span class="p">().</span><span class="nx">Add</span><span class="p">(</span><span class="mi">15</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="nx">time</span><span class="p">.</span><span class="nx">Minute</span><span class="p">)),</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nx">jwt</span><span class="p">.</span><span class="nx">NewWithClaims</span><span class="p">(</span><span class="nx">jwt</span><span class="p">.</span><span class="nx">SigningMethodES256</span><span class="p">,</span><span class="w"> </span><span class="nx">claims</span><span class="p">).</span><span class="nx">SignedString</span><span class="p">(</span><span class="nx">privateKey</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><span class="filename">Java (Nimbus JOSE + JWT)</span><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">com.nimbusds.jose.JWSAlgorithm</span><span class="p">;</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">com.nimbusds.jose.JWSHeader</span><span class="p">;</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">com.nimbusds.jose.crypto.ECDSASigner</span><span class="p">;</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">com.nimbusds.jwt.JWTClaimsSet</span><span class="p">;</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">com.nimbusds.jwt.SignedJWT</span><span class="p">;</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">java.security.KeyFactory</span><span class="p">;</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">java.security.interfaces.ECPrivateKey</span><span class="p">;</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">java.security.spec.PKCS8EncodedKeySpec</span><span class="p">;</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">java.time.Instant</span><span class="p">;</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">java.util.Base64</span><span class="p">;</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">java.util.Date</span><span class="p">;</span>
+
+<span class="kd">public</span><span class="w"> </span><span class="kd">static</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="nf">plingBuddyToken</span><span class="p">(</span><span class="n">String</span><span class="w"> </span><span class="n">externalId</span><span class="p">)</span><span class="w"> </span><span class="kd">throws</span><span class="w"> </span><span class="n">Exception</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">String</span><span class="w"> </span><span class="n">pem</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">System</span><span class="p">.</span><span class="na">getenv</span><span class="p">(</span><span class="s">"PLINGBUDDY_IDENTITY_KEY"</span><span class="p">)</span>
+<span class="w">        </span><span class="p">.</span><span class="na">replace</span><span class="p">(</span><span class="s">"-----BEGIN PRIVATE KEY-----"</span><span class="p">,</span><span class="w"> </span><span class="s">""</span><span class="p">)</span>
+<span class="w">        </span><span class="p">.</span><span class="na">replace</span><span class="p">(</span><span class="s">"-----END PRIVATE KEY-----"</span><span class="p">,</span><span class="w"> </span><span class="s">""</span><span class="p">)</span>
+<span class="w">        </span><span class="p">.</span><span class="na">replaceAll</span><span class="p">(</span><span class="s">"\\s"</span><span class="p">,</span><span class="w"> </span><span class="s">""</span><span class="p">);</span>
+<span class="w">    </span><span class="n">ECPrivateKey</span><span class="w"> </span><span class="n">privateKey</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">ECPrivateKey</span><span class="p">)</span><span class="w"> </span><span class="n">KeyFactory</span><span class="p">.</span><span class="na">getInstance</span><span class="p">(</span><span class="s">"EC"</span><span class="p">)</span>
+<span class="w">        </span><span class="p">.</span><span class="na">generatePrivate</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">PKCS8EncodedKeySpec</span><span class="p">(</span><span class="n">Base64</span><span class="p">.</span><span class="na">getDecoder</span><span class="p">().</span><span class="na">decode</span><span class="p">(</span><span class="n">pem</span><span class="p">)));</span>
+<span class="w">    </span><span class="n">JWTClaimsSet</span><span class="w"> </span><span class="n">claims</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">JWTClaimsSet</span><span class="p">.</span><span class="na">Builder</span><span class="p">()</span>
+<span class="w">        </span><span class="p">.</span><span class="na">issuer</span><span class="p">(</span><span class="n">System</span><span class="p">.</span><span class="na">getenv</span><span class="p">(</span><span class="s">"PLINGBUDDY_APPLICATION_ID"</span><span class="p">))</span>
+<span class="w">        </span><span class="p">.</span><span class="na">subject</span><span class="p">(</span><span class="n">externalId</span><span class="p">)</span>
+<span class="w">        </span><span class="p">.</span><span class="na">expirationTime</span><span class="p">(</span><span class="n">Date</span><span class="p">.</span><span class="na">from</span><span class="p">(</span><span class="n">Instant</span><span class="p">.</span><span class="na">now</span><span class="p">().</span><span class="na">plusSeconds</span><span class="p">(</span><span class="mi">15</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">60</span><span class="p">)))</span>
+<span class="w">        </span><span class="p">.</span><span class="na">build</span><span class="p">();</span>
+<span class="w">    </span><span class="n">SignedJWT</span><span class="w"> </span><span class="n">token</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">SignedJWT</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">JWSHeader</span><span class="p">(</span><span class="n">JWSAlgorithm</span><span class="p">.</span><span class="na">ES256</span><span class="p">),</span><span class="w"> </span><span class="n">claims</span><span class="p">);</span>
+<span class="w">    </span><span class="n">token</span><span class="p">.</span><span class="na">sign</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">ECDSASigner</span><span class="p">(</span><span class="n">privateKey</span><span class="p">));</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">token</span><span class="p">.</span><span class="na">serialize</span><span class="p">();</span>
+<span class="p">}</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><span class="filename">C# (Microsoft.IdentityModel.JsonWebTokens)</span><pre><span></span><code><span class="k">using</span><span class="w"> </span><span class="nn">System.Security.Cryptography</span><span class="p">;</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">Microsoft.IdentityModel.JsonWebTokens</span><span class="p">;</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">Microsoft.IdentityModel.Tokens</span><span class="p">;</span>
+
+<span class="k">static</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">PlingBuddyToken</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">externalId</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">ecdsa</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ECDsa</span><span class="p">.</span><span class="n">Create</span><span class="p">();</span>
+<span class="w">    </span><span class="n">ecdsa</span><span class="p">.</span><span class="n">ImportFromPem</span><span class="p">(</span><span class="n">Environment</span><span class="p">.</span><span class="n">GetEnvironmentVariable</span><span class="p">(</span><span class="s">"PLINGBUDDY_IDENTITY_KEY"</span><span class="p">));</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">descriptor</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">SecurityTokenDescriptor</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">Issuer</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Environment</span><span class="p">.</span><span class="n">GetEnvironmentVariable</span><span class="p">(</span><span class="s">"PLINGBUDDY_APPLICATION_ID"</span><span class="p">),</span>
+<span class="w">        </span><span class="n">Claims</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Dictionary</span><span class="o">&lt;</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="kt">object</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="p">[</span><span class="s">"sub"</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">externalId</span><span class="w"> </span><span class="p">},</span>
+<span class="w">        </span><span class="n">Expires</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">DateTime</span><span class="p">.</span><span class="n">UtcNow</span><span class="p">.</span><span class="n">AddMinutes</span><span class="p">(</span><span class="mi">15</span><span class="p">),</span>
+<span class="w">        </span><span class="n">SigningCredentials</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">SigningCredentials</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">ECDsaSecurityKey</span><span class="p">(</span><span class="n">ecdsa</span><span class="p">),</span><span class="w"> </span><span class="n">SecurityAlgorithms</span><span class="p">.</span><span class="n">EcdsaSha256</span><span class="p">),</span>
+<span class="w">    </span><span class="p">};</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">JsonWebTokenHandler</span><span class="p">().</span><span class="n">CreateToken</span><span class="p">(</span><span class="n">descriptor</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p>Your app then asks your backend for a token and hands it to the SDK.</p>
+<div class="admonition warning">
+<p class="admonition-title">Sign only for the user you've authenticated</p>
+<p>The endpoint that makes the token must take the external id from its own session, the user it has already signed in, never from the request. A token for another user's id lets whoever holds it act as that user on PlingBuddy, including deleting them.</p>
+</div>
+<p>To set it up, open the application's <strong>Identity verification</strong> page in the dashboard:</p>
+<ol>
+<li>Generate a key. The dashboard shows its private key once, to download or copy; PlingBuddy keeps only the public half. Store the private key in your backend's secret store, never in the app.</li>
+<li>Have your backend sign a token for each signed-in user with it, and your app pass the tokens to the SDK (see your platform's <em>Users and data</em> page).</li>
+<li>Turn identity verification on, last: until then the service ignores the tokens, so you can ship the app first. Wait until app versions that don't send tokens are no longer in use: once it's on, their signed-in users' calls are refused. It can't be turned on without a key.</li>
+</ol>
+<p>What the service checks:</p>
+<ul>
+<li><code>iss</code> must be the application id exactly as the dashboard shows it, in lowercase with hyphens.</li>
+<li>A token is still accepted for 30 minutes past its <code>exp</code>, since a call the SDK queued may arrive after the token it was made with expired.</li>
+<li>A token with any <code>aud</code> claim is refused.</li>
+<li><code>kid</code>, when you set it in the header, is the key's id from the page's keys table; only that key is tried. Without it, every key of the application is.</li>
+<li>An application has at most two keys, so you can rotate: generate the new one, move your backend to it, then delete the old one. While identity verification is on, its last key can't be deleted.</li>
+</ul>
+<p>Identity verification is also what lets a signed-in user delete their data from the app: without it, anyone who knows a user's external id could erase that user.</p>
+<h2 id="sending">Sending<a class="headerlink" href="#sending" title="Permanent link">&para;</a></h2>
+<p>The dashboard saves <strong>campaigns</strong>: a title and body, who gets it, and when. A campaign goes to the audiences you pick, or to every device with notifications allowed, leaving out audiences you exclude and, for a promotional campaign, users who chose required only. It's sent right away, at a set time, or at a time of day in each recipient's own time zone.</p>
+<p>A <strong>test campaign</strong> goes only to the application's test devices, which you add from a recipient's page in the dashboard. There's no API for apps to send notifications yet.</p>
+<p>Delivery is at least once: a notification can arrive twice when the service didn't hear back from Apple or Google. The service counts it once. On Android the SDK shows it once too; on iOS the second copy replaces the first while that's still in Notification Center.</p>
+<h2 id="audiences-languages-and-time-zones">Audiences, languages and time zones<a class="headerlink" href="#audiences-languages-and-time-zones" title="Permanent link">&para;</a></h2>
+<p>What your app sends about a user decides which campaigns reach them, in which language and when:</p>
+<ul>
+<li><strong>Audiences</strong> are saved filters in the dashboard. They can filter on when a device was first or last seen, its platform, OS version and app version, whether it's a test device, the recipient's language, country, time zone and notification preference, and tags (compared as text or as numbers). New applications start with three: <em>Test devices</em>, <em>Engaged devices</em> (seen in the last 30 days) and <em>Inactive devices</em>.</li>
+<li><strong>Tags are what you target with.</strong> Put anything you want to pick users by in tags. Metadata, email and device properties can't be filtered on; the dashboard shows them, and its recipient search finds metadata and device property values.</li>
+<li><strong>Languages.</strong> An application has a default language and optional additional ones, set in its settings, and a campaign has a title and body in the default language, and optionally in each additional one. Each recipient gets the text in their language, else in a related one, else in the default language.</li>
+<li><strong>Time zones.</strong> A campaign sent at a time of day in each recipient's time zone uses the recipient's time zone, or the campaign's own for a recipient without one.</li>
+</ul>
+<p>So a recipient without a language, country or time zone gets the default language, the campaign's time zone, and is left out by audience filters that pick values (<em>is one of</em>), though it matches <em>is none of</em>. Either set them with your recipient data, or let the SDK read them from the device with <code>fetchLocaleAndTimezone</code> (see your platform's <em>Users and data</em> page).</p>
+<h2 id="events">Events<a class="headerlink" href="#events" title="Permanent link">&para;</a></h2>
+<p>The SDK tells the service what happens to its notifications (received, displayed, suppressed, opened, dismissed) and to the device (app launched or resumed, permission changed, push token refreshed). Apps call nothing for it. Each platform's <em>Events</em> page lists exactly when each one is reported.</p>
+
+
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../migrating/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Migrating">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Migrating
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../ios/" class="md-footer__link md-footer__link--next" aria-label="Next: iOS SDK">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                iOS SDK
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; Zaur Labs ApS
+    </div>
+  
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":["content.code.copy","content.tabs.link","navigation.sections","navigation.indexes","navigation.footer","search.highlight"],"redirect":null,"search":"../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":{"default":"latest","provider":"mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.ef37db6d.min.js"></script>
+      
+      
+    
+  </body>
+</html>
