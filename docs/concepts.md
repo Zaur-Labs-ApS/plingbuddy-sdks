@@ -31,7 +31,7 @@ Each install of your app is an **installation** on the service, with an id and a
 
 Every SDK call returns as soon as its change is saved on the device. The SDK sends it to the service itself, combines changes made together into one request, and sends again later when the service can't be reached, also after a relaunch. You never wait for the network, and nothing is lost offline.
 
-The one exception is deleting the user, which answers how its first attempt ended.
+The exceptions are deleting the user, which answers how its first attempt ended, and calls made while a deletion is pending: they wait in memory until it ends and aren't saved, so a relaunch before then loses them. Each platform's *Deleting the user* page has the details.
 
 ## Notification preference
 

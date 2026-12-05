@@ -3,7 +3,7 @@ name: Docs
 # Builds the developer docs (mkdocs.yml, docs/) on pull requests, and
 # publishes them to the gh-pages branch, which Cloudflare Pages serves at
 # docs.plingbuddy.com. Each version is a folder there, made by mike:
-# - a push to main publishes `next`, the unreleased docs;
+# - a push to main publishes `next`, the unreleased docs; only main does;
 # - a release tag (1.2.0) publishes that version, and points `latest`, the
 #   site's default, at it unless a newer release exists;
 # - a manual run publishes the chosen ref as the version it's given, to
@@ -35,7 +35,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Publish this ref's docs as this version, such as 1.0.0. Empty publishes next.
+        description: Publish this ref's docs as this release version, such as 1.0.0. Empty publishes next, from main only.
         required: false
         default: ''
 
@@ -62,10 +62,20 @@ jobs:
           cache: pip
           cache-dependency-path: docs/requirements.txt
 
-      - run: pip install -r docs/requirements.txt
+      - run: pip install --require-hashes -r docs/requirements.txt
 
       # Strict fails on broken links and anchors.
       - run: zensical build --strict
+
+      # exclude_docs is the only thing keeping docs/internal/ off the public
+      # site, so a Zensical change that stopped honouring it must fail here.
+      - name: Check that excluded files stayed out of the site
+        run: |
+          leaked=$(find site -path site/internal -o -path site/snippets -o -path site/overrides -o -name 'requirements*' | head -n 5)
+          if [ -n "$leaked" ]; then
+            echo "::error::Excluded files are in the built site: $leaked"
+            exit 1
+          fi
 
   publish:
     name: Publish
@@ -76,12 +86,13 @@ jobs:
       contents: write
     # Runs for the same ref queue one after another, and a newer pending run
     # replaces an older one: fine for `next`, where the newest main wins.
-    # Each tag, and each manually published version, has a group of its own,
-    # so a push to main can never cancel a release's publish. Two groups that
+    # A manual run for `next` joins main's group. Each tag, and each manually
+    # published release version, has a group of its own, so a push to main
+    # can never cancel a release's publish. Two groups that
     # publish at once make the second push fail rather than overwrite; re-run
     # it.
     concurrency:
-      group: docs-publish-${{ github.ref }}-${{ inputs.version }}
+      group: docs-publish-${{ github.ref }}-${{ inputs.version != 'next' && inputs.version || '' }}
       cancel-in-progress: false
     steps:
       # The whole history, for the release tags and the gh-pages branch.
@@ -98,10 +109,25 @@ jobs:
           cache: pip
           cache-dependency-path: docs/requirements.txt
 
-      - run: pip install -r docs/requirements.txt
+      # Every package is hash-checked, except mike, a git commit pinned by its
+      # SHA. Its dependencies and its build backend are in the lock, and
+      # without build isolation pip fetches nothing else to build it.
+      - run: |
+          pip install --require-hashes -r docs/requirements.txt
+          pip install --no-deps --no-build-isolation -r docs/requirements-mike.txt
 
       # mike's own build isn't strict.
       - run: zensical build --strict
+
+      # exclude_docs is the only thing keeping docs/internal/ off the public
+      # site, so a Zensical change that stopped honouring it must fail here.
+      - name: Check that excluded files stayed out of the site
+        run: |
+          leaked=$(find site -path site/internal -o -path site/snippets -o -path site/overrides -o -name 'requirements*' | head -n 5)
+          if [ -n "$leaked" ]; then
+            echo "::error::Excluded files are in the built site: $leaked"
+            exit 1
+          fi
 
       - name: Choose the version
         id: version
@@ -113,10 +139,13 @@ jobs:
         run: |
           if [ "$EVENT_NAME" = push ] && [ "$REF_TYPE" = tag ]; then
             version="$REF_NAME"
-          elif [ "$EVENT_NAME" = workflow_dispatch ] && [ -n "$INPUT_VERSION" ]; then
+          elif [ "$EVENT_NAME" = workflow_dispatch ] && [ -n "$INPUT_VERSION" ] && [ "$INPUT_VERSION" != next ]; then
             version="$INPUT_VERSION"
-          else
+          elif [ "$REF_TYPE" = branch ] && [ "$REF_NAME" = main ]; then
             version=next
+          else
+            echo "::error::Only main publishes next; give a release version to publish $REF_NAME."
+            exit 1
           fi
           release_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
           latest=false

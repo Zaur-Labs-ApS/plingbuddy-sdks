@@ -16,6 +16,7 @@ The SDK tells the service what happens to its notifications and to the device, s
 Each event is stored on the device first and sent right away. One that can't be sent, for example offline, is sent later, for up to 30 days. When the service rate limits them, they're kept and sent again once the wait it asked for has passed. Sending one twice is harmless.
 
 Limits to know when reading the numbers:
+
 - **iOS without an extension** reports no `received`.
 - **iOS `displayed`** is missing for a notification shown while the app wasn't running and swiped away before the app next opened: iOS tells no app code about either, and Notification Center no longer has it.
 - **iOS `dismissed`** isn't reported. iOS only reports a swipe for notifications with a category that asks for it.

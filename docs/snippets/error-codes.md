@@ -14,7 +14,7 @@
 | `not_initialized` | A call before the first `initialize`. |
 | `invalid_argument` | The app passed data that breaks a data rule; `field` names it. Nothing was stored. |
 | `invalid_application` | The service doesn't know the application id. |
-| `field_refused` | The service refused a field, which was dropped; `field` names it. |
+| `field_refused` | The service refused a field; `field` names it. A field the request carried was dropped; otherwise it's only named as possibly wrong. |
 | `external_id_refused` | The service refused the external id; the user went back to the previous one. |
 | `request_refused` | The service refused the request for another reason. The sync stops until the next `initialize`. |
 | `setup_error` | The service keeps answering that the installation doesn't exist, for example because of a wrong `baseUrl`. The sync stops until the next `initialize`. |

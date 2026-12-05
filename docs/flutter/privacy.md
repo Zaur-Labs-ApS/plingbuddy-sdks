@@ -25,6 +25,7 @@ All of it is linked to the recipient and never used for tracking. The events are
 ## App Store privacy details
 
 The iOS SDK's pods ship privacy manifests (`PrivacyInfo.xcprivacy`) that declare the automatically collected data:
+
 - The installation id and the push token as *Device ID*.
 - The events of what the user did (opened a notification or the app, changed the permission) as *Product Interaction*, and the delivery receipts (received, shown, hidden) and token refreshes as *Other Usage Data*.
 - The rest as *Other Data Types*, including the country, language and time zone `fetchLocaleAndTimezone` sends. They're the device's settings, not where it is, so they aren't *Coarse Location*.

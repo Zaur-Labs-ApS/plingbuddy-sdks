@@ -2,8 +2,8 @@
 
 1. In Xcode, add the **Push Notifications** capability to the Runner target. That gives the app the `aps-environment` entitlement APNs needs.
 2. Use a provisioning profile with push enabled. APNs tokens only work in the environment that issued them, so the SDK reads `aps-environment` from the embedded profile and tells the service which one the token belongs to:
-   - Development profiles (builds run from Xcode) and simulator builds report `sandbox`.
-   - Ad hoc and enterprise profiles report `production`, as do builds without an embedded profile (App Store, TestFlight).
+    - Development profiles (builds run from Xcode) and simulator builds report `sandbox`.
+    - Ad hoc and enterprise profiles report `production`, as do builds without an embedded profile (App Store, TestFlight).
 
 The plugin passes the APNs callbacks of your `FlutterAppDelegate` on to the SDK; there's no swizzling.
 
@@ -105,52 +105,54 @@ A Flutter plugin can't add an extension to your app, so you add it in Xcode. The
 1. **Add the target.** Open `ios/Runner.xcworkspace`, choose *File → New → Target… → Notification Service Extension* and name it, for example, `NotificationService`. Set its deployment target to iOS 15 or later. If Xcode offers to activate the new scheme, choose *Cancel* to stay on Runner.
 2. **Fix the build order.** In the Runner target's *Build Phases*, drag *Embed Foundation Extensions* above *Thin Binary*. Otherwise Xcode reports a cycle inside Runner.
 3. **Match the app's version.** iOS requires an extension to have its app's version and build number.
-   - In the extension's build settings, set *Marketing Version* (`MARKETING_VERSION`) to `$(FLUTTER_BUILD_NAME)` and *Current Project Version* (`CURRENT_PROJECT_VERSION`) to `$(FLUTTER_BUILD_NUMBER)`.
-   - These come from `Flutter/Generated.xcconfig`, so give the extension an xcconfig per build configuration that includes it, and set each one as the configuration's base in the project's *Info* tab. Include the extension's Pods xcconfig too. For `Debug`:
+    - In the extension's build settings, set *Marketing Version* (`MARKETING_VERSION`) to `$(FLUTTER_BUILD_NAME)` and *Current Project Version* (`CURRENT_PROJECT_VERSION`) to `$(FLUTTER_BUILD_NUMBER)`.
+    - These come from `Flutter/Generated.xcconfig`, so give the extension an xcconfig per build configuration that includes it, and set each one as the configuration's base in the project's *Info* tab. Include the extension's Pods xcconfig too. For `Debug`:
 
-     ```
-     #include? "../Pods/Target Support Files/Pods-NotificationService/Pods-NotificationService.debug.xcconfig"
-     #include "../Flutter/Generated.xcconfig"
-     ```
+        ```
+        #include? "../Pods/Target Support Files/Pods-NotificationService/Pods-NotificationService.debug.xcconfig"
+        #include "../Flutter/Generated.xcconfig"
+        ```
 
-     Do the same for `Release` and `Profile`.
+        Do the same for `Release` and `Profile`.
+
 4. **Add an App Group.** In *Signing & Capabilities*, add the *App Groups* capability to **both** the Runner and the extension target, with the same group, for example `group.com.example.myapp`.
 5. **Tell the SDK the group.** Add the key `PlingBuddyAppGroup`, with the group id as its value, to **both** `Runner/Info.plist` and the extension's `Info.plist`. The SDK keeps its state and event queue in the group; an app that adds the group in an update keeps its installation, because the SDK moves its state there.
 6. **Link the helper.** Add the extension target to `ios/Podfile`, outside the `Runner` target so it doesn't get Flutter, then run `flutter build ios --config-only` or `pod install`:
 
-   ```ruby
-   target 'NotificationService' do
-     use_frameworks!
+    ```ruby
+    target 'NotificationService' do
+      use_frameworks!
 
-     pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks/ios'
-   end
-   ```
+      pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks/ios'
+    end
+    ```
+
 7. **Forward pushes to the helper.** Replace the extension's `NotificationService.swift` with:
 
-   ```swift
-   import PlingBuddyExtension
-   import UserNotifications
+    ```swift
+    import PlingBuddyExtension
+    import UserNotifications
 
-   class NotificationService: UNNotificationServiceExtension {
-     private let plingBuddy = PlingBuddyNotificationService()
+    class NotificationService: UNNotificationServiceExtension {
+      private let plingBuddy = PlingBuddyNotificationService()
 
-     override func didReceive(
-       _ request: UNNotificationRequest,
-       withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
-     ) {
-       if !plingBuddy.didReceive(request, withContentHandler: contentHandler) {
-         // Not from the notification service; handle other senders' pushes here.
-         contentHandler(request.content)
-       }
-     }
+      override func didReceive(
+        _ request: UNNotificationRequest,
+        withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
+      ) {
+        if !plingBuddy.didReceive(request, withContentHandler: contentHandler) {
+          // Not from the notification service; handle other senders' pushes here.
+          contentHandler(request.content)
+        }
+      }
 
-     override func serviceExtensionTimeWillExpire() {
-       plingBuddy.serviceExtensionTimeWillExpire()
-     }
-   }
-   ```
+      override func serviceExtensionTimeWillExpire() {
+        plingBuddy.serviceExtensionTimeWillExpire()
+      }
+    }
+    ```
 
-   `didReceive` returns false, without calling `contentHandler`, for pushes without a `notification_id`, so an extension that also serves other senders keeps handling theirs.
+    `didReceive` returns false, without calling `contentHandler`, for pushes without a `notification_id`, so an extension that also serves other senders keeps handling theirs.
 
 To check it, run the app on a device, put it in the background and send a test notification from the dashboard. It should show as before, and the dashboard should count it as received. In Console.app, select the device and filter on the process name of the extension to see it run.
 

@@ -8,7 +8,7 @@ exclude_docs: |
   /internal/
   /snippets/
   /overrides/
-  /requirements.txt
+  /requirements*
 
 theme:
   variant: modern

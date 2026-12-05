@@ -3,23 +3,23 @@
 1. Create a Firebase project, register your Android app in it and download `google-services.json` into `android/app/`.
 2. Apply the Google services Gradle plugin.
 
-   In `android/settings.gradle.kts`:
+    In `android/settings.gradle.kts`:
 
-   ```kotlin
-   plugins {
-       // ...
-       id("com.google.gms.google-services") version "4.4.4" apply false
-   }
-   ```
+    ```kotlin
+    plugins {
+        // ...
+        id("com.google.gms.google-services") version "4.4.4" apply false
+    }
+    ```
 
-   In `android/app/build.gradle.kts`:
+    In `android/app/build.gradle.kts`:
 
-   ```kotlin
-   plugins {
-       // ...
-       id("com.google.gms.google-services")
-   }
-   ```
+    ```kotlin
+    plugins {
+        // ...
+        id("com.google.gms.google-services")
+    }
+    ```
 
 Without Firebase set up, the SDK still runs, but never gets a token.
 

@@ -1,0 +1,11 @@
+# The docs site's build dependencies. docs/requirements.txt is generated from
+# this file with hashes:
+#   uv pip compile --universal --python-version 3.14 --generate-hashes docs/requirements.in -o docs/requirements.txt
+zensical==0.1.5
+# mike's own dependencies, and hatchling, which builds it: mike itself is
+# installed from docs/requirements-mike.txt without dependencies or build
+# isolation, because hash checking refuses a git URL.
+jinja2
+pyparsing
+verspec
+hatchling

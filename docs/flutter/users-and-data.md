@@ -13,8 +13,8 @@ await plingBuddy.logout();          // the user signed out
 - `login` with another user moves the device to that user's recipient, and forgets the previous user's data. Logging out moves the device to a new anonymous recipient, so the previous user no longer receives its notifications.
 - When the app knows its user at launch, pass it to `initialize(..., externalId: 'user-42')`, so the first request already names the user. `initialize` without an `externalId` keeps the stored user.
 - If the application has identity verification turned on, give `Configuration` an `identityTokenProvider` that gets a token for the user from your own backend; the SDK asks when it needs one and waits at most 10 seconds. You can also pass one to `login`. Tokens are kept in memory only.
-  - Throw when you can't get a token right now, for example when your backend answers a 5xx, the network fails or the request times out: the SDK asks again later.
-  - Return null only when there's no token for this user. After the service refused a request for identity, that stops the sync until the next `login`, `logout` or `initialize`.
+    - Throw when you can't get a token right now, for example when your backend answers a 5xx, the network fails or the request times out: the SDK asks again later.
+    - Return null only when there's no token for this user. After the service refused a request for identity, that stops the sync until the next `login`, `logout` or `initialize`.
 
 ## Recipient data, tags and device properties
 

@@ -22,7 +22,7 @@ Pull requests to `main` run `.github/workflows/unittests.yml`:
 The docs site is built with [Zensical](https://zensical.org/) from `mkdocs.yml` and `docs/`. To preview it:
 
 ```sh
-python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
+python3 -m venv .venv && .venv/bin/pip install --require-hashes -r docs/requirements.txt
 .venv/bin/zensical serve
 ```
 
