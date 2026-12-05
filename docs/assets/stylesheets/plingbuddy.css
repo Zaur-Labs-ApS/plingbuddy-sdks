@@ -83,10 +83,6 @@
     --md-code-hl-color: #8338ec;
     --md-code-hl-color--light: rgb(131 56 236 / 10%);
 
-    --md-footer-fg-color: #ffffff;
-    --md-footer-bg-color: #1c1433;
-    --md-footer-bg-color--dark: #140e26;
-
     --pb-logo-mark: #1c1433;
     --pb-logo-dot: #8338ec;
 }
@@ -128,10 +124,6 @@
     --md-code-bg-color--lighter: rgb(52 43 79 / 54%);
     --md-code-hl-color: #cdf06a;
     --md-code-hl-color--light: rgb(205 240 106 / 10%);
-
-    --md-footer-fg-color: #ffffff;
-    --md-footer-bg-color: #1c1433;
-    --md-footer-bg-color--dark: #140e26;
 
     --pb-logo-mark: #ffffff;
     --pb-logo-dot: #cdf06a;
@@ -175,4 +167,9 @@
 /* Drawn in the colour behind the logo, as if they were holes in it. */
 .pb-logo__eye {
     fill: var(--md-default-bg-color);
+}
+
+/* The theme tints the footer's bottom row; keep it on the page's colour. */
+.md-footer-meta {
+    background-color: var(--md-default-bg-color);
 }
