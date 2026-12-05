@@ -1,6 +1,6 @@
 # plingbuddy-sdks
 
-Client SDKs for PlingBuddy, the notification service hosted by Zaur Labs. They register a device with the service, keep it in sync, and report what happens to the service's notifications on the device. App owners don't run the service: they get an application id from Zaur Labs.
+Client SDKs for PlingBuddy, the notification service hosted by Zaur Labs. They register a device with the service, keep it in sync, and report what happens to the service's notifications on the device. App owners don't run the service: they create their application in the PlingBuddy dashboard and pass its application id to the SDK.
 
 | SDK | Path | Platforms |
 |---|---|---|

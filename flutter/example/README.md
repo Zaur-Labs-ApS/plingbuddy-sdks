@@ -13,7 +13,7 @@ A small app for trying the PlingBuddy Flutter SDK (`plingbuddy`) against PlingBu
 ```sh
 flutter run \
   --dart-define=BACKEND_URL=https://staging.plingbuddy.com/ \
-  --dart-define=APPLICATION_ID=<application id provided by Zaur Labs>
+  --dart-define=APPLICATION_ID=<your staging application id>
 ```
 
 - `BACKEND_URL` is the service's URL: `https://staging.plingbuddy.com/` for staging or `https://app.plingbuddy.com/` for production. It defaults to `http://localhost:8000`, a local development instance of the service for working on the SDK; an Android emulator reaches that at `http://10.0.2.2:8000`.

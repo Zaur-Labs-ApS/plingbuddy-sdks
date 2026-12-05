@@ -2,7 +2,7 @@ import Foundation
 
 /// How the SDK connects, passed to `PlingBuddy.initialize`.
 public struct Configuration {
-  /// The application id Zaur Labs gives the app owner.
+  /// The application's id, from its settings page in the PlingBuddy dashboard.
   public var applicationId: String
   /// The service's root. Leave it out for PlingBuddy's production service, or
   /// pass `PlingBuddy.stagingUrl`. Only `https`, or `http` for a local development backend.

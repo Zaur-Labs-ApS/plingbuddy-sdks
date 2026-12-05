@@ -15,7 +15,7 @@ Passed to `initialize`. Persisted in the state file, except `identityTokenProvid
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `applicationId` | string | required | The application id Zaur Labs gives the app owner. Must not be blank. |
+| `applicationId` | string | required | The application's id, from its settings page in the dashboard. Must not be blank. |
 | `baseUrl` | string | `productionUrl` | The service's root: an absolute `https` URL with a host. It may have a path prefix (`https://example.com/push`). A trailing slash is added, and endpoints are resolved relative to it (`sdk/v1/...`), so the prefix is kept. `http` is accepted only for a local development backend: `localhost`, a loopback address (`127.0.0.0/8`, `::1`), the Android emulator's `10.0.2.2`, or a private network address (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`). The secret and identity tokens travel in every request, so they must never cross the internet in cleartext. |
 | `showNotificationsInForeground` | bool or null | null | Whether the service's notifications are shown while the app is in the foreground. Null is the platform default: Android shows them, iOS hides them. |
 | `fetchLocaleAndTimezone` | bool | false | Whether the device's language, region and time zone fill in the recipient fields the app hasn't set (below). |

@@ -28,7 +28,7 @@ class App : Application() {
 
 | Parameter | Default | |
 |---|---|---|
-| `applicationId` | | The id Zaur Labs gave you. |
+| `applicationId` | | Your application's id, from its settings page in the dashboard ([Getting started](../getting-started.md#4-find-the-application-id)). |
 | `baseUrl` | production | `PlingBuddy.STAGING_URL` for [staging](../concepts.md#application-and-environments). |
 | `showNotificationsInForeground` | `null`: shown | Whether the service's notifications show while the app is open. See [Notifications](notifications.md). |
 | `fetchLocaleAndTimezone` | `false` | Fill in the user's country, language and time zone from the device. See [Users and data](users-and-data.md#country-language-and-time-zone). |

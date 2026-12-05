@@ -4,12 +4,12 @@ What every PlingBuddy SDK works with, whatever the platform.
 
 ## Application and environments
 
-Your app is an **application** on PlingBuddy. Zaur Labs creates it and gives you its application id, which you pass to the SDK when it starts.
+Your app is an **application** on PlingBuddy. You create it in the dashboard, under your organization, and add its connections to Apple and Firebase there. Its **application id**, shown on the application's settings page, is what you pass to the SDK when it starts. [Getting started](getting-started.md) walks through it.
 
 The service runs in two environments, each with its own applications:
 
 - **Production**, `https://app.plingbuddy.com/`, which the SDKs use by default.
-- **Staging**, `https://staging.plingbuddy.com/`, for trying your app before release. Pass the SDK's staging constant (`PlingBuddy.stagingUrl` in Swift and Dart, `PlingBuddy.STAGING_URL` in Kotlin) with an application id from staging.
+- **Staging**, `https://staging.plingbuddy.com/`, for trying your app before release, with accounts and applications of its own and access on request (see [Getting started](getting-started.md#staging)). Pass the SDK's staging constant (`PlingBuddy.stagingUrl` in Swift and Dart, `PlingBuddy.STAGING_URL` in Kotlin) with the application id from staging.
 
 Switching an install of your app between the two starts a new installation on the other one.
 
@@ -49,7 +49,13 @@ Your own backend makes the token after the user signed in there, and the app han
 | `sub` | The user's external id |
 | `exp` | When it expires. Keep tokens short-lived. |
 
-It has no `aud` claim. How your application's signing key is registered with the service is arranged with Zaur Labs.
+It has no `aud` claim, and may name the signing key in its header as `kid`.
+
+To set it up, open the application's **Identity verification** page in the dashboard:
+
+1. Generate a key. The dashboard shows its private key once, to download or copy; PlingBuddy keeps only the public half. Store the private key in your backend's secret store, never in the app.
+2. Have your backend sign a token for each signed-in user with it, and your app pass the tokens to the SDK (see your platform's *Users and data* page).
+3. Turn identity verification on, last: until then the service ignores the tokens, so you can ship the app first.
 
 Identity verification is also what lets a signed-in user delete their data from the app: without it, anyone who knows a user's external id could erase that user.
 

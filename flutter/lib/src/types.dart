@@ -20,7 +20,7 @@ typedef IdentityTokenProvider = Future<String?> Function(String externalId);
 @immutable
 class Configuration {
   /// Creates a configuration for the application [applicationId], the id
-  /// Zaur Labs gives the app owner.
+  /// shown on the application's settings page in the PlingBuddy dashboard.
   ///
   /// - [baseUrl] is the service's root, [productionUrl] by default; pass
   ///   [stagingUrl] for staging. It must be `https`, except for a local
@@ -39,7 +39,7 @@ class Configuration {
     this.identityTokenProvider,
   });
 
-  /// The application id Zaur Labs gives the app owner.
+  /// The application's id, from its settings page in the dashboard.
   final String applicationId;
 
   /// The service's root URL.

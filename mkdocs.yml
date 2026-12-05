@@ -66,6 +66,7 @@ markdown_extensions:
 
 nav:
   - Home: index.md
+  - Getting started: getting-started.md
   - Concepts: concepts.md
   - iOS:
       - ios/index.md

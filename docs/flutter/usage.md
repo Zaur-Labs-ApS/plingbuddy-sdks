@@ -1,6 +1,6 @@
 # Usage
 
-Zaur Labs provides your application's `applicationId`. The SDK talks to PlingBuddy's production service unless the configuration names another `baseUrl` (see [Staging](#staging)).
+The `applicationId` is your application's id, from its settings page in the dashboard ([Getting started](../getting-started.md#4-find-the-application-id)). The SDK talks to PlingBuddy's production service unless the configuration names another `baseUrl` (see [Staging](#staging)).
 
 ```dart
 import 'package:plingbuddy/plingbuddy.dart';
@@ -29,7 +29,7 @@ final allowed = await plingBuddy.askForPermission(
 
 ## Staging
 
-To try your app against PlingBuddy's staging service, with an `applicationId` from staging, pass its URL:
+To try your app against PlingBuddy's [staging service](../getting-started.md#staging), with the `applicationId` of your application there, pass its URL:
 
 ```dart
 await plingBuddy.initialize(const Configuration(

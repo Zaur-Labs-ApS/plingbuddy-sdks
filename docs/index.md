@@ -2,7 +2,7 @@
 
 PlingBuddy is the notification service hosted by Zaur Labs. Its SDKs register your app's devices with the service, keep them in sync, show the service's push notifications where the platform needs the app to, and report what happens to them, so the dashboard shows more than what was sent.
 
-You don't run the service yourself. Zaur Labs gives you an **application id** for your app, and the SDK needs nothing else to start.
+You don't run the service yourself: you create an account and your app's application in the PlingBuddy dashboard, and the SDK needs nothing but its **application id** to start. [Getting started](getting-started.md) walks through it.
 
 ## Pick your platform
 
@@ -14,7 +14,7 @@ You don't run the service yourself. Zaur Labs gives you an **application id** fo
 
 The Flutter plugin is built on the iOS and Android SDKs, so the three behave the same and use the same names.
 
-New to PlingBuddy? Read [Concepts](concepts.md) first: it explains applications, users, installations and the notification preference once, for every platform.
+New to PlingBuddy? Start with [Getting started](getting-started.md), then read [Concepts](concepts.md): it explains applications, users, installations and the notification preference once, for every platform.
 
 ## Versions
 

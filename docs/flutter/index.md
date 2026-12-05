@@ -16,6 +16,8 @@ The SDK:
 
 Supported platforms: iOS 15+ and Android 7.0 (API 24)+. On other platforms every call reports an `unsupported_platform` error (see [Errors](errors.md)) and does nothing else.
 
+Before you install it, create your app's application in the PlingBuddy dashboard and add its Apple and Firebase connections; [Getting started](../getting-started.md) walks through it.
+
 ## Install
 
 Neither the plugin nor the native SDKs are published yet, so the app builds them from a checkout of the `plingbuddy-sdks` repository. With the repository cloned at `path/to/plingbuddy-sdks`:

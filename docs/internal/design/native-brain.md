@@ -497,7 +497,7 @@ These come from the user's global instructions, and the agent follows them throu
 - **Comments**: only where the code needs a why. Docstrings on public API.
 - **Tests**: business behaviour, mocked only at the boundaries, one test per rule with parametrized cases. A bug fix, including a review fix, adds a test that reproduces it.
 - **CLAUDE.md upkeep**: each part fixes the CLAUDE.md sections it makes wrong, by editing them. The exception: `flutter/CLAUDE.md` and the root `CLAUDE.md`'s layout are rewritten in phase 3, when the Flutter code changes.
-- **User-facing docs**: PlingBuddy is a service hosted by Zaur Labs, and app owners get an application id from Zaur Labs; never suggest they run it. Production is the default `baseUrl`, and staging uses the constant.
+- **User-facing docs**: PlingBuddy is a service hosted by Zaur Labs; app owners create their account and applications in its dashboard and find the application id there, and never run the service. Production is the default `baseUrl`, and staging uses the constant.
 - **The sandbox**: `flutter`, `xcodebuild`, `xcrun simctl`, `./gradlew` and `pod` write outside the project and download dependencies, `act` (and `docker`) need the Docker socket, and `git -C <backend checkout> fetch` and `git push` use SSH to GitHub, which the sandbox's proxy refuses, so all of them run outside it, on the user's allow rules (the push on the user's go). Never edit settings files or work around a refused command; tell the user instead.
 - **Reviews**: one `/ultra-reviewer` round at the end of phases 1 to 4 at most, and the full `/ultra-reviewer` in phase 5. Never a loop.
 - **Stop and ask**, with every question in one round, when:

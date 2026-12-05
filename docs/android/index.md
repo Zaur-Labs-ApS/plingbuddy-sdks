@@ -4,6 +4,8 @@ The PlingBuddy Android SDK registers your app's devices with PlingBuddy, keeps t
 
 It needs Android 7.0 (API 24) or later.
 
+Before you install it, create your app's application in the PlingBuddy dashboard and add its Firebase connection; [Getting started](../getting-started.md) walks through it.
+
 ## Install
 
 The SDK isn't published yet, so the app builds it from a checkout of the `plingbuddy-sdks` repository. Include its `android/` directory as a composite build and depend on `dk.zaur:plingbuddy-android`:

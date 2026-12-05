@@ -163,13 +163,7 @@
     border-radius: 12px;
 }
 
-/* The symbol, coloured like the dashboard's logo. */
-.pb-logo {
-    display: block;
-    width: auto;
-    height: 1.6rem;
-}
-
+/* The symbol, coloured like the dashboard's logo. The theme sizes it. */
 .pb-logo__mark {
     fill: var(--pb-logo-mark);
 }

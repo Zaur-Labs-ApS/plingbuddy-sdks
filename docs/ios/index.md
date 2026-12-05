@@ -9,6 +9,8 @@ It has two modules:
 
 It needs iOS 15 or later.
 
+Before you install it, create your app's application in the PlingBuddy dashboard and add its Apple connection; [Getting started](../getting-started.md) walks through it.
+
 ## Install
 
 The SDK isn't published yet, so the app builds it from a checkout of the `plingbuddy-sdks` repository. With CocoaPods, add both pods with a path:
