@@ -44,14 +44,14 @@ class EventQueueTests: XCTestCase {
   }
 
   func testPendingReturnsWhatAnotherInstanceAdded() {
-    queue().add(endpoint: .devices, installationId: "installation-id", event: deviceEvent("app_opened"))
+    queue().add(endpoint: .devices, installationId: "installation-id", event: deviceEvent("app_launched"))
 
     let event = queue().pending().first
 
     XCTAssertEqual(queue().pending().count, 1)
     XCTAssertEqual(event?.endpoint, .devices)
     XCTAssertEqual(event?.installationId, "installation-id")
-    XCTAssertEqual(event?.event["event_type"] as? String, "app_opened")
+    XCTAssertEqual(event?.event["event_type"] as? String, "app_launched")
     XCTAssertEqual(event?.event["occurred_at"] as? String, "2026-10-07T11:30:00.000+02:00")
   }
 
@@ -174,11 +174,11 @@ class EventQueueTests: XCTestCase {
     )
     FileManager.default.createFile(atPath: directory.path, contents: Data("a file".utf8))
 
-    XCTAssertNil(queue().add(endpoint: .devices, installationId: nil, event: deviceEvent("app_opened")))
+    XCTAssertNil(queue().add(endpoint: .devices, installationId: nil, event: deviceEvent("app_launched")))
   }
 
   func testTheQueueDirectoryIsExcludedFromBackups() throws {
-    queue().add(endpoint: .devices, installationId: nil, event: deviceEvent("app_opened"))
+    queue().add(endpoint: .devices, installationId: nil, event: deviceEvent("app_launched"))
 
     XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
   }

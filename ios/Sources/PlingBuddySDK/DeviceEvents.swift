@@ -1,13 +1,16 @@
 import Foundation
 import PlingBuddyExtension
 
-/// Queues the device events: `app_opened`, permission changes and
+/// Queues the device events: `app_launched`, `app_resumed`, permission changes and
 /// `token_refreshed`. They go into the same queue as the native notification
 /// events, stamped with the installation if the backend accepted it.
 final class DeviceEvents {
   private let store: StateStore
   private let queue: EventQueue
   private let clock: Clock
+  /// `initialize` reports its foreground on the caller's thread, and later ones arrive on the main queue.
+  private let launchLock = NSLock()
+  private var launched = false
 
   init(store: StateStore, queue: EventQueue, clock: Clock) {
     self.store = store
@@ -15,7 +18,15 @@ final class DeviceEvents {
     self.clock = clock
   }
 
-  func appOpened() { queueEvent("app_opened") }
+  /// The app came to the foreground: `app_launched` the first time in this
+  /// process, `app_resumed` after that.
+  func appForeground() {
+    launchLock.lock()
+    let wasLaunched = launched
+    launched = true
+    launchLock.unlock()
+    queueEvent(wasLaunched ? "app_resumed" : "app_launched")
+  }
 
   func tokenRefreshed() { queueEvent("token_refreshed") }
 
