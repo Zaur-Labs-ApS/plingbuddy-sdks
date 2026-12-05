@@ -343,7 +343,7 @@ internal class Brain(
     }
 
     private fun onForeground() {
-        deviceEvents.appOpened()
+        deviceEvents.appForeground()
         engine.foreground()
     }
 

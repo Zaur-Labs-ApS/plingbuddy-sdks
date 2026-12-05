@@ -39,13 +39,13 @@ internal class EventQueueTest {
 
     @Test
     fun pending_returnsWhatAnEarlierInstanceAdded() {
-        queue().add(EventEndpoint.DEVICES, "installation-id", deviceEvent("app_opened"))
+        queue().add(EventEndpoint.DEVICES, "installation-id", deviceEvent("app_launched"))
 
         val event = queue().pending().single()
 
         assertEquals(EventEndpoint.DEVICES, event.endpoint)
         assertEquals("installation-id", event.installationId)
-        assertEquals("app_opened", event.event.getString("event_type"))
+        assertEquals("app_launched", event.event.getString("event_type"))
         assertEquals("2026-10-07T11:30:00.000+02:00", event.event.getString("occurred_at"))
     }
 
@@ -185,7 +185,7 @@ internal class EventQueueTest {
         directory.parentFile!!.mkdirs()
         directory.writeText("a file where the directory should be")
 
-        assertNull(queue().add(EventEndpoint.DEVICES, "installation-id", deviceEvent("app_opened")))
+        assertNull(queue().add(EventEndpoint.DEVICES, "installation-id", deviceEvent("app_launched")))
     }
 
     @Test

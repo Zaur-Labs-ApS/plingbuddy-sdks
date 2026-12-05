@@ -320,7 +320,10 @@ The queue's format and its one-shot senders (`EventSender`, `EventReporter`) are
 - A `429` keeps the events (they're never dropped for it) and schedules one more round after `Retry-After`. There's one such timer, and a newer wait replaces it.
 
 **Device events** go into the queue like the native ones:
-- **`app_opened`**: at each foreground start of the app: Android `ProcessLifecycleOwner` `ON_START`; iOS at `initialize` unless launched in the background, then on `willEnterForegroundNotification`. Never on `didBecomeActive`, which also follows the permission dialog and Notification Center.
+- **`app_launched` and `app_resumed`**: at each foreground start of the app: Android `ProcessLifecycleOwner` `ON_START`; iOS at `initialize` unless launched in the background, then on `willEnterForegroundNotification`. Never on `didBecomeActive`, which also follows the permission dialog and Notification Center.
+  - The process's first foreground is `app_launched`, and every later one `app_resumed`. The mark lives in memory, so a new process launches again.
+  - A late `initialize` still sees the first foreground (Android replays `ON_START`, iOS counts `initialize` in the foreground), and a process started in the background, by a push for example, sends `app_launched` once it first comes to the foreground.
+  - The SDKs don't send `app_opened`, which the backend still accepts from older SDKs.
 - **Permission:**
   - Whenever the device facts are read, the permission is compared with the last one stored.
   - A difference queues `permission_granted`, `permission_provisional` or `permission_denied`, and then stores the new status. `notDetermined` is stored but never reported.

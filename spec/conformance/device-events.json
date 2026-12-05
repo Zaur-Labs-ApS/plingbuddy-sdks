@@ -1,8 +1,8 @@
 {
   "scenarios": [
     {
-      "name": "the-app-opening-is-reported-at-each-foreground",
-      "rule": "app_opened is queued at each foreground start of the app.",
+      "name": "the-first-foreground-is-a-launch-and-later-ones-are-resumes",
+      "rule": "A process's first foreground queues app_launched, and each later one app_resumed.",
       "given": {
         "state": {
           "applicationId": "app-1",
@@ -34,22 +34,85 @@
             "endpoint": "devices",
             "installation": "<installation 1>",
             "types": [
-              "app_opened"
+              "app_launched"
             ]
           },
           {
             "endpoint": "devices",
             "installation": "<installation 1>",
             "types": [
-              "app_opened"
+              "app_resumed"
             ]
           }
         ]
       }
     },
     {
-      "name": "a-background-launch-is-not-an-opening",
-      "rule": "A process started in the background reports no app_opened.",
+      "name": "a-relaunch-is-a-launch-again",
+      "rule": "A new process reports app_launched again at its first foreground.",
+      "given": {
+        "state": {
+          "applicationId": "app-1",
+          "baseUrl": "https://app.plingbuddy.com/",
+          "installationId": "<installation 1>",
+          "installationSecret": "<secret 1>",
+          "revision": 1,
+          "accepted": true,
+          "externalId": null
+        }
+      },
+      "when": [
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        },
+        {
+          "lifecycle": "background"
+        },
+        {
+          "lifecycle": "foreground"
+        },
+        {
+          "lifecycle": "relaunch"
+        },
+        {
+          "call": "initialize",
+          "arguments": {
+            "applicationId": "app-1"
+          }
+        }
+      ],
+      "then": {
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_launched"
+            ]
+          },
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_resumed"
+            ]
+          },
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_launched"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-background-launch-reports-nothing-until-the-foreground",
+      "rule": "A process started in the background reports nothing, and app_launched once it first comes to the foreground.",
       "given": {
         "state": {
           "applicationId": "app-1",
@@ -70,10 +133,27 @@
           "arguments": {
             "applicationId": "app-1"
           }
+        },
+        {
+          "expect": {
+            "events": [],
+            "queue": []
+          }
+        },
+        {
+          "lifecycle": "foreground"
         }
       ],
       "then": {
-        "events": [],
+        "events": [
+          {
+            "endpoint": "devices",
+            "installation": "<installation 1>",
+            "types": [
+              "app_launched"
+            ]
+          }
+        ],
         "queue": []
       }
     },
@@ -108,7 +188,7 @@
             "endpoint": "devices",
             "installation": "<installation 1>",
             "types": [
-              "app_opened",
+              "app_launched",
               "permission_granted"
             ]
           }
@@ -159,14 +239,14 @@
             "endpoint": "devices",
             "installation": "<installation 1>",
             "types": [
-              "app_opened"
+              "app_launched"
             ]
           },
           {
             "endpoint": "devices",
             "installation": "<installation 1>",
             "types": [
-              "app_opened",
+              "app_resumed",
               "permission_denied"
             ]
           }
@@ -216,14 +296,14 @@
             "endpoint": "devices",
             "installation": "<installation 1>",
             "types": [
-              "app_opened"
+              "app_launched"
             ]
           },
           {
             "endpoint": "devices",
             "installation": "<installation 1>",
             "types": [
-              "app_opened",
+              "app_resumed",
               "permission_granted"
             ]
           }
@@ -272,7 +352,7 @@
             "endpoint": "devices",
             "installation": "<installation 1>",
             "types": [
-              "app_opened",
+              "app_launched",
               "token_refreshed"
             ]
           }
@@ -311,7 +391,7 @@
             "endpoint": "devices",
             "installation": "<installation 1>",
             "types": [
-              "app_opened"
+              "app_launched"
             ]
           }
         ]
@@ -361,7 +441,7 @@
             "endpoint": "devices",
             "installation": "<installation 1>",
             "types": [
-              "app_opened"
+              "app_launched"
             ]
           },
           {
@@ -425,7 +505,7 @@
             "endpoint": "devices",
             "installation": "<installation 1>",
             "types": [
-              "app_opened"
+              "app_launched"
             ]
           },
           {
@@ -484,7 +564,7 @@
             "endpoint": "devices",
             "installation": "<installation 1>",
             "types": [
-              "app_opened"
+              "app_launched"
             ]
           },
           {
