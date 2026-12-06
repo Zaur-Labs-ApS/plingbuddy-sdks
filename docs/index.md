@@ -13,7 +13,7 @@ It's hosted for you: you create an account and your app's application in the Pli
 | SDK | For | Push provider |
 |---|---|---|
 | [iOS](ios/index.md) (Swift: `PlingBuddySDK` and `PlingBuddyExtension`) | iOS 15 and later | Apple Push Notification service (APNs) |
-| [Android](android/index.md) (Kotlin: `dk.zaur:plingbuddy-android`) | Android 7.0 (API 24) and later | Firebase Cloud Messaging (FCM) |
+| [Android](android/index.md) (Kotlin: `com.plingbuddy:plingbuddy-android`) | Android 7.0 (API 24) and later | Firebase Cloud Messaging (FCM) |
 | [Flutter](flutter/index.md) (plugin `plingbuddy`) | iOS and Android apps built with Flutter | APNs on iOS, FCM on Android |
 
 The Flutter plugin is built on the iOS and Android SDKs, so the three behave the same and use the same names.

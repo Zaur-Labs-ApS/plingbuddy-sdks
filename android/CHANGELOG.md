@@ -2,6 +2,8 @@
 
 Unreleased.
 
+* Published on Maven Central as `com.plingbuddy:plingbuddy-android`; the group was `dk.zaur` before. The Kotlin package stays `dk.zaur.plingbuddy.sdk`.
+* `firebase-messaging` is an `api` dependency, since `PlingBuddyMessaging.handleMessage` takes its `RemoteMessage`.
 * The app coming to the foreground is reported as `app_launched` the first time in the process, also after a launch in the background, and as `app_resumed` after that, instead of `app_opened`.
 
 ## 1.0.0

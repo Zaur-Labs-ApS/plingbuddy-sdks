@@ -38,7 +38,9 @@ All from `android/`.
 
 ## Layout
 
-- `plingbuddy-android/`: the library, artifact `dk.zaur:plingbuddy-android`, namespace and package `dk.zaur.plingbuddy.sdk`. The group and the project name are what the Flutter example's composite build substitutes by.
+- `plingbuddy-android/`: the library, artifact `com.plingbuddy:plingbuddy-android` on Maven Central, namespace and package `dk.zaur.plingbuddy.sdk` (the group changed in 1.1.0, the package didn't). The group and the project name are what the Flutter example's composite build substitutes by.
+    - Publishing is the Vanniktech plugin's `mavenPublishing` block: POM, sources and javadoc jars, signing (`signAllPublications`, so an unsigned publish fails, `publishToMavenLocal` too) and the Central Portal upload. Its 0.36+ needs Android Gradle Plugin 8.13, so it stays on 0.35.0 until AGP is bumped with the Flutter example's.
+    - A type from a dependency in a public signature makes it `api`, not `implementation`, so it's on the app's compile classpath from Maven Central: `firebase-messaging`, for `PlingBuddyMessaging.handleMessage(context, RemoteMessage)`. The composite build doesn't show a missing one.
 - `example/`: a minimal app on plain Android views.
 
 ## Architecture

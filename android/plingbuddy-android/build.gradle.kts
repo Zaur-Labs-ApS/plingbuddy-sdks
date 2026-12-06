@@ -3,11 +3,12 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.android")
+    id("com.vanniktech.maven.publish")
 }
 
 // Composite builds substitute dependencies by group and project name, so the
-// Flutter example's dependency on dk.zaur:plingbuddy-android resolves to this module.
-group = "dk.zaur"
+// Flutter example's dependency on com.plingbuddy:plingbuddy-android resolves to this module.
+group = "com.plingbuddy"
 version = "1.1.0"
 
 // The conformance scenarios both native SDKs run; a changed scenario reruns the tests.
@@ -52,7 +53,8 @@ kotlin {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
-    implementation("com.google.firebase:firebase-messaging:25.0.1")
+    // `api`: PlingBuddyMessaging.handleMessage takes Firebase's RemoteMessage.
+    api("com.google.firebase:firebase-messaging:25.0.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("androidx.lifecycle:lifecycle-process:2.8.7")
 
@@ -67,4 +69,37 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:rules:1.6.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
+}
+
+// Published to Maven Central by .github/workflows/release.yml. The credentials
+// and the signing key come from ORG_GRADLE_PROJECT_* environment variables.
+mavenPublishing {
+    publishToMavenCentral(automaticRelease = true)
+    signAllPublications()
+    coordinates(group.toString(), "plingbuddy-android", version.toString())
+
+    pom {
+        name.set("PlingBuddy Android SDK")
+        description.set("Registers an Android app's devices with PlingBuddy, the hosted notification service, keeps them in sync, shows its notifications and reports notification events.")
+        url.set("https://docs.plingbuddy.com/")
+        licenses {
+            license {
+                name.set("MIT License")
+                url.set("https://opensource.org/licenses/MIT")
+                distribution.set("repo")
+            }
+        }
+        developers {
+            developer {
+                id.set("zaur-labs")
+                name.set("Zaur Labs ApS")
+                url.set("https://github.com/Zaur-Labs-ApS")
+            }
+        }
+        scm {
+            url.set("https://github.com/Zaur-Labs-ApS/plingbuddy-sdks")
+            connection.set("scm:git:https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git")
+            developerConnection.set("scm:git:ssh://git@github.com/Zaur-Labs-ApS/plingbuddy-sdks.git")
+        }
+    }
 }

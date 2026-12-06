@@ -26,6 +26,6 @@ plugins {
 
 include(":app")
 
-// The PlingBuddy Android SDK the plugin depends on (dk.zaur:plingbuddy-android),
+// The PlingBuddy Android SDK the plugin depends on (com.plingbuddy:plingbuddy-android),
 // built from this repository: Gradle substitutes it by group and project name.
 includeBuild("../../../android")

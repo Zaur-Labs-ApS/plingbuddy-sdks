@@ -4,7 +4,7 @@ Client SDKs for PlingBuddy, the hosted notification service. They register a dev
 
 | SDK | Path | Platforms |
 |---|---|---|
-| PlingBuddy Android SDK (Kotlin, `dk.zaur:plingbuddy-android`) | [`android`](android) | Android 7.0+ (FCM) |
+| PlingBuddy Android SDK (Kotlin, `com.plingbuddy:plingbuddy-android`) | [`android`](android) | Android 7.0+ (FCM) |
 | PlingBuddy iOS SDK (Swift, `PlingBuddySDK` and `PlingBuddyExtension`) | [`ios`](ios), with the Swift package's manifest at the root | iOS 15+ (APNs) |
 | PlingBuddy Flutter SDK (plugin `plingbuddy`), built on the two above | [`flutter`](flutter) | iOS, Android |
 

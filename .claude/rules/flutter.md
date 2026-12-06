@@ -68,7 +68,7 @@ cd example && flutter run \
 ## Wiring to the native SDKs
 
 The SDKs aren't published yet, and a podspec can't depend on a path nor a plugin's Gradle file include a project, so the host app wires them in; the example does:
-- **Android:** the plugin depends on `dk.zaur:plingbuddy-android` (`api`, so apps can call `PlingBuddyMessaging.handleMessage`). `example/android/settings.gradle.kts` does `includeBuild("../../../android")`, which substitutes it by group and project name. The SDK's manifest brings the permissions, the messaging service, the permission activity and the dismiss receiver; the plugin's manifest is empty.
+- **Android:** the plugin depends on `com.plingbuddy:plingbuddy-android` (`api`, so apps can call `PlingBuddyMessaging.handleMessage`). `example/android/settings.gradle.kts` does `includeBuild("../../../android")`, which substitutes it by group and project name. The SDK's manifest brings the permissions, the messaging service, the permission activity and the dismiss receiver; the plugin's manifest is empty.
 - **iOS:** the plugin's podspec depends on `PlingBuddySDK`, and the example's Podfile adds `PlingBuddySDK` and `PlingBuddyExtension` with `:path => '../../../ios'`, the extension pod also in the `NotificationService` block, outside `Runner`, so the extension never links Flutter.
 - **CocoaPods only** until the release project: a local Swift package's identity is its folder name, which differs per worktree, and Flutter reaches plugins through symlinks. The release project brings SPM back with the root package by URL. The plugin's sources stay in SPM's layout (`flutter/ios/plingbuddy/Sources/plingbuddy/`) for that.
 - The SDK pods ship the privacy manifests; the plugin collects nothing itself and has none.
