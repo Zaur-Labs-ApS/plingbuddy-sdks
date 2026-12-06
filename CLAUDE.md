@@ -132,6 +132,17 @@ The Flutter and Android jobs can run locally with [act](https://github.com/nekto
 - `act` only uses the local files for `actions/checkout`. `useblacksmith/checkout` really fetches the commit from GitHub, which fails for commits that aren't pushed ("not our ref").
 - For those, copy the tracked and new files somewhere else (`git ls-files -co --exclude-standard -z | rsync -a --from0 --files-from=- ./ <copy>/`) and run `act workflow_dispatch -j <job> --bind` there, with `--local-repository useblacksmith/checkout@<pinned sha>=<dir>` pointing at a local action whose one step does nothing. `--bind` mounts the copy as the workspace, so the container's builds can't overwrite this checkout's `local.properties` or build output. The iOS job can't run under act. `actionlint` checks the workflow file; it doesn't know the `blacksmith-*` labels, so run it with `-ignore 'label "blacksmith-.*" is unknown'`.
 
+## Releases
+
+`.github/workflows/release.yml` publishes a release when its tag (`1.2.0`, no `v`) is pushed; `docs.yml` publishes its docs on the same tag. Every SDK has the release's version.
+- **Check:** the tag must be on `main`, and `.github/scripts/check_release.py <version>` must pass: every file naming the version names this one (the Gradle `version`, the Flutter plugin's Maven dependency, the three podspecs, the plugin's `Package.swift` `exact:`, the pubspec), and each changelog has a section for it starting `Released YYYY-MM-DD.` Run it locally before tagging. A release bumps all of those and dates the changelogs in its pull request.
+- **Tests:** the whole `unittests.yml`, called with `workflow_call`, on the tagged commit.
+- **Maven Central** (environment `release`, secrets `MAVEN_CENTRAL_USERNAME`/`MAVEN_CENTRAL_PASSWORD`, a Central Portal user token, and `SIGNING_KEY`/`SIGNING_KEY_PASSWORD`, an ASCII-armoured GPG key): `publishAndReleaseToMavenCentral`, then waits until `repo1.maven.org` serves the POM, because the Flutter plugin depends on it. Its jobs restore no cache, so nothing a pull request's run wrote reaches the job with the secrets.
+- **pub.dev** (environment `pub.dev`, `id-token: write`): automated publishing exchanges GitHub's OIDC token, so there's no stored pub.dev credential; the package's admin page allows this repository's tags matching `{{version}}` in that environment. pub.dev takes a package's first version only by hand, so 1.1.0 was published with `flutter pub publish` from `flutter/`, and the job skips with a warning while the package doesn't exist.
+- **iOS** uploads nothing: Swift Package Manager and the root podspecs' `:git` source read the tag.
+- **GitHub release**, with the changelogs' sections as notes, last.
+- Each publish step skips a version that's already out, so a failed run is re-run, never retagged. Tags can't be moved or deleted (a ruleset) and a published release can't change (immutable releases), so a broken release is fixed with a new patch version.
+
 ## Claude Code settings
 
 `.claude/settings.json` enables the Bash sandbox and has no hooks. Its network proxy refuses SSH to GitHub, so `git push` has to run outside the sandbox.

@@ -1,0 +1,196 @@
+name: Release
+
+# Publishes a release when its tag (1.2.0, no `v`) is pushed. The SDKs share
+# one version:
+# - iOS: Swift Package Manager and the root podspecs' `:git` source read the
+#   tag itself, so nothing is uploaded;
+# - Android: com.plingbuddy:plingbuddy-android to Maven Central;
+# - Flutter: plingbuddy to pub.dev, with GitHub's OIDC token, once Maven
+#   Central serves the Android SDK it depends on;
+# - then the GitHub release, with the changelogs' sections as its notes.
+# docs.yml publishes the version's docs on the same tag.
+#
+# Tags and published releases are immutable (a ruleset and the repository's
+# immutable releases), so a version always means the same code. Each publish
+# step skips a version that's already out, so a failed run is re-run, never
+# retagged.
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+# One run per tag, never cancelled: a cancelled run can leave a version on
+# Maven Central without its Flutter release.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: 3.41.7
+  VERSION: ${{ github.ref_name }}
+
+jobs:
+  check:
+    name: Check
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
+    steps:
+      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1.8.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A release is made from main, where its pull request was reviewed.
+      - name: Check that the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$VERSION isn't on main."
+            exit 1
+          fi
+
+      - name: Check the versions and changelogs
+        run: python3 .github/scripts/check_release.py "$VERSION"
+
+  tests:
+    name: Tests
+    needs: check
+    uses: ./.github/workflows/unittests.yml
+
+  maven-central:
+    name: Maven Central
+    needs: tests
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    # The wait for Maven Central to serve the release can take half an hour.
+    timeout-minutes: 75
+    environment: release
+    steps:
+      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1.8.1
+        with:
+          persist-credentials: false
+
+      - name: Check whether Maven Central has the version
+        id: existing
+        run: |
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            "https://repo1.maven.org/maven2/com/plingbuddy/plingbuddy-android/$VERSION/plingbuddy-android-$VERSION.pom")
+          echo "Maven Central answers $status."
+          echo "published=$([ "$status" = 200 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        if: steps.existing.outputs.published != 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        if: steps.existing.outputs.published != 'true'
+
+      # Uploads, signed, and releases once the Central Portal has validated it.
+      - name: Publish
+        if: steps.existing.outputs.published != 'true'
+        working-directory: android
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./gradlew :plingbuddy-android:publishAndReleaseToMavenCentral --no-configuration-cache
+
+      # The Flutter plugin depends on it, so pub.dev waits until apps can
+      # download it.
+      - name: Wait until Maven Central serves it
+        run: |
+          url="https://repo1.maven.org/maven2/com/plingbuddy/plingbuddy-android/$VERSION/plingbuddy-android-$VERSION.pom"
+          for _ in $(seq 1 60); do
+            if [ "$(curl --silent --output /dev/null --write-out '%{http_code}' "$url")" = 200 ]; then
+              echo "Maven Central serves $VERSION."
+              exit 0
+            fi
+            sleep 60
+          done
+          echo "::error::Maven Central didn't serve $VERSION within an hour. Re-run this job."
+          exit 1
+
+  pub-dev:
+    name: pub.dev
+    needs: maven-central
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 15
+    environment: pub.dev
+    permissions:
+      contents: read
+      # pub.dev's automated publishing trusts GitHub's OIDC token for this
+      # repository's tags; there's no stored pub.dev credential.
+      id-token: write
+    defaults:
+      run:
+        working-directory: flutter
+    steps:
+      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1.8.1
+        with:
+          persist-credentials: false
+
+      # pub.dev takes a package's first version only from its owner's own
+      # machine, so that one is published by hand; automated publishing is
+      # set up on the package afterwards.
+      - name: Check whether pub.dev has the version
+        id: existing
+        run: |
+          status=$(curl --silent --output "$RUNNER_TEMP/package.json" --write-out '%{http_code}' "https://pub.dev/api/packages/plingbuddy")
+          if [ "$status" = 404 ]; then
+            echo "::warning::plingbuddy isn't on pub.dev yet. Publish $VERSION by hand with flutter pub publish, then set up automated publishing."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          elif [ "$status" != 200 ]; then
+            echo "::error::pub.dev answered $status. Re-run this job."
+            exit 1
+          fi
+          versions=$(python3 -c 'import json, sys; print(" ".join(item["version"] for item in json.load(open(sys.argv[1]))["versions"]))' "$RUNNER_TEMP/package.json")
+          if [[ " $versions " == *" $VERSION "* ]]; then
+            echo "pub.dev has $VERSION already."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Exchanges the OIDC token for a temporary pub.dev token.
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        if: steps.existing.outputs.publish == 'true'
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        if: steps.existing.outputs.publish == 'true'
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+
+      - name: Publish
+        if: steps.existing.outputs.publish == 'true'
+        run: flutter pub publish --force
+
+  github-release:
+    name: GitHub release
+    needs: pub-dev
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1.8.1
+        with:
+          persist-credentials: false
+
+      - name: Write the release notes
+        run: python3 .github/scripts/check_release.py "$VERSION" --notes "$RUNNER_TEMP/notes.md"
+
+      # Published at once: with immutable releases on, that locks the tag.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$VERSION" > /dev/null 2>&1; then
+            echo "The release exists already."
+          else
+            gh release create "$VERSION" --verify-tag --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

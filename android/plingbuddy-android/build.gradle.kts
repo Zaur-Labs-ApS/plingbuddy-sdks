@@ -71,10 +71,12 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
 
-// Published to Maven Central by .github/workflows/release.yml. The credentials
-// and the signing key come from ORG_GRADLE_PROJECT_* environment variables.
+// Published to Maven Central by .github/workflows/release.yml with
+// publishAndReleaseToMavenCentral. publishToMavenCentral only uploads, leaving
+// the release to the Central Portal, since a release can't be taken back. The
+// credentials and the signing key come from ORG_GRADLE_PROJECT_* variables.
 mavenPublishing {
-    publishToMavenCentral(automaticRelease = true)
+    publishToMavenCentral()
     signAllPublications()
     coordinates(group.toString(), "plingbuddy-android", version.toString())
 
