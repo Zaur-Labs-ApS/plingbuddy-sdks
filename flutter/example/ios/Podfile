@@ -27,9 +27,10 @@ require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelpe
 
 flutter_ios_podfile_setup
 
-# The PlingBuddy iOS SDK isn't published yet; the plugin's pod depends on it,
-# so the app adds it from this repository.
-plingbuddy_sdk_path = '../../../ios'
+# The plugin's pod depends on the PlingBuddy iOS SDK, which isn't on CocoaPods
+# trunk; apps add it with :git, the example from this repository's root, where
+# its podspecs are.
+plingbuddy_sdk_path = '../../..'
 
 target 'Runner' do
   use_frameworks!

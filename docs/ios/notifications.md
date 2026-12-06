@@ -61,7 +61,7 @@ A Notification Service Extension is a small separate program in your app that iO
     ```ruby title="Ruby (Podfile)"
     target 'NotificationService' do
       use_frameworks!
-      pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks/ios'
+      pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks'
     end
     ```
 

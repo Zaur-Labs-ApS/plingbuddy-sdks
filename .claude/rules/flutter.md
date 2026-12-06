@@ -67,10 +67,10 @@ cd example && flutter run \
 
 ## Wiring to the native SDKs
 
-The SDKs aren't published yet, and a podspec can't depend on a path nor a plugin's Gradle file include a project, so the host app wires them in; the example does:
+Apps get the Android SDK from Maven Central and the iOS SDK through the plugin's `Package.swift` (by URL) or, with CocoaPods, two `:git` pods in their Podfile, since trunk takes no new pods. The example wires in this repository's SDKs instead, so a branch is tested with its own SDKs:
 - **Android:** the plugin depends on `com.plingbuddy:plingbuddy-android` (`api`, so apps can call `PlingBuddyMessaging.handleMessage`). `example/android/settings.gradle.kts` does `includeBuild("../../../android")`, which substitutes it by group and project name. The SDK's manifest brings the permissions, the messaging service, the permission activity and the dismiss receiver; the plugin's manifest is empty.
-- **iOS:** the plugin's podspec depends on `PlingBuddySDK`, and the example's Podfile adds `PlingBuddySDK` and `PlingBuddyExtension` with `:path => '../../../ios'`, the extension pod also in the `NotificationService` block, outside `Runner`, so the extension never links Flutter.
-- **CocoaPods only** until the release project: a local Swift package's identity is its folder name, which differs per worktree, and Flutter reaches plugins through symlinks. The release project brings SPM back with the root package by URL. The plugin's sources stay in SPM's layout (`flutter/ios/plingbuddy/Sources/plingbuddy/`) for that.
+- **iOS:** the plugin's podspec depends on `PlingBuddySDK`, at the plugin's version, and the example's Podfile adds `PlingBuddySDK` and `PlingBuddyExtension` with `:path => '../../..'` (the repository root, where the podspecs are), the extension pod also in the `NotificationService` block, outside `Runner`, so the extension never links Flutter.
+- **SPM:** `ios/plingbuddy/Package.swift` depends on the root package by URL, `exact:` the plugin's version (bump it with the release), with the product's package named by the URL's identity, `plingbuddy-sdks`. The example and CI stay on CocoaPods (Flutter 3.41 has SPM off by default), since a local package's identity is its folder name, which differs per worktree, and a URL would build the published SDK, not the branch's. To build the SPM path, copy the repository to a folder named `plingbuddy-sdks`, point the copy's `Package.swift` at it with an absolute `.package(path:)` (Flutter reaches plugins through symlinks), set `flutter: config: enable-swift-package-manager: true` in the copy's example pubspec, drop the `Runner` SDK pods, and build with `xcodebuild`.
 - The SDK pods ship the privacy manifests; the plugin collects nothing itself and has none.
 
 ## Architecture

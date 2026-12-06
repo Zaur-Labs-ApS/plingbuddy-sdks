@@ -129,7 +129,7 @@ A Flutter plugin can't add an extension to your app, so you add it in Xcode. The
     target 'NotificationService' do
       use_frameworks!
 
-      pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks/ios'
+      pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks'
     end
     ```
 

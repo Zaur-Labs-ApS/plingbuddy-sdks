@@ -3,7 +3,7 @@ name: Unittests
 # Every change starts the workflow, because Flutter, Android and iOS are
 # required checks and a workflow skipped by a `paths` filter never reports
 # them. The changes job decides whether the tests are needed: only the SDKs'
-# code (flutter/, android/, ios/, Package.swift), the specs and conformance
+# code (flutter/, android/, ios/, Package.swift and the podspecs), the specs and conformance
 # scenarios they run (spec/) or this workflow can change their outcome. A
 # skipped job counts as passed.
 on:
@@ -79,7 +79,8 @@ jobs:
             flutter ':(exclude)flutter/*.md' \
             android ':(exclude)android/*.md' \
             ios ':(exclude)ios/*.md' \
-            Package.swift spec .github/workflows/unittests.yml; then
+            Package.swift PlingBuddySDK.podspec PlingBuddyExtension.podspec \
+            spec .github/workflows/unittests.yml; then
             echo "Nothing that can affect the tests changed, so they're skipped."
             echo "tests=false" >> "$GITHUB_OUTPUT"
           else
@@ -239,7 +240,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             APPLICATION_EXTENSION_API_ONLY=YES
 
-      # Runs pod install, which takes the SDK pods from ios/, and generates the
+      # Runs pod install, which takes the SDK pods from the repository root, and generates the
       # Flutter config Xcode needs.
       - name: Generate iOS project config
         working-directory: flutter/example

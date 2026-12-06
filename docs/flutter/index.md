@@ -40,8 +40,8 @@ includeBuild("path/to/plingbuddy-sdks/android")
 
 ```ruby title="Ruby (Podfile)"
 # ios/Podfile, inside target 'Runner'
-pod 'PlingBuddySDK', :path => 'path/to/plingbuddy-sdks/ios'
-pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks/ios'
+pod 'PlingBuddySDK', :path => 'path/to/plingbuddy-sdks'
+pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks'
 ```
 
 Paths in `settings.gradle.kts` are relative to `android/`, and in the Podfile to `ios/`. The iOS side is CocoaPods only for now; Swift Package Manager comes back once the SDKs are published.

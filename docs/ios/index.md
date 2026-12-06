@@ -22,8 +22,8 @@ The SDK isn't published yet, so the app builds it from a checkout of the `plingb
 ```ruby title="Ruby (Podfile)"
 target 'MyApp' do
   use_frameworks!
-  pod 'PlingBuddySDK', :path => 'path/to/plingbuddy-sdks/ios'
-  pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks/ios'
+  pod 'PlingBuddySDK', :path => 'path/to/plingbuddy-sdks'
+  pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks'
 end
 ```
 

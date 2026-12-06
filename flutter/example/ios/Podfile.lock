@@ -4,17 +4,17 @@ PODS:
     - Flutter
   - plingbuddy (1.1.0):
     - Flutter
-    - PlingBuddySDK
+    - PlingBuddySDK (= 1.1.0)
   - PlingBuddyExtension (1.1.0)
   - PlingBuddySDK (1.1.0):
-    - PlingBuddyExtension
+    - PlingBuddyExtension (= 1.1.0)
 
 DEPENDENCIES:
   - Flutter (from `Flutter`)
   - integration_test (from `.symlinks/plugins/integration_test/ios`)
   - plingbuddy (from `.symlinks/plugins/plingbuddy/ios`)
-  - PlingBuddyExtension (from `../../../ios`)
-  - PlingBuddySDK (from `../../../ios`)
+  - PlingBuddyExtension (from `../../..`)
+  - PlingBuddySDK (from `../../..`)
 
 EXTERNAL SOURCES:
   Flutter:
@@ -24,17 +24,17 @@ EXTERNAL SOURCES:
   plingbuddy:
     :path: ".symlinks/plugins/plingbuddy/ios"
   PlingBuddyExtension:
-    :path: "../../../ios"
+    :path: "../../.."
   PlingBuddySDK:
-    :path: "../../../ios"
+    :path: "../../.."
 
 SPEC CHECKSUMS:
   Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
   integration_test: 4a889634ef21a45d28d50d622cf412dc6d9f586e
-  plingbuddy: 340c619634e3f6349c04dfdf5d4585df65c74e8d
-  PlingBuddyExtension: c8524e2499d94e666f07cd6af015020c6be3e3e1
-  PlingBuddySDK: 83f9a9fb0b8adfa3d15e1d4fb78bb52b79a157d9
+  plingbuddy: 5fec2f2a0571cab16f376955b7ac473d90ce6c1a
+  PlingBuddyExtension: 40d7dbbb9fd4e26fc99b5d6e4fb0fd25e46009a8
+  PlingBuddySDK: f0cee72963ac162c307cf93d76a54ee842ee9c1c
 
-PODFILE CHECKSUM: 73361f612244f306b6d688c55209c0f7e1623b4b
+PODFILE CHECKSUM: c58364b908543caa33dbfe8e736c7d89eed17347
 
 COCOAPODS: 1.16.2

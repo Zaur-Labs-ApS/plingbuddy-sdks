@@ -17,10 +17,11 @@ service.
   s.source           = { :path => '.' }
   s.source_files     = 'plingbuddy/Sources/plingbuddy/**/*.swift'
   s.dependency 'Flutter'
-  # The SDK isn't published yet, so the host app's Podfile adds it with a
-  # path, as the example's does. It ships the privacy manifests: the plugin
-  # itself collects nothing.
-  s.dependency 'PlingBuddySDK'
+  # Not on CocoaPods trunk, which takes no new pods: the host app's Podfile adds
+  # it with :git and the release's tag (the example with a path). The same
+  # version as the plugin, which is only tested with it. It ships the privacy
+  # manifests: the plugin itself collects nothing.
+  s.dependency 'PlingBuddySDK', s.version.to_s
   s.platform = :ios, '15.0'
 
   # Flutter.framework does not contain a i386 slice.

@@ -6,9 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Client SDKs for PlingBuddy, the notification service hosted by Zaur Labs, one directory per platform or framework. `README.md` is the overview and `LICENSE` is MIT (Zaur Labs ApS).
 
-The brain lives in the native SDKs (`docs/internal/design/native-brain.md`): `spec/` holds the shared API, bridge and event queue specs and the conformance scenarios, `android/` the Android SDK, and `ios/` the iOS SDK, whose Swift package manifest is the root `Package.swift` (each with a short `README.md` pointing to the docs site, and its Claude Code guidance in `.claude/rules/android.md` and `.claude/rules/ios.md`). `flutter/` is the PlingBuddy Flutter SDK, the Flutter plugin `plingbuddy`, a translation layer over them:
+The brain lives in the native SDKs (`docs/internal/design/native-brain.md`): `spec/` holds the shared API, bridge and event queue specs and the conformance scenarios, `android/` the Android SDK, and `ios/` the iOS SDK, whose Swift package manifest is the root `Package.swift` and whose podspecs (`PlingBuddySDK.podspec`, `PlingBuddyExtension.podspec`) are at the root too, because CocoaPods' `:git` finds podspecs only there (each with a short `README.md` pointing to the docs site, and its Claude Code guidance in `.claude/rules/android.md` and `.claude/rules/ios.md`). `flutter/` is the PlingBuddy Flutter SDK, the Flutter plugin `plingbuddy`, a translation layer over them:
 - Dart in `lib/` (public API in `plingbuddy.dart`, types in `lib/src/`), forwarding each call to the native `Bridge`.
-- The channel to the Android SDK in `android/`, and to the iOS SDK in `ios/` (CocoaPods only for now; the plugin's sources stay in SPM's layout, `ios/plingbuddy/Sources/plingbuddy/`).
+- The channel to the Android SDK in `android/`, and to the iOS SDK in `ios/`, built with CocoaPods (`ios/plingbuddy.podspec`) or Swift Package Manager (`ios/plingbuddy/Package.swift`, the SDK by URL).
 - The example app in `example/`, which wires the SDKs in from this repository.
 
 The plugin's commands and architecture are in `.claude/rules/flutter.md`.
@@ -110,14 +110,14 @@ Built in the backend's `src/applications/providers.py`. Every notification carri
 - Android: a check that the conformance scenarios match `spec/conformance/generate_scenarios.py`, then the Android SDK's Robolectric tests (conformance scenarios included) and a build of its example, from `android/`; then the Flutter plugin's tests through the Flutter example's composite build.
 - iOS: on the newest available iOS runtime's first iPhone by name, booted first and with parallel testing off (xcodebuild's own clone of the simulator has hung without booting):
   - the root Swift package's tests (conformance scenarios included), and builds of both products, `PlingBuddyExtension` with `APPLICATION_EXTENSION_API_ONLY`;
-  - the Flutter plugin's `RunnerTests`, built with CocoaPods through the Flutter example, which takes the SDK pods from `ios/`.
+  - the Flutter plugin's `RunnerTests`, built with CocoaPods through the Flutter example, which takes the SDK pods from the repository root.
 
 They run on Blacksmith runners (`blacksmith-*` labels): Ubuntu 24.04 for Changes, Flutter and Android, macOS 26 for iOS.
 
 When it runs:
 - On every pull request to `main`, every push to `main`, and manually (`workflow_dispatch`).
 - Flutter, Android, iOS and CodeRabbit are required checks on `main` (the "Require checks" ruleset). A workflow skipped by a `paths` filter never reports its checks and blocks the PR, so the workflow has no `paths` filter.
-- Instead, `Changes` diffs the PR against its base (a push against `before`) and the test jobs run only when something changed that can affect them: under `flutter/`, `android/` or `ios/` other than Markdown, `Package.swift`, anything under `spec/` (its Markdown is the behaviour the tests check), or the workflow itself. Otherwise they're skipped, which a required check counts as passed.
+- Instead, `Changes` diffs the PR against its base (a push against `before`) and the test jobs run only when something changed that can affect them: under `flutter/`, `android/` or `ios/` other than Markdown, `Package.swift` and the root podspecs, anything under `spec/` (its Markdown is the behaviour the tests check), or the workflow itself. Otherwise they're skipped, which a required check counts as passed.
 - The test jobs also run when there's nothing to compare with (`workflow_dispatch`, a new branch, a lost `before`, act) or when `Changes` itself failed, so a broken check never lets a change through untested. Widen the pathspec in `Changes` (`git diff --quiet`, which matches paths without parsing names) when files outside those start affecting the tests.
 - Accepted trade-off: a run cancelled before the test jobs start leaves them skipped, which the ruleset counts as passed, so a cancelled run can show green checks without tests. Re-run it before merging; don't fix it with a gate job or per-step skips.
 - A new push to a PR cancels that PR's previous run; runs on `main` always finish, each in its own concurrency group. A shared group would let a newly queued run cancel a pending one, and a docs push that skips the tests would then leave the code push before it untested.
@@ -136,7 +136,7 @@ The Flutter and Android jobs can run locally with [act](https://github.com/nekto
 
 `.claude/settings.json` enables the Bash sandbox and has no hooks. Its network proxy refuses SSH to GitHub, so `git push` has to run outside the sandbox.
 
-Each SDK's guidance (commands, architecture, testing patterns, accepted trade-offs) is a rule in `.claude/rules/`, loaded when Claude Code works on matching files through its `paths` frontmatter: `android.md` for `android/**` and `spec/**`, `ios.md` for `ios/**`, `Package.swift` and `spec/**`, `flutter.md` for `flutter/**`. Keep each rule current as its SDK changes, and widen its `paths` when files elsewhere start belonging to it. A path in a rule is relative to its SDK's directory unless it starts with a top-level folder of the repository.
+Each SDK's guidance (commands, architecture, testing patterns, accepted trade-offs) is a rule in `.claude/rules/`, loaded when Claude Code works on matching files through its `paths` frontmatter: `android.md` for `android/**` and `spec/**`, `ios.md` for `ios/**`, `Package.swift`, the root podspecs and `spec/**`, `flutter.md` for `flutter/**`. Keep each rule current as its SDK changes, and widen its `paths` when files elsewhere start belonging to it. A path in a rule is relative to its SDK's directory unless it starts with a top-level folder of the repository.
 
 `AGENTS.md` at the root is for other coding agents, such as Codex, which don't read these files by themselves: it points to this file and to each rule with its paths and a one-line summary. Update its table when a rule is added, renamed or gets other paths.
 
