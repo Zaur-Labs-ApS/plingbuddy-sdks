@@ -2,6 +2,7 @@
 
 Unreleased.
 
+* Published on pub.dev. On Android, the plugin gets the SDK from Maven Central (`com.plingbuddy:plingbuddy-android`), so apps no longer include it from a checkout.
 * iOS: Swift Package Manager support, with the iOS SDK by URL. With CocoaPods, the app adds the SDK's two pods with `:git` and the release's tag. The plugin depends on the SDK at its own version.
 * Built on the 1.1.0 native SDKs, which report the app coming to the foreground as `app_launched` the first time in the process and as `app_resumed` after that, instead of `app_opened`.
 

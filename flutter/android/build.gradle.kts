@@ -76,9 +76,10 @@ android {
 }
 
 dependencies {
-    // The PlingBuddy Android SDK in ../../android. The host app's settings
-    // include that build (includeBuild), which substitutes this dependency;
-    // the example does. `api`, so apps can call the SDK's hooks themselves.
+    // The PlingBuddy Android SDK, from Maven Central at the plugin's version.
+    // The example includes ../../android (includeBuild), which substitutes it,
+    // so a branch is tested with its own SDK. `api`, so apps can call the
+    // SDK's hooks themselves.
     api("com.plingbuddy:plingbuddy-android:1.1.0")
 
     testImplementation("org.jetbrains.kotlin:kotlin-test")
