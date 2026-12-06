@@ -123,13 +123,13 @@ A Flutter plugin can't add an extension to your app, so you add it in Xcode. The
 
 4. **Add an App Group.** In *Signing & Capabilities*, add the *App Groups* capability to **both** the Runner and the extension target, with the same group, for example `group.com.example.myapp`.
 5. **Tell the SDK the group.** Add the key `PlingBuddyAppGroup`, with the group id as its value, to **both** `Runner/Info.plist` and the extension's `Info.plist`. The SDK keeps its state and event queue in the group; an app that adds the group in an update keeps its installation, because the SDK moves its state there.
-6. **Link the helper.** Add the extension target to `ios/Podfile`, outside the `Runner` target so it doesn't get Flutter, then run `flutter build ios --config-only` or `pod install`:
+6. **Link the helper.** With CocoaPods, add the extension target to `ios/Podfile`, outside the `Runner` target so it doesn't get Flutter, at the plugin's version, then run `flutter build ios --config-only` or `pod install`. With Swift Package Manager, add the `PlingBuddyExtension` product of the `plingbuddy-sdks` package, which Flutter has added for the plugin, to the extension target in Xcode instead.
 
     ```ruby title="Ruby (Podfile)"
     target 'NotificationService' do
       use_frameworks!
 
-      pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks'
+      pod 'PlingBuddyExtension', :git => 'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git', :tag => '1.1.0'
     end
     ```
 

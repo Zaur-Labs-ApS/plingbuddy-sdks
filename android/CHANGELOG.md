@@ -1,6 +1,6 @@
 ## 1.1.0
 
-Unreleased.
+Released 2026-12-06.
 
 * Published on Maven Central as `com.plingbuddy:plingbuddy-android`; the group was `dk.zaur` before. The Kotlin package stays `dk.zaur.plingbuddy.sdk`.
 * `firebase-messaging` is an `api` dependency, since `PlingBuddyMessaging.handleMessage` takes its `RemoteMessage`.

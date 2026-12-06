@@ -1,6 +1,6 @@
 ## 1.1.0
 
-Unreleased.
+Released 2026-12-06.
 
 * Published on pub.dev. On Android, the plugin gets the SDK from Maven Central (`com.plingbuddy:plingbuddy-android`), so apps no longer include it from a checkout.
 * iOS: Swift Package Manager support, with the iOS SDK by URL. With CocoaPods, the app adds the SDK's two pods with `:git` and the release's tag. The plugin depends on the SDK at its own version.

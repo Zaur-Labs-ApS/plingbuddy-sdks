@@ -1,6 +1,6 @@
 ## 1.1.0
 
-Unreleased.
+Released 2026-12-06.
 
 * The podspecs moved to the repository root, so CocoaPods apps can add both pods with `:git` and the release's tag (trunk takes no new pods). `PlingBuddySDK` depends on `PlingBuddyExtension` at its own version.
 * The app coming to the foreground is reported as `app_launched` the first time in the process, also after a launch in the background, and as `app_resumed` after that, instead of `app_opened`.

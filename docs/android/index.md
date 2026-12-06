@@ -12,17 +12,15 @@ Before you install it, create your app's application in the PlingBuddy dashboard
 
 ## Install
 
-The SDK isn't published yet, so the app builds it from a checkout of the `plingbuddy-sdks` repository. Include its `android/` directory as a composite build and depend on `com.plingbuddy:plingbuddy-android`:
+The SDK is on Maven Central as `com.plingbuddy:plingbuddy-android`. Add it to the app module:
 
-```kotlin title="Kotlin"
-// settings.gradle.kts
-includeBuild("path/to/plingbuddy-sdks/android")
-
-// app/build.gradle.kts
+```kotlin title="Kotlin (app/build.gradle.kts)"
 dependencies {
-    implementation("com.plingbuddy:plingbuddy-android")
+    implementation("com.plingbuddy:plingbuddy-android:1.1.0")
 }
 ```
+
+New Android projects list `mavenCentral()` among their repositories already; if yours doesn't, add it to `dependencyResolutionManagement` in `settings.gradle.kts`. The SDK brings `firebase-messaging` with it.
 
 The SDK's manifest declares `INTERNET` and `POST_NOTIFICATIONS`, so the app needs no permission entries of its own.
 

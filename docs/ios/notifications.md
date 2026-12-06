@@ -56,12 +56,12 @@ A Notification Service Extension is a small separate program in your app that iO
 1. **Add the target:** *File → New → Target… → Notification Service Extension*, with a deployment target of iOS 15 or later.
 2. **Add an App Group:** add the *App Groups* capability to **both** the app and the extension, with the same group, for example `group.com.example.myapp`.
 3. **Tell the SDK the group:** add the key `PlingBuddyAppGroup`, with the group id as its value, to **both** targets' `Info.plist`. The SDK keeps its state file and event queue in the group, named after the app's bundle id. An app that adds the group in an update keeps its installation: the SDK moves its state into the group.
-4. **Link the helper:** give the extension target `pod 'PlingBuddyExtension'` in the Podfile, outside the app's target, or the `PlingBuddyExtension` package product.
+4. **Link the helper:** with Swift Package Manager, add the `PlingBuddyExtension` product of the same package to the extension target. With CocoaPods, give the extension target its own block in the Podfile, outside the app's target:
 
     ```ruby title="Ruby (Podfile)"
     target 'NotificationService' do
       use_frameworks!
-      pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks'
+      pod 'PlingBuddyExtension', :git => 'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git', :tag => '1.1.0'
     end
     ```
 

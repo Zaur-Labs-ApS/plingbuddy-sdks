@@ -29,6 +29,12 @@ VERSION_SOURCES = [
     ("flutter/ios/plingbuddy.podspec", r"^\s*s\.version\s*=\s*'([^']+)'"),
     ("flutter/ios/plingbuddy/Package.swift", r'plingbuddy-sdks\.git", exact: "([^"]+)"'),
     ("flutter/pubspec.yaml", r"^version: (\S+)$"),
+    # The install steps in the docs.
+    ("docs/ios/index.md", r"(?:from: \"|:tag => ')([^\"']+)"),
+    ("docs/ios/notifications.md", r":tag => '([^']+)'"),
+    ("docs/android/index.md", r'"com\.plingbuddy:plingbuddy-android:([^"]+)"'),
+    ("docs/flutter/index.md", r":tag => '([^']+)'"),
+    ("docs/flutter/ios-setup.md", r":tag => '([^']+)'"),
 ]
 
 CHANGELOGS = [
@@ -39,12 +45,12 @@ CHANGELOGS = [
 
 
 def version_problems(version):
-    """Return a message for every file that doesn't name the version."""
+    """Return a message for every file that doesn't name the version wherever it names one."""
     problems = []
     for relative_path, pattern in VERSION_SOURCES:
         text = (ROOT / relative_path).read_text()
         found = re.findall(pattern, text, flags=re.MULTILINE)
-        if found != [version]:
+        if not found or set(found) != {version}:
             problems.append(f"{relative_path}: expected {version}, found {found or 'nothing'}")
     return problems
 
