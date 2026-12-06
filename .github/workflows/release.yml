@@ -42,13 +42,20 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # A release is made from main, where its pull request was reviewed.
-      - name: Check that the tag is on main
+      # A release is made from a reviewed branch: main, or its own line's
+      # release branch (release-1.1 for 1.1.x) for a patch to an older line.
+      # Both are protected by rulesets. A tag elsewhere can't be moved, so it
+      # stays unreleased.
+      - name: Check that the tag is on main or its release branch
         run: |
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::$VERSION isn't on main."
-            exit 1
-          fi
+          for branch in origin/main "origin/release-${VERSION%.*}"; do
+            if git rev-parse --verify --quiet "$branch" > /dev/null && git merge-base --is-ancestor "$GITHUB_SHA" "$branch"; then
+              echo "$VERSION is on $branch."
+              exit 0
+            fi
+          done
+          echo "::error::$VERSION isn't on main or release-${VERSION%.*}."
+          exit 1
 
       - name: Check the versions and changelogs
         run: python3 .github/scripts/check_release.py "$VERSION"
@@ -62,21 +69,36 @@ jobs:
     name: Maven Central
     needs: tests
     runs-on: blacksmith-4vcpu-ubuntu-2404
-    # The wait for Maven Central to serve the release can take half an hour.
-    timeout-minutes: 75
+    # The Gradle task waits for the Portal's validation and publishing, which
+    # can take tens of minutes.
+    timeout-minutes: 90
     environment: release
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1.8.1
         with:
           persist-credentials: false
 
+      # The Central Portal, not repo1.maven.org, which serves a release up to
+      # an hour later: a second upload of a version is refused. It says
+      # published only once the deployment is: while the Portal shows it as
+      # PUBLISHING, a re-run uploads again and fails harmlessly, so wait for
+      # PUBLISHED before re-running.
       - name: Check whether Maven Central has the version
         id: existing
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
         run: |
-          status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
-            "https://repo1.maven.org/maven2/com/plingbuddy/plingbuddy-android/$VERSION/plingbuddy-android-$VERSION.pom")
-          echo "Maven Central answers $status."
-          echo "published=$([ "$status" = 200 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          token=$(printf '%s:%s' "$MAVEN_CENTRAL_USERNAME" "$MAVEN_CENTRAL_PASSWORD" | base64 -w0)
+          published=$(curl --silent --show-error --fail --header "Authorization: Bearer $token" \
+            "https://central.sonatype.com/api/v1/publisher/published?namespace=com.plingbuddy&name=plingbuddy-android&version=$VERSION" \
+            | python3 -c 'import json, sys; print("true" if json.load(sys.stdin)["published"] else "false")')
+          echo "The Central Portal has $VERSION published: $published."
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+
+      # The wrapper jar runs with the signing key, so it must be Gradle's own.
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        if: steps.existing.outputs.published != 'true'
 
       - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         if: steps.existing.outputs.published != 'true'
@@ -98,8 +120,15 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: ./gradlew :plingbuddy-android:publishAndReleaseToMavenCentral --no-configuration-cache
 
-      # The Flutter plugin depends on it, so pub.dev waits until apps can
-      # download it.
+  # A job of its own, so re-running it after a timeout only waits again. The
+  # Flutter plugin depends on the release, so pub.dev waits until apps can
+  # download it.
+  maven-central-sync:
+    name: Maven Central sync
+    needs: maven-central
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 65
+    steps:
       - name: Wait until Maven Central serves it
         run: |
           url="https://repo1.maven.org/maven2/com/plingbuddy/plingbuddy-android/$VERSION/plingbuddy-android-$VERSION.pom"
@@ -115,7 +144,7 @@ jobs:
 
   pub-dev:
     name: pub.dev
-    needs: maven-central
+    needs: maven-central-sync
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 15
     environment: pub.dev

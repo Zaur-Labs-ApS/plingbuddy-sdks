@@ -29,6 +29,8 @@ VERSION_SOURCES = [
     ("flutter/ios/plingbuddy.podspec", r"^\s*s\.version\s*=\s*'([^']+)'"),
     ("flutter/ios/plingbuddy/Package.swift", r'plingbuddy-sdks\.git", exact: "([^"]+)"'),
     ("flutter/pubspec.yaml", r"^version: (\S+)$"),
+    # Where the published Flutter example gets the iOS SDK without this repository.
+    ("flutter/example/ios/Podfile", r":tag => '([^']+)'"),
     # The install steps in the docs.
     ("docs/ios/index.md", r"(?:from: \"|:tag => ')([^\"']+)"),
     ("docs/ios/notifications.md", r":tag => '([^']+)'"),

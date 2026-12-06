@@ -28,15 +28,22 @@ require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelpe
 flutter_ios_podfile_setup
 
 # The plugin's pod depends on the PlingBuddy iOS SDK, which isn't on CocoaPods
-# trunk; apps add it with :git, the example from this repository's root, where
-# its podspecs are.
+# trunk; apps add it with :git and the release's tag, the example from this
+# repository's root, where its podspecs are. A copy from pub.dev has no
+# repository around it and uses the tag.
 plingbuddy_sdk_path = '../../..'
+plingbuddy_sdk_source =
+  if File.exist?(File.join(File.dirname(File.realpath(__FILE__)), plingbuddy_sdk_path, 'PlingBuddySDK.podspec'))
+    { :path => plingbuddy_sdk_path }
+  else
+    { :git => 'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git', :tag => '1.1.0' }
+  end
 
 target 'Runner' do
   use_frameworks!
 
-  pod 'PlingBuddySDK', :path => plingbuddy_sdk_path
-  pod 'PlingBuddyExtension', :path => plingbuddy_sdk_path
+  pod 'PlingBuddySDK', plingbuddy_sdk_source
+  pod 'PlingBuddyExtension', plingbuddy_sdk_source
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
   target 'RunnerTests' do
     inherit! :search_paths
@@ -48,7 +55,7 @@ end
 target 'NotificationService' do
   use_frameworks!
 
-  pod 'PlingBuddyExtension', :path => plingbuddy_sdk_path
+  pod 'PlingBuddyExtension', plingbuddy_sdk_source
 end
 
 post_install do |installer|

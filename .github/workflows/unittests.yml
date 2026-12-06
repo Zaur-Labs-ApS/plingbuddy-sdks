@@ -159,6 +159,10 @@ jobs:
         working-directory: .
         run: python3 spec/conformance/generate_scenarios.py --check
 
+      # The release workflow runs this jar with the signing key, so a pull
+      # request that changes it fails here already.
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
       # The SDK's unit tests, the conformance scenarios included, and its example app.
       - name: Test SDK
         working-directory: android
