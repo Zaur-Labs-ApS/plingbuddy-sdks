@@ -295,6 +295,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../../migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Migrating
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../concepts/" class="md-nav__link">
         
   
@@ -356,7 +382,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -377,15 +403,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_4">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -662,7 +688,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -683,15 +709,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_5">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -972,7 +998,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
         
           
           <div class="md-nav__link md-nav__container">
@@ -993,15 +1019,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
-            <label class="md-nav__title" for="__nav_6">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_7">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1456,8 +1482,9 @@
 </code></pre></div>
 <ul>
 <li><code>permissionStatus()</code> reads the permission without prompting: <code>granted</code>, <code>provisional</code> (iOS), <code>denied</code> or <code>notDetermined</code>.</li>
-<li><code>pushToken()</code> answers the push token while notifications are allowed, otherwise null.</li>
-<li><code>initialize</code> can be called again to apply a new configuration. Each call replaces the whole configuration, so pass every setting again, <code>baseUrl</code> included: a configuration without it goes to production, which starts a new installation there.</li>
+<li><code>pushToken()</code> answers the push token while notifications are allowed, otherwise null; it gives up after 15 seconds without one.</li>
+<li><code>initialize</code> can be called again to apply a new configuration. Each call replaces the whole configuration, so pass every setting again, <code>baseUrl</code> included: a configuration without it goes to production, which starts a new installation there and forgets the stored user and data (see <a href="../../concepts/#application-and-environments">Concepts</a>).</li>
+<li><code>baseUrl</code> defaults to <code>PlingBuddy.productionUrl</code>. It must be <code>https</code>, except for a local development server (<code>localhost</code> or a private address). A configuration with a blank <code>applicationId</code> or an invalid <code>baseUrl</code> is reported as <code>invalid_argument</code> and the whole call is ignored: the SDK keeps the configuration it had, except the identity token provider, which the plugin takes from every call.</li>
 </ul>
 <h2 id="staging">Staging<a class="headerlink" href="#staging" title="Permanent link">&para;</a></h2>
 <p>To try your app against PlingBuddy's <a href="../../getting-started/#staging">staging service</a>, with the <code>applicationId</code> of your application there, pass its URL:</p>

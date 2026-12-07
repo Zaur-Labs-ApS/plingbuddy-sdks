@@ -295,6 +295,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../../migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Migrating
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../concepts/" class="md-nav__link">
         
   
@@ -356,7 +382,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -377,15 +403,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_4">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -662,7 +688,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -683,15 +709,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_5">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -972,7 +998,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
         
           
           <div class="md-nav__link md-nav__container">
@@ -993,15 +1019,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
-            <label class="md-nav__title" for="__nav_6">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_7">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1497,7 +1523,7 @@
 </code></pre></div>
 <ul>
 <li><code>login</code> gives the anonymous recipient the external id, or, when another recipient already has it (the user signed in on another device first), moves the device to that recipient.</li>
-<li><code>login</code> with another user moves the device to that user's recipient, and forgets the previous user's data. Logging out moves the device to a new anonymous recipient, so the previous user no longer receives its notifications.</li>
+<li><code>login</code> with another user moves the device to that user's recipient, and forgets the previous user's data. Logging out moves the device to a new anonymous recipient, so the previous user no longer receives its notifications. Logging out also clears the recipient data and tags on the device; the service gives the new anonymous recipient the old one's language, country, time zone and notification preference.</li>
 <li>When the app knows its user at launch, pass it to <code>initialize(..., externalId: 'user-42')</code>, so the first request already names the user.</li>
 <li>The SDK remembers the user, so <code>initialize</code> without an <code>externalId</code> keeps it.</li>
 </ul>
@@ -1512,7 +1538,7 @@
 <li>Throw when you can't get a token right now, for example when your backend answers a 5xx, the network fails or the request times out: the SDK asks again later, and reports <code>identity_setup_error</code> to the <a href="../errors/">error listener</a>.</li>
 <li>Return null only when there's no token for this user. After the service refused a request for identity, that stops the sync until the next <code>login</code>, <code>logout</code> or <code>initialize</code>.</li>
 <li>You can also pass a token to <code>login('user-42', identityToken: token)</code>.</li>
-<li>Tokens are kept in memory only, so after a relaunch the SDK asks the provider again.</li>
+<li>Tokens are kept in memory only, so for a signed-in user the SDK asks the provider before its first request in each process, whether or not the application verifies identities yet. Set the provider only once your backend can answer.</li>
 <li>After <code>dispose()</code>, the provider isn't asked until the next call; see <a href="../usage/#cleaning-up">Cleaning up</a>.</li>
 <li>Without identity verification, a signed-in user can't be deleted from the app; see <a href="../deleting-the-user/">Deleting the user</a>.</li>
 </ul>
@@ -1531,7 +1557,7 @@
 <ul>
 <li>A text field (<code>email</code>, <code>country</code>, <code>language</code>, <code>timezone</code>) left null is unchanged, and <code>''</code> clears it.</li>
 <li><code>metadata</code>, tags and device properties are merged into what the service has, so a key that's left out isn't removed; remove a tag with <code>removeTags</code>.</li>
-<li>Data is checked when it's passed in: at most 100 tags, keys of 1 to 64 characters, text values of at most 255 characters, a valid email, a two-letter country. Invalid data is reported and not stored.</li>
+<li>Data is checked when it's passed in: an external id of 1 to 255 characters without whitespace at either end; at most 100 tags, keys of 1 to 64 characters, values that are text of at most 255 characters, a finite number between -10^15 and 10^15 or a bool; a valid email of at most 254 characters; a two-letter country. Invalid data is reported and not stored.</li>
 <li><code>initialize</code> also takes <code>recipientData</code> and <code>deviceProperties</code>, for data the app has at launch. Of the recipient data, only fields that changed since the last launch are sent.</li>
 </ul>
 <h2 id="notification-preference">Notification preference<a class="headerlink" href="#notification-preference" title="Permanent link">&para;</a></h2>
@@ -1556,7 +1582,8 @@
 <li><strong>Language:</strong> the first language in the device's settings, or the one the user chose for this app, as a tag such as <code>da-DK</code>. The service keeps only the language, <code>da</code>, since the country covers the region.</li>
 <li><strong>Time zone:</strong> the full IANA name, such as <code>Europe/Copenhagen</code>, never an abbreviation like <code>CET</code>.</li>
 <li>A field the app sets with <code>setRecipientData</code> is sent as given; only the others are filled in from the device. Clearing an app-set field gives it back to the device's value.</li>
-<li>They're sent with every update, so a new time zone after travelling, or a changed language, reaches the service the next time the app starts.</li>
+<li>They're sent with every update, so a new time zone after travelling, or a changed language, reaches the service the next time the app starts or comes to the foreground.</li>
+<li>What the service does with these fields (campaign languages, sending in each recipient's time zone, audiences) is in <a href="../../concepts/#audiences-languages-and-time-zones">Concepts</a>. Without them, a recipient gets the default language and is left out by audience filters that pick values (<em>is one of</em>), though it matches <em>is none of</em>.</li>
 <li>Turning it off again stops sending them but doesn't clear what was sent.</li>
 <li>It's off by default. Turned on, the SDK collects this data itself; see <a href="../privacy/">Privacy</a>.</li>
 </ul>

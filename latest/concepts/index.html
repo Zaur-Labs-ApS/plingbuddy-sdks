@@ -17,7 +17,7 @@
       
       
       
-        <link rel="prev" href="../getting-started/">
+        <link rel="prev" href="../migrating/">
       
       
         <link rel="next" href="../ios/">
@@ -292,6 +292,32 @@
       
   
   
+  
+  
+    <li class="md-nav__item">
+      <a href="../migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Migrating
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
     
   
   
@@ -431,6 +457,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#audiences-languages-and-time-zones" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Audiences, languages and time zones
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#events" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -491,7 +528,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -512,15 +549,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_4">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -797,7 +834,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -818,15 +855,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_5">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1105,7 +1142,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1126,15 +1163,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_6">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1514,6 +1551,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#audiences-languages-and-time-zones" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Audiences, languages and time zones
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#events" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1550,7 +1598,7 @@
 <li><strong>Production</strong>, <code>https://app.plingbuddy.com/</code>, which the SDKs use by default.</li>
 <li><strong>Staging</strong>, <code>https://staging.plingbuddy.com/</code>, for trying your app before release, with accounts and applications of its own and access on request (see <a href="../getting-started/#staging">Getting started</a>). Pass the SDK's staging constant (<code>PlingBuddy.stagingUrl</code> in Swift and Dart, <code>PlingBuddy.STAGING_URL</code> in Kotlin) with the application id from staging.</li>
 </ul>
-<p>Switching an install of your app between the two starts a new installation on the other one.</p>
+<p>Switching an install of your app between the two, or to another application id, starts a new installation there, and the SDK forgets what it stored for the old one: the user, their data, tags and device properties, and events not sent yet. Pass the user again in that same <code>initialize</code> to keep them signed in.</p>
 <h2 id="recipients-and-users">Recipients and users<a class="headerlink" href="#recipients-and-users" title="Permanent link">&para;</a></h2>
 <p>A <strong>recipient</strong> is a person who gets your app's notifications. Each of their devices belongs to one recipient.</p>
 <ul>
@@ -1558,14 +1606,19 @@
 <li>When the user signs in, you tell the SDK their <strong>external id</strong>: your own id for the user, such as the id in your database. The device then belongs to that user's recipient, together with their other devices.</li>
 <li>When they sign out, the device moves to a new anonymous recipient, so the previous user no longer gets its notifications.</li>
 </ul>
-<p>The SDK remembers the user across launches. Recipients carry optional data (email, country, language, time zone, metadata), tags and the notification preference, which the dashboard can use.</p>
+<p>The SDK remembers the user across launches. Recipients carry optional data (email, country, language, time zone, metadata), tags and the notification preference. What the service does with each is under <a href="#audiences-languages-and-time-zones">Audiences, languages and time zones</a>.</p>
 <h2 id="installations">Installations<a class="headerlink" href="#installations" title="Permanent link">&para;</a></h2>
 <p>Each install of your app is an <strong>installation</strong> on the service, with an id and a secret the SDK makes on the device. It holds the device's push token, whether notifications are allowed, the app and OS versions, and device properties you set. Deleting and reinstalling the app makes a new installation.</p>
 <h2 id="every-call-is-saved-first">Every call is saved first<a class="headerlink" href="#every-call-is-saved-first" title="Permanent link">&para;</a></h2>
 <p>Every SDK call returns as soon as its change is saved on the device. The SDK sends it to the service itself, combines changes made together into one request, and sends again later when the service can't be reached, also after a relaunch. You never wait for the network, and nothing is lost offline.</p>
-<p>The exceptions are deleting the user, which answers how its first attempt ended, and calls made while a deletion is pending: they wait in memory until it ends and aren't saved, so a relaunch before then loses them. Each platform's <em>Deleting the user</em> page has the details.</p>
+<p>There are two exceptions, where calls wait in memory and a process that ends first loses them; pass your user and data to <code>initialize</code> at every launch, and nothing is lost for long:</p>
+<ul>
+<li><strong>Deleting the user</strong> answers how its first attempt ended, and the calls made while it's pending wait until it ends. Each platform's <em>Deleting the user</em> page has the details.</li>
+<li><strong>Before the device's first unlock</strong> after a restart, the SDK can't read its saved state yet, so calls made then (by an app woken in the background) wait until the unlock.</li>
+</ul>
 <h2 id="notification-preference">Notification preference<a class="headerlink" href="#notification-preference" title="Permanent link">&para;</a></h2>
 <p>Users can choose whether they want <strong>all</strong> notifications or only the <strong>required</strong> ones (receipts, security alerts and the like). Campaigns are marked required or promotional in the dashboard, and a promotional campaign leaves out every user who chose required only. A user the service was never told about gets all notifications.</p>
+<p>A changed preference applies to campaigns that start after it; a campaign already sending still reaches the user. Test sends ignore it.</p>
 <h2 id="identity-verification">Identity verification<a class="headerlink" href="#identity-verification" title="Permanent link">&para;</a></h2>
 <p>By default, the SDK names the signed-in user by their external id alone. An application can turn on <strong>identity verification</strong>: then every request for a signed-in user needs an <em>identity token</em> proving the device's user is that user. Anonymous users, and signing out, need none.</p>
 <p>Your own backend makes the token after the user signed in there, and the app hands it to the SDK. It's a JSON Web Token signed with ES256, with these claims:</p>
@@ -1592,7 +1645,7 @@
 </tbody>
 </table>
 <p>It has no <code>aud</code> claim, and may name the signing key in its header as <code>kid</code>.</p>
-<p>Your backend signs it with the identity key's private key, which the dashboard gives you as a PEM file. In most languages it's a few lines with a common JWT library. Each example reads the key and your application id from environment variables and makes a token whose <code>exp</code> is 15 minutes away; the service accepts it for 30 minutes after that, since a call the SDK queued may arrive late, so it's usable for up to 45 minutes:</p>
+<p>Your backend signs it with the identity key's private key, which the dashboard gives you as a PEM file. In most languages it's a few lines with a common JWT library. Each example reads the key and your application id from environment variables and makes a token whose <code>exp</code> is 15 minutes away; the service accepts it for 30 minutes after that (see below), so it's usable for up to 45 minutes:</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:7"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><input id="__tabbed_1_3" name="__tabbed_1" type="radio" /><input id="__tabbed_1_4" name="__tabbed_1" type="radio" /><input id="__tabbed_1_5" name="__tabbed_1" type="radio" /><input id="__tabbed_1_6" name="__tabbed_1" type="radio" /><input id="__tabbed_1_7" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">Node.js</label><label for="__tabbed_1_2">Python</label><label for="__tabbed_1_3">Ruby</label><label for="__tabbed_1_4">PHP</label><label for="__tabbed_1_5">Go</label><label for="__tabbed_1_6">Java</label><label for="__tabbed_1_7">C#</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
@@ -1740,14 +1793,32 @@
 <ol>
 <li>Generate a key. The dashboard shows its private key once, to download or copy; PlingBuddy keeps only the public half. Store the private key in your backend's secret store, never in the app.</li>
 <li>Have your backend sign a token for each signed-in user with it, and your app pass the tokens to the SDK (see your platform's <em>Users and data</em> page).</li>
-<li>Turn identity verification on, last: until then the service ignores the tokens, so you can ship the app first. Wait until app versions that don't send tokens are no longer in use: once it's on, their signed-in users' calls are refused.</li>
+<li>Turn identity verification on, last: until then the service ignores the tokens, so you can ship the app first. Wait until app versions that don't send tokens are no longer in use: once it's on, their signed-in users' calls are refused. It can't be turned on without a key.</li>
 </ol>
+<p>What the service checks:</p>
+<ul>
+<li><code>iss</code> must be the application id exactly as the dashboard shows it, in lowercase with hyphens.</li>
+<li>A token is still accepted for 30 minutes past its <code>exp</code>, since a call the SDK queued may arrive after the token it was made with expired.</li>
+<li>A token with any <code>aud</code> claim is refused.</li>
+<li><code>kid</code>, when you set it in the header, is the key's id from the page's keys table; only that key is tried. Without it, every key of the application is.</li>
+<li>An application has at most two keys, so you can rotate: generate the new one, move your backend to it, then delete the old one. While identity verification is on, its last key can't be deleted.</li>
+</ul>
 <p>Identity verification is also what lets a signed-in user delete their data from the app: without it, anyone who knows a user's external id could erase that user.</p>
 <h2 id="sending">Sending<a class="headerlink" href="#sending" title="Permanent link">&para;</a></h2>
-<p>The dashboard saves <strong>campaigns</strong>, which the service sends to every reachable subscribed device or, for a test campaign, to the application's test devices. Devices are added as test devices from a recipient's page in the dashboard. There's no API for apps to send notifications yet.</p>
-<p>Delivery is at least once: a notification can arrive twice when the service didn't hear back from Apple or Google, and the SDK shows and counts it once.</p>
+<p>The dashboard saves <strong>campaigns</strong>: a title and body, who gets it, and when. A campaign goes to the audiences you pick, or to every device with notifications allowed, leaving out audiences you exclude and, for a promotional campaign, users who chose required only. It's sent right away, at a set time, or at a time of day in each recipient's own time zone.</p>
+<p>A <strong>test campaign</strong> goes only to the application's test devices, which you add from a recipient's page in the dashboard. There's no API for apps to send notifications yet.</p>
+<p>Delivery is at least once: a notification can arrive twice when the service didn't hear back from Apple or Google. The service counts it once. On Android the SDK shows it once too; on iOS the second copy replaces the first while that's still in Notification Center.</p>
+<h2 id="audiences-languages-and-time-zones">Audiences, languages and time zones<a class="headerlink" href="#audiences-languages-and-time-zones" title="Permanent link">&para;</a></h2>
+<p>What your app sends about a user decides which campaigns reach them, in which language and when:</p>
+<ul>
+<li><strong>Audiences</strong> are saved filters in the dashboard. They can filter on when a device was first or last seen, its platform, OS version and app version, whether it's a test device, the recipient's language, country, time zone and notification preference, and tags (compared as text or as numbers). New applications start with three: <em>Test devices</em>, <em>Engaged devices</em> (seen in the last 30 days) and <em>Inactive devices</em>.</li>
+<li><strong>Tags are what you target with.</strong> Put anything you want to pick users by in tags. Metadata, email and device properties can't be filtered on; the dashboard shows them, and its recipient search finds metadata and device property values.</li>
+<li><strong>Languages.</strong> An application has a default language and optional additional ones, set in its settings, and a campaign has a title and body in the default language, and optionally in each additional one. Each recipient gets the text in their language, else in a related one, else in the default language.</li>
+<li><strong>Time zones.</strong> A campaign sent at a time of day in each recipient's time zone uses the recipient's time zone, or the campaign's own for a recipient without one.</li>
+</ul>
+<p>So a recipient without a language, country or time zone gets the default language, the campaign's time zone, and is left out by audience filters that pick values (<em>is one of</em>), though it matches <em>is none of</em>. Either set them with your recipient data, or let the SDK read them from the device with <code>fetchLocaleAndTimezone</code> (see your platform's <em>Users and data</em> page).</p>
 <h2 id="events">Events<a class="headerlink" href="#events" title="Permanent link">&para;</a></h2>
-<p>The SDK tells the service what happens to its notifications (received, displayed, suppressed, opened, dismissed) and to the device (app opened, permission changed, push token refreshed). Apps call nothing for it. Each platform's <em>Events</em> page lists exactly when each one is reported.</p>
+<p>The SDK tells the service what happens to its notifications (received, displayed, suppressed, opened, dismissed) and to the device (app launched or resumed, permission changed, push token refreshed). Apps call nothing for it. Each platform's <em>Events</em> page lists exactly when each one is reported.</p>
 
 
 
@@ -1784,7 +1855,7 @@
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../getting-started/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Getting started">
+          <a href="../migrating/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Migrating">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
@@ -1794,7 +1865,7 @@
                 Previous
               </span>
               <div class="md-ellipsis">
-                Getting started
+                Migrating
               </div>
             </div>
           </a>

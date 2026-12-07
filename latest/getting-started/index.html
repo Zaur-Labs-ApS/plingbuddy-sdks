@@ -20,7 +20,7 @@
         <link rel="prev" href="./..">
       
       
-        <link rel="next" href="../concepts/">
+        <link rel="next" href="../migrating/">
       
       
         
@@ -419,6 +419,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Migrating
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../concepts/" class="md-nav__link">
         
   
@@ -480,7 +506,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -501,15 +527,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_4">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -786,7 +812,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -807,15 +833,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_5">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1094,7 +1120,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1115,15 +1141,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_6">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1542,7 +1568,8 @@
 </ul>
 </li>
 </ul>
-<p>Without a connection, devices still register, but the service can't send them notifications.</p>
+<p>An application has one connection per provider, so its Apple connection reaches one APNs environment. An application on <em>Production</em> can't reach builds run from Xcode, test devices included. Use your staging application, with a <em>Sandbox</em> connection, for development builds.</p>
+<p>Without a connection, devices still register, but the service can't send them notifications. If Apple or Google later refuse the credentials, the connection is switched off and the dashboard shows why; update it with working credentials to turn it back on. A device whose push token Apple or Google reject stops getting notifications, and its page in the dashboard shows the error.</p>
 <h2 id="4-find-the-application-id">4. Find the application id<a class="headerlink" href="#4-find-the-application-id" title="Permanent link">&para;</a></h2>
 <p>The application id is shown on the application's <strong>Settings</strong> page in the dashboard. You pass it to the SDK when it starts, as <code>applicationId</code>.</p>
 <p>It's not a secret: it's built into your app, where anyone can read it.</p>
@@ -1554,6 +1581,7 @@
 <li><a href="../flutter/">Flutter</a></li>
 </ul>
 <p>Once a device has registered, it shows up in the dashboard as a recipient. To try a notification on your own phone, open its recipient in the dashboard, add the device as a <strong>test device</strong>, and send a test campaign.</p>
+<p>Moving from another push service? <a href="../migrating/">Migrating</a> covers importing your users and devices.</p>
 <h2 id="staging">Staging<a class="headerlink" href="#staging" title="Permanent link">&para;</a></h2>
 <p>PlingBuddy also has a staging environment, <code>https://staging.plingbuddy.com/</code>, for trying your app before release. It's separate from production: it has its own accounts and applications, so create the application there again and use its application id, with the SDK's staging constant as <code>baseUrl</code> (see your platform's setup).</p>
 <p>Access to staging is granted on request: contact us at <a href="mailto:kontakt@zaur.dk">kontakt@zaur.dk</a>. Staging is for testing only; if it's used for an app in production, its access is turned off.</p>
@@ -1612,13 +1640,13 @@
         
         
           
-          <a href="../concepts/" class="md-footer__link md-footer__link--next" aria-label="Next: Concepts">
+          <a href="../migrating/" class="md-footer__link md-footer__link--next" aria-label="Next: Migrating">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Concepts
+                Migrating
               </div>
             </div>
             <div class="md-footer__button md-icon">

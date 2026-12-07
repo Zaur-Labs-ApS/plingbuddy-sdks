@@ -295,6 +295,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../../migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Migrating
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../concepts/" class="md-nav__link">
         
   
@@ -356,7 +382,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -377,15 +403,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_4">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -662,7 +688,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -683,15 +709,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_5">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -972,7 +998,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
         
           
           <div class="md-nav__link md-nav__container">
@@ -993,15 +1019,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
-            <label class="md-nav__title" for="__nav_6">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_7">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1442,7 +1468,7 @@
 </tr>
 <tr>
 <td><code>invalid_application</code></td>
-<td>The service doesn't know the application id.</td>
+<td>The service doesn't know the application id, or the application was deleted.</td>
 </tr>
 <tr>
 <td><code>field_refused</code></td>
@@ -1470,7 +1496,7 @@
 </tr>
 <tr>
 <td><code>identity_verification_required</code></td>
-<td><code>deleteRecipient</code> for a signed-in user, while the application doesn't verify identities. Your backend has to erase the user another way.</td>
+<td><code>deleteRecipient</code> for a signed-in user, while the application doesn't verify identities. An organization admin can delete the recipient from its page in the dashboard instead; there's no API for it yet.</td>
 </tr>
 <tr>
 <td><code>storage_error</code></td>
@@ -1484,8 +1510,9 @@
 </table>
 <p>Errors never contain the device's credentials, push token or identity token.</p>
 <p>On web and desktop, the plugin itself reports <code>unsupported_platform</code> for every call.</p>
+<p>A few failures that aren't the SDK's arrive with <code>library == 'plingbuddy'</code> as other exception types: a <code>PlatformException</code> when the native side refuses a call (<code>not_implemented</code>, <code>malformed_arguments</code>, for example after updating the plugin without rebuilding the app), or a <code>MissingPluginException</code> when the plugin isn't registered. Check <code>is PlingBuddyError</code> before reading <code>code</code>, as the example below does.</p>
 <h2 id="acting-on-errors">Acting on errors<a class="headerlink" href="#acting-on-errors" title="Permanent link">&para;</a></h2>
-<p>To act on the errors yourself, wrap the handler that is already set, so a crash reporter that installed its own still gets every report. Set this after the crash reporter's setup:</p>
+<p>To act on the errors yourself, wrap the handler that is already set, so a crash reporter that installed its own still gets every report. Set this after the crash reporter's setup and before <code>PlingBuddy.initialize</code>: an error goes to the handler set when it's reported.</p>
 <div class="highlight"><span class="filename">Dart</span><pre><span></span><code><span class="kd">final</span><span class="w"> </span><span class="n">previousOnError</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">FlutterError</span><span class="p">.</span><span class="n">onError</span><span class="p">;</span>
 <span class="n">FlutterError</span><span class="p">.</span><span class="n">onError</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">details</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">details</span><span class="p">.</span><span class="k">library</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s1">'plingbuddy'</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="o">!</span><span class="n">details</span><span class="p">.</span><span class="n">silent</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>

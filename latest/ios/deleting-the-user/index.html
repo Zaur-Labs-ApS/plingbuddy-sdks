@@ -295,6 +295,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../../migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Migrating
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../concepts/" class="md-nav__link">
         
   
@@ -358,7 +384,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
         
           
           <div class="md-nav__link md-nav__container">
@@ -379,15 +405,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
-            <label class="md-nav__title" for="__nav_4">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_5">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -674,7 +700,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -695,15 +721,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_5">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -982,7 +1008,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1003,15 +1029,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_6">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1334,10 +1360,11 @@
 </li>
 <li><code>.pending</code> doesn't promise the deletion will go through: a later attempt can still be refused, for example with <code>identity_verification_required</code>, and that's reported to the error listener. Show the user that the deletion is pending, not that it's done.</li>
 <li>Before the device's first unlock after a restart, the SDK can't read its state yet: the call then answers <code>.pending</code> and waits in memory until the unlock, so a restart before it loses the request.</li>
-<li><strong>A signed-in user can only be deleted when the application verifies identities</strong> (<a href="../users-and-data/#identity-verification">identity verification</a>), since otherwise anyone who knows the external id could erase that user. Without it, the answer is <code>.refused</code> with <code>identity_verification_required</code>, and your backend has to erase the user another way. An anonymous user can always be deleted.</li>
+<li><strong>A signed-in user can only be deleted when the application verifies identities</strong> (<a href="../users-and-data/#identity-verification">identity verification</a>), since otherwise anyone who knows the external id could erase that user. Without it, the answer is <code>.refused</code> with <code>identity_verification_required</code>, and the user has to be deleted another way: an organization admin can delete the recipient from its page in the dashboard. There's no API for it yet. An anonymous user can always be deleted.</li>
 <li>Calls made while the deletion is pending wait for it in memory and are applied after it. They aren't saved, so a relaunch before the deletion ends loses them; pass your user and data to <code>initialize</code> at every launch, as usual.</li>
 <li>The user's other devices aren't told: they register again with their next update, still signed in if your app keeps them so. Sign the user out there yourself.</li>
 <li>Erasing the user in your own backend is up to you; the SDK only erases what PlingBuddy holds.</li>
+<li>For 90 days after a deletion, the service keeps a record of it, so it can confirm the deletion when asked: which recipient was deleted, a keyed hash of their external id (not the id itself), when, and whether the app or a dashboard member deleted it. Nothing else about the user is kept.</li>
 </ul>
 
 

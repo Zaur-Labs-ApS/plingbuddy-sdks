@@ -295,6 +295,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../../migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Migrating
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../concepts/" class="md-nav__link">
         
   
@@ -358,7 +384,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
         
           
           <div class="md-nav__link md-nav__container">
@@ -379,15 +405,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
-            <label class="md-nav__title" for="__nav_4">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_5">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -744,7 +770,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -765,15 +791,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_5">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1052,7 +1078,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1073,15 +1099,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_6">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1435,6 +1461,7 @@
 
 <h1 id="notifications">Notifications<a class="headerlink" href="#notifications" title="Permanent link">&para;</a></h1>
 <p>The service sends alert pushes, which iOS shows by itself. The SDK decides whether they show while the app is open, reports what happens to them, and, with a Notification Service Extension, reports that they arrived.</p>
+<p>Delivery is at least once: the service may send a notification again when it didn't hear back from Apple. The copy has the same id, so it replaces the first while that's still in Notification Center, and the service counts it once.</p>
 <h2 id="notifications-while-the-app-is-open">Notifications while the app is open<a class="headerlink" href="#notifications-while-the-app-is-open" title="Permanent link">&para;</a></h2>
 <p>The service's notifications are hidden while the app is open, iOS's default, unless the configuration says so:</p>
 <div class="highlight"><span class="filename">Swift</span><pre><span></span><code><span class="n">PlingBuddy</span><span class="p">.</span><span class="n">initialize</span><span class="p">(</span><span class="n">Configuration</span><span class="p">(</span>
@@ -1474,10 +1501,10 @@
 <li><strong>Add an App Group:</strong> add the <em>App Groups</em> capability to <strong>both</strong> the app and the extension, with the same group, for example <code>group.com.example.myapp</code>.</li>
 <li><strong>Tell the SDK the group:</strong> add the key <code>PlingBuddyAppGroup</code>, with the group id as its value, to <strong>both</strong> targets' <code>Info.plist</code>. The SDK keeps its state file and event queue in the group, named after the app's bundle id. An app that adds the group in an update keeps its installation: the SDK moves its state into the group.</li>
 <li>
-<p><strong>Link the helper:</strong> give the extension target <code>pod 'PlingBuddyExtension'</code> in the Podfile, outside the app's target, or the <code>PlingBuddyExtension</code> package product.</p>
+<p><strong>Link the helper:</strong> with Swift Package Manager, add the <code>PlingBuddyExtension</code> product of the same package to the extension target. With CocoaPods, give the extension target its own block in the Podfile, outside the app's target:</p>
 <div class="highlight"><span class="filename">Ruby (Podfile)</span><pre><span></span><code><span class="n">target</span><span class="w"> </span><span class="s1">'NotificationService'</span><span class="w"> </span><span class="k">do</span>
 <span class="w">  </span><span class="n">use_frameworks!</span>
-<span class="w">  </span><span class="n">pod</span><span class="w"> </span><span class="s1">'PlingBuddyExtension'</span><span class="p">,</span><span class="w"> </span><span class="ss">:path</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'path/to/plingbuddy-sdks/ios'</span>
+<span class="w">  </span><span class="n">pod</span><span class="w"> </span><span class="s1">'PlingBuddyExtension'</span><span class="p">,</span><span class="w"> </span><span class="ss">:git</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git'</span><span class="p">,</span><span class="w"> </span><span class="ss">:tag</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'1.1.0'</span>
 <span class="k">end</span>
 </code></pre></div>
 </li>
@@ -1500,10 +1527,10 @@
 <span class="w">  </span><span class="p">}</span>
 <span class="p">}</span>
 </code></pre></div>
-<p><code>didReceive</code> returns <code>false</code>, without calling <code>contentHandler</code>, for pushes without a <code>notification_id</code>, so an extension that also serves other senders keeps handling theirs.</p>
+<p><code>didReceive</code> returns <code>false</code>, without calling <code>contentHandler</code>, for pushes without a <code>notification_id</code>, so an extension that also serves other senders keeps handling theirs. To tell the service's pushes apart elsewhere, <code>PlingBuddyNotificationService.notificationId(from: userInfo)</code> answers a push's <code>notification_id</code>, or <code>nil</code> for another sender's.</p>
 </li>
 </ol>
-<p>To check it, run the app on a device, put it in the background and send a test notification from the dashboard. It should show as before, and the dashboard should count it as received.</p>
+<p>To check it, run the app on a device, put it in the background and send a test notification from the dashboard. It should show as before, and the device's page in the dashboard should list the notification with <code>received</code> reported.</p>
 <p>If the App Group can't be opened (the key is missing, or the group isn't in a target's capabilities or provisioning profile), the extension still shows the notification but reports nothing, and logs <code>plingbuddy: can't open the App Group …</code> once per process.</p>
 
 

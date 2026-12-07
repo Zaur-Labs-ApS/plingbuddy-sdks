@@ -295,6 +295,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../../migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Migrating
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../concepts/" class="md-nav__link">
         
   
@@ -358,7 +384,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
         
           
           <div class="md-nav__link md-nav__container">
@@ -379,15 +405,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
-            <label class="md-nav__title" for="__nav_4">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_5">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -674,7 +700,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -695,15 +721,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_5">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -982,7 +1008,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1003,15 +1029,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_6">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1318,11 +1344,12 @@
 
 
 <h1 id="errors">Errors<a class="headerlink" href="#errors" title="Permanent link">&para;</a></h1>
-<p>Nothing throws, so the SDK can't crash your app. Every call returns, and every error goes to the log and to a listener:</p>
+<p>Nothing throws, so the SDK can't crash your app. Every call returns, and every error goes to the log (subsystem <code>dk.zaur.plingbuddy</code>) and to a listener:</p>
 <div class="highlight"><span class="filename">Swift</span><pre><span></span><code><span class="n">PlingBuddy</span><span class="p">.</span><span class="n">setErrorListener</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">error</span><span class="w"> </span><span class="k">in</span>
 <span class="w">  </span><span class="bp">print</span><span class="p">(</span><span class="s">"PlingBuddy </span><span class="si">\(</span><span class="n">error</span><span class="p">.</span><span class="n">code</span><span class="si">)</span><span class="s">: </span><span class="si">\(</span><span class="n">error</span><span class="p">.</span><span class="n">message</span><span class="si">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
 </code></pre></div>
+<p>The listener is called on the main thread. Set it before <code>initialize</code>: errors reported before it's set aren't kept for it. <code>nil</code> removes it.</p>
 <p>A <code>PlingBuddyError</code> has a <code>code</code>, a <code>message</code>, the <code>field</code> it concerns if any, and <code>transient</code>.</p>
 <ul>
 <li><strong>Errors that pass by themselves</strong> have <code>transient</code> set, and the SDK sends again by itself: after the wait the service asked for, or after 30 seconds, doubling up to 15 minutes.</li>
@@ -1374,7 +1401,7 @@
 </tr>
 <tr>
 <td><code>invalid_application</code></td>
-<td>The service doesn't know the application id.</td>
+<td>The service doesn't know the application id, or the application was deleted.</td>
 </tr>
 <tr>
 <td><code>field_refused</code></td>
@@ -1402,7 +1429,7 @@
 </tr>
 <tr>
 <td><code>identity_verification_required</code></td>
-<td><code>deleteRecipient</code> for a signed-in user, while the application doesn't verify identities. Your backend has to erase the user another way.</td>
+<td><code>deleteRecipient</code> for a signed-in user, while the application doesn't verify identities. An organization admin can delete the recipient from its page in the dashboard instead; there's no API for it yet.</td>
 </tr>
 <tr>
 <td><code>storage_error</code></td>

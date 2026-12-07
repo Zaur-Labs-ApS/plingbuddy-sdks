@@ -295,6 +295,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../../migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Migrating
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../concepts/" class="md-nav__link">
         
   
@@ -358,7 +384,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
         
           
           <div class="md-nav__link md-nav__container">
@@ -379,15 +405,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
-            <label class="md-nav__title" for="__nav_4">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_5">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -761,7 +787,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -782,15 +808,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_5">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1069,7 +1095,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1090,15 +1116,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_6">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1495,9 +1521,10 @@
 <span class="p">}</span>
 </code></pre></div>
 <ul>
-<li><code>initialize</code> runs on the main actor. Call it at every launch.</li>
+<li><code>initialize</code> runs on the main actor. Call it at every launch, in <code>didFinishLaunchingWithOptions</code>, so a tap that launched the app is reported. A SwiftUI app gets an <code>AppDelegate</code> with <code>@UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate</code> in its <code>App</code>.</li>
 <li>When the app knows its user at launch, pass it as well, so the first request already names the user: <code>initialize(configuration, externalId: "user-42")</code>. See <a href="../users-and-data/">Users and data</a>.</li>
-<li><code>initialize</code> can be called again. Each call replaces the whole configuration, so pass every setting again, <code>baseUrl</code> included: a configuration without it goes to production, which starts a new installation there.</li>
+<li><code>initialize</code> can be called again. Each call replaces the whole configuration, so pass every setting again, <code>baseUrl</code> included: a configuration without it goes to production, which starts a new installation there and forgets the stored user and data (see <a href="../../concepts/#application-and-environments">Concepts</a>).</li>
+<li>A configuration with a blank <code>applicationId</code> or an invalid <code>baseUrl</code> is reported as <code>invalid_argument</code> and the whole call is ignored; the SDK keeps the configuration it had.</li>
 </ul>
 <h3 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h3>
 <table>
@@ -1516,8 +1543,8 @@
 </tr>
 <tr>
 <td><code>baseUrl</code></td>
-<td>production</td>
-<td><code>PlingBuddy.stagingUrl</code> for <a href="../../concepts/#application-and-environments">staging</a>.</td>
+<td><code>PlingBuddy.productionUrl</code></td>
+<td><code>PlingBuddy.stagingUrl</code> for <a href="../../concepts/#application-and-environments">staging</a>. It must be <code>https</code>, except for a local development server (<code>localhost</code> or a private address).</td>
 </tr>
 <tr>
 <td><code>showNotificationsInForeground</code></td>
@@ -1558,7 +1585,7 @@
 <span class="w">  </span><span class="n">cancelButton</span><span class="p">:</span><span class="w"> </span><span class="s">"Not now"</span>
 <span class="p">))</span>
 </code></pre></div>
-<p><code>PlingBuddy.permissionStatus()</code> reads the permission without prompting: <code>.granted</code>, <code>.provisional</code>, <code>.denied</code> or <code>.notDetermined</code>. <code>PlingBuddy.pushToken()</code> answers the APNs token, as lowercase hex, while notifications are allowed, and otherwise <code>nil</code>.</p>
+<p><code>await PlingBuddy.permissionStatus()</code> reads the permission without prompting: <code>.granted</code>, <code>.provisional</code>, <code>.denied</code> or <code>.notDetermined</code>. <code>await PlingBuddy.pushToken()</code> answers the APNs token, as lowercase hex, while notifications are allowed, and otherwise <code>nil</code>; it gives up after 15 seconds without one. Like <code>askForPermission</code> and <code>deleteRecipient</code>, both are <code>async</code> and run on the main actor.</p>
 
 
 

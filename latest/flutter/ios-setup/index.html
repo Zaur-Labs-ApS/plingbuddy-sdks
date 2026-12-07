@@ -295,6 +295,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../../migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Migrating
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../concepts/" class="md-nav__link">
         
   
@@ -356,7 +382,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -377,15 +403,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_4">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -662,7 +688,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -683,15 +709,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_5">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -972,7 +998,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
         
           
           <div class="md-nav__link md-nav__container">
@@ -993,15 +1019,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
-            <label class="md-nav__title" for="__nav_6">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_7">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1569,6 +1595,7 @@
 <span class="p">}</span>
 </code></pre></div>
 <p>If your app registers its plugins elsewhere, for example in <code>didInitializeImplicitFlutterEngine</code> with scenes, keep that and only add the first line of <code>didFinishLaunchingWithOptions</code> and the two overrides. The service's notifications never reach <code>firebase_messaging</code> this way, so its <code>onMessage</code> and <code>onMessageOpenedApp</code> don't see them. Its own notifications are presented as you set with <code>setForegroundNotificationPresentationOptions</code>.</p>
+<p>On iOS, delivery is at least once: the service may send a notification again when it didn't hear back from Apple. The copy has the same id, so it replaces the first while that's still in Notification Center, and the service counts it once.</p>
 <h2 id="notification-service-extension">Notification service extension<a class="headerlink" href="#notification-service-extension" title="Permanent link">&para;</a></h2>
 <p>Optional. Notifications show without it, but then the service never learns that they arrived.</p>
 <p>A Notification Service Extension is a small separate program in your app that iOS runs for each push before showing it. The service's pushes ask for it (<code>"mutable-content": 1</code>) and carry a <code>notification_id</code>. The SDK's helper, <code>PlingBuddyNotificationService</code>, shows them unchanged and tells the service the notification was received, which only an extension can do while the app isn't running. It waits for that for at most 3 seconds before handing the notification to iOS; what isn't sent by then is sent when the app next opens.</p>
@@ -1594,11 +1621,11 @@
 </li>
 <li><strong>Tell the SDK the group.</strong> Add the key <code>PlingBuddyAppGroup</code>, with the group id as its value, to <strong>both</strong> <code>Runner/Info.plist</code> and the extension's <code>Info.plist</code>. The SDK keeps its state and event queue in the group; an app that adds the group in an update keeps its installation, because the SDK moves its state there.</li>
 <li>
-<p><strong>Link the helper.</strong> Add the extension target to <code>ios/Podfile</code>, outside the <code>Runner</code> target so it doesn't get Flutter, then run <code>flutter build ios --config-only</code> or <code>pod install</code>:</p>
+<p><strong>Link the helper.</strong> With CocoaPods, add the extension target to <code>ios/Podfile</code>, outside the <code>Runner</code> target so it doesn't get Flutter, at the plugin's version, then run <code>flutter build ios --config-only</code> or <code>pod install</code>. With Swift Package Manager, choose <em>File → Add Package Dependencies…</em> in Xcode instead, enter <code>https://github.com/Zaur-Labs-ApS/plingbuddy-sdks</code>, pick <em>Exact Version</em> with the plugin's version (the one in your <code>pubspec.lock</code>), and add only the <code>PlingBuddyExtension</code> product, to the extension target. Xcode doesn't offer the products of a package that only the plugin brings in, and the plugin pins that exact version.</p>
 <div class="highlight"><span class="filename">Ruby (Podfile)</span><pre><span></span><code><span class="n">target</span><span class="w"> </span><span class="s1">'NotificationService'</span><span class="w"> </span><span class="k">do</span>
 <span class="w">  </span><span class="n">use_frameworks!</span>
 
-<span class="w">  </span><span class="n">pod</span><span class="w"> </span><span class="s1">'PlingBuddyExtension'</span><span class="p">,</span><span class="w"> </span><span class="ss">:path</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'path/to/plingbuddy-sdks/ios'</span>
+<span class="w">  </span><span class="n">pod</span><span class="w"> </span><span class="s1">'PlingBuddyExtension'</span><span class="p">,</span><span class="w"> </span><span class="ss">:git</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git'</span><span class="p">,</span><span class="w"> </span><span class="ss">:tag</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'1.1.0'</span>
 <span class="k">end</span>
 </code></pre></div>
 </li>
@@ -1628,7 +1655,7 @@
 <p><code>didReceive</code> returns false, without calling <code>contentHandler</code>, for pushes without a <code>notification_id</code>, so an extension that also serves other senders keeps handling theirs.</p>
 </li>
 </ol>
-<p>To check it, run the app on a device, put it in the background and send a test notification from the dashboard. It should show as before, and the dashboard should count it as received. In Console.app, select the device and filter on the process name of the extension to see it run.</p>
+<p>To check it, run the app on a device, put it in the background and send a test notification from the dashboard. It should show as before, and the device's page in the dashboard should list the notification with <code>received</code> reported. In Console.app, select the device and filter on the process name of the extension to see it run.</p>
 <p>If the App Group can't be opened (the key is missing, or the group isn't in a target's capabilities or provisioning profile), the extension still shows the notification but reports nothing, and logs <code>plingbuddy: can't open the App Group …</code> once per process.</p>
 
 
