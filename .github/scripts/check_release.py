@@ -35,7 +35,7 @@ VERSION_SOURCES = [
     ("docs/ios/index.md", r"(?:from: \"|:tag => ')([^\"']+)"),
     ("docs/ios/notifications.md", r":tag => '([^']+)'"),
     ("docs/android/index.md", r'"com\.plingbuddy:plingbuddy-android:([^"]+)"'),
-    ("docs/flutter/index.md", r":tag => '([^']+)'"),
+    ("docs/flutter/index.md", r"(?:flutter pub add plingbuddy:|:tag => ')([^'\s]+?)(?:'|\s)"),
     ("docs/flutter/ios-setup.md", r":tag => '([^']+)'"),
 ]
 

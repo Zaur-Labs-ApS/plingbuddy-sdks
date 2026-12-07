@@ -24,10 +24,10 @@ Before you install it, create your app's application in the PlingBuddy dashboard
 
 ## Install
 
-Add the plugin from pub.dev:
+Add the plugin from pub.dev, at the version these pages describe:
 
 ```sh title="Shell"
-flutter pub add plingbuddy
+flutter pub add plingbuddy:1.1.0
 ```
 
 On Android that's all: the plugin gets the Android SDK from Maven Central.
