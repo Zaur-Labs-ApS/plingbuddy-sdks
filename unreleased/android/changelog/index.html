@@ -1439,8 +1439,10 @@
 
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
 <h2 id="110">1.1.0<a class="headerlink" href="#110" title="Permanent link">&para;</a></h2>
-<p>Unreleased.</p>
+<p>Released 2026-12-06.</p>
 <ul>
+<li>Published on Maven Central as <code>com.plingbuddy:plingbuddy-android</code>; the group was <code>dk.zaur</code> before. The Kotlin package stays <code>dk.zaur.plingbuddy.sdk</code>.</li>
+<li><code>firebase-messaging</code> is an <code>api</code> dependency, since <code>PlingBuddyMessaging.handleMessage</code> takes its <code>RemoteMessage</code>.</li>
 <li>The app coming to the foreground is reported as <code>app_launched</code> the first time in the process, also after a launch in the background, and as <code>app_resumed</code> after that, instead of <code>app_opened</code>.</li>
 </ul>
 <h2 id="100">1.0.0<a class="headerlink" href="#100" title="Permanent link">&para;</a></h2>

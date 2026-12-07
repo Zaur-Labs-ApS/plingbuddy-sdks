@@ -1373,15 +1373,12 @@
 <p>It needs Android 7.0 (API 24) or later, and the app has to compile against API 35 or higher with JDK 17 or later.</p>
 <p>Before you install it, create your app's application in the PlingBuddy dashboard and add its Firebase connection; <a href="../getting-started/">Getting started</a> walks through it.</p>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
-<p>The SDK isn't published yet, so the app builds it from a checkout of the <code>plingbuddy-sdks</code> repository. Include its <code>android/</code> directory as a composite build and depend on <code>dk.zaur:plingbuddy-android</code>:</p>
-<div class="highlight"><span class="filename">Kotlin</span><pre><span></span><code><span class="c1">// settings.gradle.kts</span>
-<span class="n">includeBuild</span><span class="p">(</span><span class="s">"path/to/plingbuddy-sdks/android"</span><span class="p">)</span>
-
-<span class="c1">// app/build.gradle.kts</span>
-<span class="n">dependencies</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="n">implementation</span><span class="p">(</span><span class="s">"dk.zaur:plingbuddy-android"</span><span class="p">)</span>
+<p>The SDK is on Maven Central as <code>com.plingbuddy:plingbuddy-android</code>. Add it to the app module:</p>
+<div class="highlight"><span class="filename">Kotlin (app/build.gradle.kts)</span><pre><span></span><code><span class="n">dependencies</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">implementation</span><span class="p">(</span><span class="s">"com.plingbuddy:plingbuddy-android:1.1.0"</span><span class="p">)</span>
 <span class="p">}</span>
 </code></pre></div>
+<p>New Android projects list <code>mavenCentral()</code> among their repositories already; if yours doesn't, add it to <code>dependencyResolutionManagement</code> in <code>settings.gradle.kts</code>. The SDK brings <code>firebase-messaging</code> with it.</p>
 <p>The SDK's manifest declares <code>INTERNET</code> and <code>POST_NOTIFICATIONS</code>, so the app needs no permission entries of its own.</p>
 <h2 id="next-steps">Next steps<a class="headerlink" href="#next-steps" title="Permanent link">&para;</a></h2>
 <ol>

@@ -1386,20 +1386,22 @@
 <p>It needs Flutter 3.41 or later (Dart 3.11), and runs on iOS 15+ and Android 7.0 (API 24)+; the Android app has to compile against API 35 or higher with JDK 17 or later. On other platforms every call reports an <code>unsupported_platform</code> error (see <a href="errors/">Errors</a>) and does nothing else.</p>
 <p>Before you install it, create your app's application in the PlingBuddy dashboard and add its Apple and Firebase connections; <a href="../getting-started/">Getting started</a> walks through it.</p>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
-<p>Neither the plugin nor the native SDKs are published yet, so the app builds them from a checkout of the <code>plingbuddy-sdks</code> repository. With the repository cloned at <code>path/to/plingbuddy-sdks</code>:</p>
-<div class="highlight"><span class="filename">YAML</span><pre><span></span><code><span class="c1"># pubspec.yaml</span>
-<span class="nt">dependencies</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">plingbuddy</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">path/to/plingbuddy-sdks/flutter</span>
+<p>Add the plugin from pub.dev, at the version these pages describe:</p>
+<div class="highlight"><span class="filename">Shell</span><pre><span></span><code>flutter<span class="w"> </span>pub<span class="w"> </span>add<span class="w"> </span>plingbuddy:1.1.0
 </code></pre></div>
-<div class="highlight"><span class="filename">Kotlin</span><pre><span></span><code><span class="c1">// android/settings.gradle.kts, after include(":app")</span>
-<span class="n">includeBuild</span><span class="p">(</span><span class="s">"path/to/plingbuddy-sdks/android"</span><span class="p">)</span>
+<p>On Android that's all: the plugin gets the Android SDK from Maven Central.</p>
+<p>On iOS, the plugin needs iOS 15, and new Flutter apps start at iOS 13. It gets the iOS SDK through Swift Package Manager when the app has Flutter's Swift Package Manager support turned on (<code>flutter config --enable-swift-package-manager</code>); set the Runner target's <em>Minimum Deployments</em> to iOS 15.0 in Xcode then. With CocoaPods, Flutter's default, set the platform to iOS 15 and add the SDK's two pods to the <code>Runner</code> target, since they aren't on the CocoaPods trunk, at the plugin's version:</p>
+<div class="highlight"><span class="filename">Ruby (ios/Podfile)</span><pre><span></span><code><span class="n">platform</span><span class="w"> </span><span class="ss">:ios</span><span class="p">,</span><span class="w"> </span><span class="s1">'15.0'</span>
+
+<span class="n">target</span><span class="w"> </span><span class="s1">'Runner'</span><span class="w"> </span><span class="k">do</span>
+<span class="w">  </span><span class="n">use_frameworks!</span>
+
+<span class="w">  </span><span class="n">pod</span><span class="w"> </span><span class="s1">'PlingBuddySDK'</span><span class="p">,</span><span class="w"> </span><span class="ss">:git</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git'</span><span class="p">,</span><span class="w"> </span><span class="ss">:tag</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'1.1.0'</span>
+<span class="w">  </span><span class="n">pod</span><span class="w"> </span><span class="s1">'PlingBuddyExtension'</span><span class="p">,</span><span class="w"> </span><span class="ss">:git</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git'</span><span class="p">,</span><span class="w"> </span><span class="ss">:tag</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'1.1.0'</span>
+<span class="w">  </span><span class="n">flutter_install_all_ios_pods</span><span class="w"> </span><span class="no">File</span><span class="o">.</span><span class="n">dirname</span><span class="p">(</span><span class="no">File</span><span class="o">.</span><span class="n">realpath</span><span class="p">(</span><span class="bp">__FILE__</span><span class="p">))</span>
+<span class="k">end</span>
 </code></pre></div>
-<div class="highlight"><span class="filename">Ruby (Podfile)</span><pre><span></span><code><span class="c1"># ios/Podfile, inside target 'Runner'</span>
-<span class="n">pod</span><span class="w"> </span><span class="s1">'PlingBuddySDK'</span><span class="p">,</span><span class="w"> </span><span class="ss">:path</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'path/to/plingbuddy-sdks/ios'</span>
-<span class="n">pod</span><span class="w"> </span><span class="s1">'PlingBuddyExtension'</span><span class="p">,</span><span class="w"> </span><span class="ss">:path</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'path/to/plingbuddy-sdks/ios'</span>
-</code></pre></div>
-<p>Paths in <code>settings.gradle.kts</code> are relative to <code>android/</code>, and in the Podfile to <code>ios/</code>. The iOS side is CocoaPods only for now; Swift Package Manager comes back once the SDKs are published.</p>
+<p>When you update the plugin, change both tags to its new version.</p>
 <h2 id="next-steps">Next steps<a class="headerlink" href="#next-steps" title="Permanent link">&para;</a></h2>
 <ol>
 <li><a href="ios-setup/">iOS setup</a> and <a href="android-setup/">Android setup</a>: what each platform needs.</li>

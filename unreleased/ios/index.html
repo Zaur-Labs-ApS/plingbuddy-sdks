@@ -1338,6 +1338,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Install">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#swift-package-manager" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Swift Package Manager
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cocoapods" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        CocoaPods
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1378,14 +1406,27 @@
 <p>It needs iOS 15 or later.</p>
 <p>Before you install it, create your app's application in the PlingBuddy dashboard and add its Apple connection; <a href="../getting-started/">Getting started</a> walks through it.</p>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
-<p>The SDK isn't published yet, so the app builds it from a checkout of the <code>plingbuddy-sdks</code> repository. With CocoaPods, add both pods with a path:</p>
+<h3 id="swift-package-manager">Swift Package Manager<a class="headerlink" href="#swift-package-manager" title="Permanent link">&para;</a></h3>
+<p>In Xcode, choose <em>File → Add Package Dependencies…</em>, enter <code>https://github.com/Zaur-Labs-ApS/plingbuddy-sdks</code>, and add the <code>PlingBuddySDK</code> product to your app's target. Or, in a <code>Package.swift</code>:</p>
+<div class="highlight"><span class="filename">Swift (Package.swift)</span><pre><span></span><code><span class="n">dependencies</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">    </span><span class="p">.</span><span class="n">package</span><span class="p">(</span><span class="n">url</span><span class="p">:</span><span class="w"> </span><span class="s">"https://github.com/Zaur-Labs-ApS/plingbuddy-sdks"</span><span class="p">,</span><span class="w"> </span><span class="n">from</span><span class="p">:</span><span class="w"> </span><span class="s">"1.1.0"</span><span class="p">),</span>
+<span class="p">],</span>
+<span class="n">targets</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">    </span><span class="p">.</span><span class="n">target</span><span class="p">(</span><span class="n">name</span><span class="p">:</span><span class="w"> </span><span class="s">"MyApp"</span><span class="p">,</span><span class="w"> </span><span class="n">dependencies</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">        </span><span class="p">.</span><span class="n">product</span><span class="p">(</span><span class="n">name</span><span class="p">:</span><span class="w"> </span><span class="s">"PlingBuddySDK"</span><span class="p">,</span><span class="w"> </span><span class="n">package</span><span class="p">:</span><span class="w"> </span><span class="s">"plingbuddy-sdks"</span><span class="p">),</span>
+<span class="w">    </span><span class="p">]),</span>
+<span class="p">]</span>
+</code></pre></div>
+<p>The <code>PlingBuddyExtension</code> product is for the <a href="notifications/#notification-service-extension">Notification Service Extension</a>.</p>
+<h3 id="cocoapods">CocoaPods<a class="headerlink" href="#cocoapods" title="Permanent link">&para;</a></h3>
+<p>The SDK isn't on the CocoaPods trunk, which takes no new pods, so add both pods from the repository at the release's tag:</p>
 <div class="highlight"><span class="filename">Ruby (Podfile)</span><pre><span></span><code><span class="n">target</span><span class="w"> </span><span class="s1">'MyApp'</span><span class="w"> </span><span class="k">do</span>
 <span class="w">  </span><span class="n">use_frameworks!</span>
-<span class="w">  </span><span class="n">pod</span><span class="w"> </span><span class="s1">'PlingBuddySDK'</span><span class="p">,</span><span class="w"> </span><span class="ss">:path</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'path/to/plingbuddy-sdks/ios'</span>
-<span class="w">  </span><span class="n">pod</span><span class="w"> </span><span class="s1">'PlingBuddyExtension'</span><span class="p">,</span><span class="w"> </span><span class="ss">:path</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'path/to/plingbuddy-sdks/ios'</span>
+<span class="w">  </span><span class="n">pod</span><span class="w"> </span><span class="s1">'PlingBuddySDK'</span><span class="p">,</span><span class="w"> </span><span class="ss">:git</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git'</span><span class="p">,</span><span class="w"> </span><span class="ss">:tag</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'1.1.0'</span>
+<span class="w">  </span><span class="n">pod</span><span class="w"> </span><span class="s1">'PlingBuddyExtension'</span><span class="p">,</span><span class="w"> </span><span class="ss">:git</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git'</span><span class="p">,</span><span class="w"> </span><span class="ss">:tag</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'1.1.0'</span>
 <span class="k">end</span>
 </code></pre></div>
-<p>The repository's root is also a Swift package with the products <code>PlingBuddySDK</code> and <code>PlingBuddyExtension</code>, which Xcode can add as a local package.</p>
+<p><code>PlingBuddySDK</code> needs <code>PlingBuddyExtension</code> at the same version, so list both, with the same tag. To update, change both tags and run <code>pod update PlingBuddySDK PlingBuddyExtension</code>.</p>
 <h2 id="next-steps">Next steps<a class="headerlink" href="#next-steps" title="Permanent link">&para;</a></h2>
 <ol>
 <li><a href="setup/">Setup</a>: the Push Notifications capability, starting the SDK and asking for permission.</li>

@@ -1439,8 +1439,9 @@
 
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
 <h2 id="110">1.1.0<a class="headerlink" href="#110" title="Permanent link">&para;</a></h2>
-<p>Unreleased.</p>
+<p>Released 2026-12-06.</p>
 <ul>
+<li>The podspecs moved to the repository root, so CocoaPods apps can add both pods with <code>:git</code> and the release's tag (trunk takes no new pods). <code>PlingBuddySDK</code> depends on <code>PlingBuddyExtension</code> at its own version.</li>
 <li>The app coming to the foreground is reported as <code>app_launched</code> the first time in the process, also after a launch in the background, and as <code>app_resumed</code> after that, instead of <code>app_opened</code>.</li>
 </ul>
 <h2 id="100">1.0.0<a class="headerlink" href="#100" title="Permanent link">&para;</a></h2>

@@ -1437,8 +1437,10 @@
 
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
 <h2 id="110">1.1.0<a class="headerlink" href="#110" title="Permanent link">&para;</a></h2>
-<p>Unreleased.</p>
+<p>Released 2026-12-06.</p>
 <ul>
+<li>Published on pub.dev. On Android, the plugin gets the SDK from Maven Central (<code>com.plingbuddy:plingbuddy-android</code>), so apps no longer include it from a checkout.</li>
+<li>iOS: Swift Package Manager support, with the iOS SDK by URL. With CocoaPods, the app adds the SDK's two pods with <code>:git</code> and the release's tag. The plugin depends on the SDK at its own version.</li>
 <li>Built on the 1.1.0 native SDKs, which report the app coming to the foreground as <code>app_launched</code> the first time in the process and as <code>app_resumed</code> after that, instead of <code>app_opened</code>.</li>
 </ul>
 <h2 id="100">1.0.0<a class="headerlink" href="#100" title="Permanent link">&para;</a></h2>

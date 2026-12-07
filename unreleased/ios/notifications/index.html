@@ -1501,10 +1501,10 @@
 <li><strong>Add an App Group:</strong> add the <em>App Groups</em> capability to <strong>both</strong> the app and the extension, with the same group, for example <code>group.com.example.myapp</code>.</li>
 <li><strong>Tell the SDK the group:</strong> add the key <code>PlingBuddyAppGroup</code>, with the group id as its value, to <strong>both</strong> targets' <code>Info.plist</code>. The SDK keeps its state file and event queue in the group, named after the app's bundle id. An app that adds the group in an update keeps its installation: the SDK moves its state into the group.</li>
 <li>
-<p><strong>Link the helper:</strong> give the extension target <code>pod 'PlingBuddyExtension'</code> in the Podfile, outside the app's target, or the <code>PlingBuddyExtension</code> package product.</p>
+<p><strong>Link the helper:</strong> with Swift Package Manager, add the <code>PlingBuddyExtension</code> product of the same package to the extension target. With CocoaPods, give the extension target its own block in the Podfile, outside the app's target:</p>
 <div class="highlight"><span class="filename">Ruby (Podfile)</span><pre><span></span><code><span class="n">target</span><span class="w"> </span><span class="s1">'NotificationService'</span><span class="w"> </span><span class="k">do</span>
 <span class="w">  </span><span class="n">use_frameworks!</span>
-<span class="w">  </span><span class="n">pod</span><span class="w"> </span><span class="s1">'PlingBuddyExtension'</span><span class="p">,</span><span class="w"> </span><span class="ss">:path</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'path/to/plingbuddy-sdks/ios'</span>
+<span class="w">  </span><span class="n">pod</span><span class="w"> </span><span class="s1">'PlingBuddyExtension'</span><span class="p">,</span><span class="w"> </span><span class="ss">:git</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git'</span><span class="p">,</span><span class="w"> </span><span class="ss">:tag</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s1">'1.1.0'</span>
 <span class="k">end</span>
 </code></pre></div>
 </li>
