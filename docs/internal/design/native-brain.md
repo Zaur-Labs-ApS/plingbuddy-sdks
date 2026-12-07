@@ -56,7 +56,7 @@ docs/internal/design/ this doc
 **Names.** No native pod, SPM product, target or module may equal `plingbuddy` or `plingbuddy_extension` ignoring case. The Flutter plugin keeps the name `plingbuddy`, and macOS's default file system ignores case, so two such pods would share build directories.
 - iOS: the SDK is `PlingBuddySDK` (package, pod, product, module), and the extension module is `PlingBuddyExtension`.
 - The extension's helper class is `PlingBuddyNotificationService`. A Swift type named like its module breaks qualified names.
-- Android: the artifact is `dk.zaur:plingbuddy-android` with the namespace `dk.zaur.plingbuddy.sdk`, so it doesn't clash with the plugin's `dk.zaur.plingbuddy`.
+- Android: the artifact is `com.plingbuddy:plingbuddy-android` (before 1.1.0, `dk.zaur:plingbuddy-android`) with the namespace `dk.zaur.plingbuddy.sdk`, so it doesn't clash with the plugin's `dk.zaur.plingbuddy`.
 
 ## 4. The native brain
 
@@ -271,7 +271,7 @@ events: (name, JSON payload)
 - **`flutter/android` and `flutter/ios`**: the channels to the bridge, the platform hooks, and the Flutter-specific delegate logic.
 - **Tests**: translation only (6, step 4). Today's Dart tests are the behaviour spec: every rule they assert that survives becomes a conformance scenario or a native test before they're deleted. `docs/internal/design/dart-test-mapping.md` (written in phase 1) says where each one went; phase 3 checks it and deletes it.
 - **Wiring during development.** A podspec can't depend on a path and a plugin's Gradle file can't include a project, so the host app wires the SDKs in:
-  - **Android**: `flutter/example/android/settings.gradle.kts` does `includeBuild("../../../android")`, and the plugin depends on `dk.zaur:plingbuddy-android`. Composite builds substitute by `group` and project name, so the module is `:plingbuddy-android` with `group = "dk.zaur"`. `android/` pins the same Android Gradle Plugin and Kotlin versions as the example. A build needs `ANDROID_HOME` or a gitignored `android/local.properties`.
+  - **Android**: `flutter/example/android/settings.gradle.kts` does `includeBuild("../../../android")`, and the plugin depends on `com.plingbuddy:plingbuddy-android`. Composite builds substitute by `group` and project name, so the module is `:plingbuddy-android` with `group = "com.plingbuddy"`. `android/` pins the same Android Gradle Plugin and Kotlin versions as the example. A build needs `ANDROID_HOME` or a gitignored `android/local.properties`.
   - **CocoaPods**: the plugin podspec has `s.dependency 'PlingBuddySDK'`, and the example's Podfile adds `pod 'PlingBuddySDK'` and `pod 'PlingBuddyExtension'` with `:path => '../../../ios'` (the extension pod in the `NotificationService` block too).
   - **The plugin is CocoaPods-only until the release project.** A local package's identity is its folder name, which differs per worktree, and Flutter reaches plugins through symlinks, so SPM can't be wired during development. Phase 3 removes `flutter/ios/plingbuddy/Package.swift` and says so in `flutter/README.md` (its "works with both CocoaPods and Swift Package Manager" line and the SPM extension steps), `flutter/CHANGELOG.md` and `flutter/CLAUDE.md`. The release project brings SPM back, with the root package by URL.
   - The native iOS example uses CocoaPods with `:path => '..'`, and the root package is built and tested on its own (8).

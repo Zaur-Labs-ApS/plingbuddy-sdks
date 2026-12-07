@@ -24,27 +24,29 @@ Before you install it, create your app's application in the PlingBuddy dashboard
 
 ## Install
 
-Neither the plugin nor the native SDKs are published yet, so the app builds them from a checkout of the `plingbuddy-sdks` repository. With the repository cloned at `path/to/plingbuddy-sdks`:
+Add the plugin from pub.dev, at the version these pages describe:
 
-```yaml title="YAML"
-# pubspec.yaml
-dependencies:
-  plingbuddy:
-    path: path/to/plingbuddy-sdks/flutter
+```sh title="Shell"
+flutter pub add plingbuddy:1.1.0
 ```
 
-```kotlin title="Kotlin"
-// android/settings.gradle.kts, after include(":app")
-includeBuild("path/to/plingbuddy-sdks/android")
+On Android that's all: the plugin gets the Android SDK from Maven Central.
+
+On iOS, the plugin needs iOS 15, and new Flutter apps start at iOS 13. It gets the iOS SDK through Swift Package Manager when the app has Flutter's Swift Package Manager support turned on (`flutter config --enable-swift-package-manager`); set the Runner target's *Minimum Deployments* to iOS 15.0 in Xcode then. With CocoaPods, Flutter's default, set the platform to iOS 15 and add the SDK's two pods to the `Runner` target, since they aren't on the CocoaPods trunk, at the plugin's version:
+
+```ruby title="Ruby (ios/Podfile)"
+platform :ios, '15.0'
+
+target 'Runner' do
+  use_frameworks!
+
+  pod 'PlingBuddySDK', :git => 'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git', :tag => '1.1.0'
+  pod 'PlingBuddyExtension', :git => 'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git', :tag => '1.1.0'
+  flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+end
 ```
 
-```ruby title="Ruby (Podfile)"
-# ios/Podfile, inside target 'Runner'
-pod 'PlingBuddySDK', :path => 'path/to/plingbuddy-sdks/ios'
-pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks/ios'
-```
-
-Paths in `settings.gradle.kts` are relative to `android/`, and in the Podfile to `ios/`. The iOS side is CocoaPods only for now; Swift Package Manager comes back once the SDKs are published.
+When you update the plugin, change both tags to its new version.
 
 ## Next steps
 

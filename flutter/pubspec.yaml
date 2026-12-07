@@ -1,8 +1,15 @@
 name: plingbuddy
 description: "Registers a device with PlingBuddy, the hosted notification service, and keeps it in sync, using APNs on iOS and FCM on Android. A thin layer over the native PlingBuddy SDKs."
 version: 1.1.0
-repository: https://github.com/Zaur-Labs-ApS/plingbuddy-sdks
-publish_to: none
+# The package's folder, which pub.dev resolves the README's relative links against.
+repository: https://github.com/Zaur-Labs-ApS/plingbuddy-sdks/tree/main/flutter
+issue_tracker: https://github.com/Zaur-Labs-ApS/plingbuddy-sdks/issues
+documentation: https://docs.plingbuddy.com/latest/flutter/
+topics:
+  - push-notifications
+  - notifications
+  - fcm
+  - apns
 
 environment:
   sdk: ^3.11.0

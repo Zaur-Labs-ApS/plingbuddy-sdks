@@ -17,17 +17,36 @@ Before you install it, create your app's application in the PlingBuddy dashboard
 
 ## Install
 
-The SDK isn't published yet, so the app builds it from a checkout of the `plingbuddy-sdks` repository. With CocoaPods, add both pods with a path:
+### Swift Package Manager
+
+In Xcode, choose *File → Add Package Dependencies…*, enter `https://github.com/Zaur-Labs-ApS/plingbuddy-sdks`, and add the `PlingBuddySDK` product to your app's target. Or, in a `Package.swift`:
+
+```swift title="Swift (Package.swift)"
+dependencies: [
+    .package(url: "https://github.com/Zaur-Labs-ApS/plingbuddy-sdks", from: "1.1.0"),
+],
+targets: [
+    .target(name: "MyApp", dependencies: [
+        .product(name: "PlingBuddySDK", package: "plingbuddy-sdks"),
+    ]),
+]
+```
+
+The `PlingBuddyExtension` product is for the [Notification Service Extension](notifications.md#notification-service-extension).
+
+### CocoaPods
+
+The SDK isn't on the CocoaPods trunk, which takes no new pods, so add both pods from the repository at the release's tag:
 
 ```ruby title="Ruby (Podfile)"
 target 'MyApp' do
   use_frameworks!
-  pod 'PlingBuddySDK', :path => 'path/to/plingbuddy-sdks/ios'
-  pod 'PlingBuddyExtension', :path => 'path/to/plingbuddy-sdks/ios'
+  pod 'PlingBuddySDK', :git => 'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git', :tag => '1.1.0'
+  pod 'PlingBuddyExtension', :git => 'https://github.com/Zaur-Labs-ApS/plingbuddy-sdks.git', :tag => '1.1.0'
 end
 ```
 
-The repository's root is also a Swift package with the products `PlingBuddySDK` and `PlingBuddyExtension`, which Xcode can add as a local package.
+`PlingBuddySDK` needs `PlingBuddyExtension` at the same version, so list both, with the same tag. To update, change both tags and run `pod update PlingBuddySDK PlingBuddyExtension`.
 
 ## Next steps
 

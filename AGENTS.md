@@ -19,7 +19,7 @@ Claude Code loads these by path; you have to open them yourself. Read every rule
 | Rule | Read it when you work on | What it covers |
 |---|---|---|
 | `.claude/rules/android.md` | `android/**`, `spec/**`, `docs/android/**` | The Android SDK: Gradle commands and JDK version, the example app and a local backend, the architecture (`Brain`, state file, sync engine, backend client, events, platform glue, bridge, notifications), testing patterns (Robolectric, conformance runner, fakes), accepted trade-offs. |
-| `.claude/rules/ios.md` | `ios/**`, `Package.swift`, `spec/**`, `docs/ios/**` | The iOS SDK: `xcodebuild` and simulator commands, the CocoaPods example, the two modules (`PlingBuddySDK`, `PlingBuddyExtension`), Swift concurrency and state file specifics, APNs and the notification delegate, testing patterns, accepted trade-offs. |
+| `.claude/rules/ios.md` | `ios/**`, `Package.swift`, `*.podspec`, `spec/**`, `docs/ios/**` | The iOS SDK: `xcodebuild` and simulator commands, the CocoaPods example, the two modules (`PlingBuddySDK`, `PlingBuddyExtension`), Swift concurrency and state file specifics, APNs and the notification delegate, testing patterns, accepted trade-offs. |
 | `.claude/rules/flutter.md` | `flutter/**`, `docs/flutter/**` | The Flutter plugin: `flutter` and plugin test commands, running the example, how the plugin is wired to the native SDKs, the channel architecture and the iOS notification delegate, testing patterns, accepted trade-offs. |
 
 A path in a rule is relative to its SDK's folder (`android/`, `ios/` or `flutter/`), unless it starts with a top-level folder of the repository, such as `spec/` or `docs/`. Commands in a rule run from that folder, unless the rule says otherwise.

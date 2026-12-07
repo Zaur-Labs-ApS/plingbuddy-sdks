@@ -2,13 +2,14 @@
 paths:
   - "ios/**"
   - "Package.swift"
+  - "*.podspec"
   - "spec/**"
   - "docs/ios/**"
 ---
 
 # The iOS SDK (`ios/`)
 
-Guidance for Claude Code when working on the iOS SDK in `ios/` and the root `Package.swift`, or on `spec/`, which it implements. Paths are relative to `ios/`, except those that start with a top-level folder or file of the repository (`spec/`, `docs/`, `android/`, `ios/`, `flutter/`, `Package.swift`).
+Guidance for Claude Code when working on the iOS SDK in `ios/`, the root `Package.swift` and the root podspecs, or on `spec/`, which it implements. Paths are relative to `ios/`, except those that start with a top-level folder or file of the repository (`spec/`, `docs/`, `android/`, `ios/`, `flutter/`, `Package.swift`, `PlingBuddySDK.podspec`, `PlingBuddyExtension.podspec`).
 
 The PlingBuddy iOS SDK: the Swift brain that registers a device with PlingBuddy (the notification service Zaur Labs hosts), keeps it in sync and sends its events, plus the helper for the app's Notification Service Extension. Framework SDKs (Flutter in `flutter/`) are translation layers over its `Bridge`.
 - **What it implements** is specified in `spec/` (`api.md`, `bridge.md`, `event-queue.md`, the conformance scenarios), and the design in `docs/internal/design/native-brain.md`.
@@ -56,9 +57,9 @@ xcodebuild build -workspace PlingBuddyExample.xcworkspace -scheme PlingBuddyExam
   - the public `PlingBuddy` API, `Brain`, `SyncEngine`, `BackendClient`, `QueuedEventSender`, `DeviceEvents`, `DataRules`, `Bridge`;
   - the state's writer: `StateStore`, `StateChanges` (the mutators, as extensions of the extension module's `State` and `Record`), `Credentials`, `Json`;
   - the platform glue: `IOSPlatform`, `NotificationCenterDelegate`, `AppNotificationEvents`.
-- `PlingBuddySDK.podspec`, `PlingBuddyExtension.podspec`: the same sources for CocoaPods.
+- The root `PlingBuddySDK.podspec` and `PlingBuddyExtension.podspec`: the same sources for CocoaPods. CocoaPods trunk takes no new pods since 2 December 2026, so apps add both with `:git` and the release's tag, which only finds podspecs at a repository's root; hence their place, `ios/` in their paths and the git `source` (ignored for `:path`). `PlingBuddySDK` depends on the extension pod at its own version. Check them with `pod lib lint PlingBuddyExtension.podspec --allow-warnings`, then `pod lib lint PlingBuddySDK.podspec --include-podspecs=PlingBuddyExtension.podspec --allow-warnings`, from the root.
 - `Tests/PlingBuddySDKTests/`: XCTest, one file per source file it tests, and the conformance runner in `Conformance/`.
-- `example/`: a UIKit app with a Notification Service Extension, on CocoaPods with `:path => '..'`.
+- `example/`: a UIKit app with a Notification Service Extension, on CocoaPods with `:path => '../..'` (the repository root).
 
 ## Architecture
 

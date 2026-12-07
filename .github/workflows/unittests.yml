@@ -3,7 +3,7 @@ name: Unittests
 # Every change starts the workflow, because Flutter, Android and iOS are
 # required checks and a workflow skipped by a `paths` filter never reports
 # them. The changes job decides whether the tests are needed: only the SDKs'
-# code (flutter/, android/, ios/, Package.swift), the specs and conformance
+# code (flutter/, android/, ios/, Package.swift and the podspecs), the specs and conformance
 # scenarios they run (spec/) or this workflow can change their outcome. A
 # skipped job counts as passed.
 on:
@@ -12,6 +12,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # release.yml runs every test on the tagged commit before publishing it.
+  workflow_call:
 
 permissions:
   contents: read
@@ -79,7 +81,8 @@ jobs:
             flutter ':(exclude)flutter/*.md' \
             android ':(exclude)android/*.md' \
             ios ':(exclude)ios/*.md' \
-            Package.swift spec .github/workflows/unittests.yml; then
+            Package.swift PlingBuddySDK.podspec PlingBuddyExtension.podspec \
+            spec .github/workflows/unittests.yml; then
             echo "Nothing that can affect the tests changed, so they're skipped."
             echo "tests=false" >> "$GITHUB_OUTPUT"
           else
@@ -155,6 +158,10 @@ jobs:
       - name: Check the conformance scenarios
         working-directory: .
         run: python3 spec/conformance/generate_scenarios.py --check
+
+      # The release workflow runs this jar with the signing key, so a pull
+      # request that changes it fails here already.
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       # The SDK's unit tests, the conformance scenarios included, and its example app.
       - name: Test SDK
@@ -239,7 +246,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             APPLICATION_EXTENSION_API_ONLY=YES
 
-      # Runs pod install, which takes the SDK pods from ios/, and generates the
+      # Runs pod install, which takes the SDK pods from the repository root, and generates the
       # Flutter config Xcode needs.
       - name: Generate iOS project config
         working-directory: flutter/example

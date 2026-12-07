@@ -4,7 +4,7 @@ import PackageDescription
 
 // The iOS SDK. Swift Package Manager reads a manifest only at the repository
 // root, so its targets point into ios/. CocoaPods builds the same sources
-// through ios/PlingBuddySDK.podspec and ios/PlingBuddyExtension.podspec.
+// through PlingBuddySDK.podspec and PlingBuddyExtension.podspec, also at the root.
 let package = Package(
     name: "PlingBuddySDK",
     platforms: [

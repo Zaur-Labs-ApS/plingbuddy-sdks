@@ -4,13 +4,13 @@ Client SDKs for PlingBuddy, the hosted notification service. They register a dev
 
 | SDK | Path | Platforms |
 |---|---|---|
-| PlingBuddy Android SDK (Kotlin, `dk.zaur:plingbuddy-android`) | [`android`](android) | Android 7.0+ (FCM) |
+| PlingBuddy Android SDK (Kotlin, `com.plingbuddy:plingbuddy-android`) | [`android`](android) | Android 7.0+ (FCM) |
 | PlingBuddy iOS SDK (Swift, `PlingBuddySDK` and `PlingBuddyExtension`) | [`ios`](ios), with the Swift package's manifest at the root | iOS 15+ (APNs) |
 | PlingBuddy Flutter SDK (plugin `plingbuddy`), built on the two above | [`flutter`](flutter) | iOS, Android |
 
 The native SDKs do the work. Framework SDKs such as the Flutter plugin translate their calls into commands of the native SDKs' `Bridge`. What every SDK does is specified in [`spec`](spec): the API, the bridge, the event queue's format and the conformance scenarios both native SDKs run. The design behind it is [`docs/internal/design/native-brain.md`](docs/internal/design/native-brain.md).
 
-How to install and use each SDK, and the data it sends, is on [docs.plingbuddy.com](https://docs.plingbuddy.com/), versioned with the SDKs; the source is [`docs/`](docs). None of them is published yet: an app builds them from a checkout of this repository, as the examples do.
+How to install and use each SDK, and the data it sends, is on [docs.plingbuddy.com](https://docs.plingbuddy.com/), versioned with the SDKs; the source is [`docs/`](docs). The Android SDK is on Maven Central, the Flutter plugin on pub.dev, and the iOS SDK is installed from this repository with Swift Package Manager or CocoaPods (`:git`). `.github/workflows/release.yml` publishes a release when its tag is pushed.
 
 ## Development
 
