@@ -383,6 +383,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#troubleshooting" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Troubleshooting
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#staging" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1507,6 +1518,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#troubleshooting" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Troubleshooting
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#staging" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1568,7 +1590,12 @@
 </ul>
 </li>
 </ul>
-<p>An application has one connection per provider, so its Apple connection reaches one APNs environment. An application on <em>Production</em> can't reach builds run from Xcode, test devices included. Use your staging application, with a <em>Sandbox</em> connection, for development builds.</p>
+<p>An application has one connection per provider, so its Apple connection reaches one APNs environment, and that environment decides which iOS builds get notifications:</p>
+<ul>
+<li><em>Sandbox</em> reaches builds run from Xcode, on a device or the simulator. The simulator gets notifications from iOS 16 on.</li>
+<li><em>Production</em> reaches TestFlight and App Store builds.</li>
+</ul>
+<p>While you test with builds from Xcode, set the Apple connection to <em>Sandbox</em>: on the <strong>Connections</strong> page, choose <strong>Update</strong> on the Apple connection and change its <strong>Environment</strong>. Switch it back to <em>Production</em> before you release on TestFlight or the App Store. The switch applies to every iOS device of the application, so once your app is released, a <em>Sandbox</em> connection stops its notifications to TestFlight and App Store installs; test development builds on <a href="#staging">staging</a> then. A device in the other environment still registers, but never gets a notification (see <a href="#troubleshooting">Troubleshooting</a>).</p>
 <p>Without a connection, devices still register, but the service can't send them notifications. If Apple or Google later refuse the credentials, the connection is switched off and the dashboard shows why; update it with working credentials to turn it back on. A device whose push token Apple or Google reject stops getting notifications, and its page in the dashboard shows the error.</p>
 <h2 id="4-find-the-application-id">4. Find the application id<a class="headerlink" href="#4-find-the-application-id" title="Permanent link">&para;</a></h2>
 <p>The application id is shown on the application's <strong>Settings</strong> page in the dashboard. You pass it to the SDK when it starts, as <code>applicationId</code>.</p>
@@ -1582,6 +1609,8 @@
 </ul>
 <p>Once a device has registered, it shows up in the dashboard as a recipient. To try a notification on your own phone, open its recipient in the dashboard, add the device as a <strong>test device</strong>, and send a test campaign.</p>
 <p>Moving from another push service? <a href="../migrating/">Migrating</a> covers importing your users and devices.</p>
+<h2 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h2>
+<p><strong>A device registered, but a notification never arrives on iOS.</strong> Registering succeeds in either APNs environment, but the service only sends to devices in the Apple connection's environment. A test campaign lists such a device under <strong>Failed</strong>, naming both environments; a regular campaign leaves it out without a word. Open the device in the dashboard, compare its <strong>Environment</strong> with the Apple connection's, and change the connection's environment as in <a href="#3-add-the-connections">Add the connections</a>.</p>
 <h2 id="staging">Staging<a class="headerlink" href="#staging" title="Permanent link">&para;</a></h2>
 <p>PlingBuddy also has a staging environment, <code>https://staging.plingbuddy.com/</code>, for trying your app before release. It's separate from production: it has its own accounts and applications, so create the application there again and use its application id, with the SDK's staging constant as <code>baseUrl</code> (see your platform's setup).</p>
 <p>Access to staging is granted on request: contact us at <a href="mailto:kontakt@zaur.dk">kontakt@zaur.dk</a>. Staging is for testing only; if it's used for an app in production, its access is turned off.</p>

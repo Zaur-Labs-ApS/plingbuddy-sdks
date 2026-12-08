@@ -1349,6 +1349,7 @@
 </code></pre></div>
 <p>The listener is called on the main thread. Set it before <code>initialize</code>: errors reported before it's set aren't kept for it. <code>null</code> removes it.</p>
 <p>A <code>PlingBuddyError</code> has a <code>code</code>, a <code>message</code>, the <code>field</code> it concerns if any, and <code>transient</code>.</p>
+<p>Nothing is logged when registering succeeds. To check that a device registered, see <a href="../setup/#check-that-it-works">Check that it works</a>.</p>
 <ul>
 <li><strong>Errors that pass by themselves</strong> have <code>transient</code> set, and the SDK sends again by itself: after the wait the service asked for, or after 30 seconds, doubling up to 15 minutes.</li>
 </ul>

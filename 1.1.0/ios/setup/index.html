@@ -539,6 +539,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#check-that-it-works" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Check that it works
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1476,6 +1487,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#check-that-it-works" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Check that it works
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1576,6 +1598,7 @@
 <ul>
 <li>It shows the system prompt while iOS still can, and once the user has denied it, an alert offering the app's notification settings. It answers whether notifications are allowed afterwards.</li>
 <li>It also upgrades provisional (quiet) delivery to full authorization.</li>
+<li>Once notifications are allowed, the SDK registers for remote notifications itself, so don't call <code>registerForRemoteNotifications()</code> yourself. It only needs the two callbacks forwarded, as above.</li>
 <li>Change the alert's texts with a <code>SettingsPrompt</code>:</li>
 </ul>
 <div class="highlight"><span class="filename">Swift</span><pre><span></span><code><span class="kd">let</span><span class="w"> </span><span class="nv">allowed</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">PlingBuddy</span><span class="p">.</span><span class="n">askForPermission</span><span class="p">(</span><span class="n">settingsPrompt</span><span class="p">:</span><span class="w"> </span><span class="n">SettingsPrompt</span><span class="p">(</span>
@@ -1586,6 +1609,13 @@
 <span class="p">))</span>
 </code></pre></div>
 <p><code>await PlingBuddy.permissionStatus()</code> reads the permission without prompting: <code>.granted</code>, <code>.provisional</code>, <code>.denied</code> or <code>.notDetermined</code>. <code>await PlingBuddy.pushToken()</code> answers the APNs token, as lowercase hex, while notifications are allowed, and otherwise <code>nil</code>; it gives up after 15 seconds without one. Like <code>askForPermission</code> and <code>deleteRecipient</code>, both are <code>async</code> and run on the main actor.</p>
+<h2 id="check-that-it-works">Check that it works<a class="headerlink" href="#check-that-it-works" title="Permanent link">&para;</a></h2>
+<p>The SDK logs nothing when registering succeeds. It logs errors (see <a href="../errors/">Errors</a>) and a few notices starting with <code>plingbuddy:</code>, such as its state not being readable yet; read those too when something doesn't work. To check that the device registered, allow notifications on it, then open your application's <strong>Recipients</strong> in the dashboard:</p>
+<ul>
+<li>For a signed-in user, search for their external id.</li>
+<li>For an anonymous user, look at the top of the list, which is sorted by when each recipient was last seen. If other devices use the application too, sign in with an external id and search for it instead.</li>
+</ul>
+<p>Open the recipient's device: <strong>Last seen</strong> is when the app last checked in, and <strong>Environment</strong> has to match the Apple connection's, or no notification reaches it (<a href="../../getting-started/#3-add-the-connections">Getting started</a>). Then add it as a test device and send a test notification.</p>
 
 
 
