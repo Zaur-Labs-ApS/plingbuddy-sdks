@@ -49,7 +49,7 @@ end
 When you update the plugin, change both tags to its new version.
 
 !!! warning "Flutter 3.41.7 with Xcode 27.2"
-    With CocoaPods, this combination fails to build any Flutter app for iOS, with or without the plugin. Flutter's own pod declares iOS 13.0, below what Xcode 27.2 supports, and `lipo -verify_arch` rejects the simulator build's architectures. It's a Flutter issue. Until a Flutter release fixes it, raise the pods' deployment target to iOS 15 and leave x86_64 out of their simulator builds: in the `post_install` block at the end of your Podfile, which Flutter's template adds, add the `target.build_configurations.each` loop below after `flutter_additional_ios_build_settings(target)`. Keep anything else you added to the block; a Podfile can have only one. With the loop, the template's block reads:
+    With CocoaPods, this combination fails to build any Flutter app for iOS, with or without the plugin. Flutter's own pod declares iOS 13.0, below what Xcode 27.2 supports, and `lipo -verify_arch` rejects the simulator build's architectures. It's a Flutter issue. Until a Flutter release fixes it, raise the pods' deployment target to iOS 15 and leave x86_64 out of their simulator builds: in the `post_install` block at the end of your Podfile, which Flutter's template adds, add the `target.build_configurations.each` loop below after `flutter_additional_ios_build_settings(target)`. Keep anything else you added to the block; a Podfile can have only one. A pod that ships no arm64 simulator slice can't be built for the simulator this way. With the loop, the template's block reads:
 
     ```ruby title="Ruby (ios/Podfile)"
     post_install do |installer|

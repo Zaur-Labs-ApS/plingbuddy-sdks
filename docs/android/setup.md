@@ -107,7 +107,7 @@ On Android 13+, the system prompt only appears for apps that target API 33 or hi
 
 ## Check that it works
 
-The SDK logs nothing when registering succeeds; it logs only errors, under the tag `plingbuddy` (see [Errors](errors.md)). To check that the device registered, allow notifications on it, then open your application's **Recipients** in the dashboard:
+The SDK logs nothing when registering succeeds. Under the tag `plingbuddy` it logs errors (see [Errors](errors.md)) and a few notices, such as its state not being readable yet; read those too when something doesn't work. To check that the device registered, allow notifications on it, then open your application's **Recipients** in the dashboard:
 
 - For a signed-in user, search for their external id.
 - For an anonymous user, look at the top of the list, which is sorted by when each recipient was last seen. If other devices use the application too, sign in with an external id and search for it instead.

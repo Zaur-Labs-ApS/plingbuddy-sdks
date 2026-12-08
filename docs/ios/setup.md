@@ -82,7 +82,7 @@ let allowed = await PlingBuddy.askForPermission(settingsPrompt: SettingsPrompt(
 
 ## Check that it works
 
-The SDK logs nothing when registering succeeds; it reports only errors (see [Errors](errors.md)). To check that the device registered, allow notifications on it, then open your application's **Recipients** in the dashboard:
+The SDK logs nothing when registering succeeds. It logs errors (see [Errors](errors.md)) and a few notices starting with `plingbuddy:`, such as its state not being readable yet; read those too when something doesn't work. To check that the device registered, allow notifications on it, then open your application's **Recipients** in the dashboard:
 
 - For a signed-in user, search for their external id.
 - For an anonymous user, look at the top of the list, which is sorted by when each recipient was last seen. If other devices use the application too, sign in with an external id and search for it instead.

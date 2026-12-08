@@ -31,7 +31,7 @@ PlingBuddy sends notifications through Apple and Google, so it needs your app's 
 
 An application has one connection per provider, so its Apple connection reaches one APNs environment, and that environment decides which iOS builds get notifications:
 
-- *Sandbox* reaches builds run from Xcode, on a device or the simulator.
+- *Sandbox* reaches builds run from Xcode, on a device or the simulator. The simulator gets notifications from iOS 16 on.
 - *Production* reaches TestFlight and App Store builds.
 
 While you test with builds from Xcode, set the Apple connection to *Sandbox*: on the **Connections** page, choose **Update** on the Apple connection and change its **Environment**. Switch it back to *Production* before you release on TestFlight or the App Store. The switch applies to every iOS device of the application, so once your app is released, a *Sandbox* connection stops its notifications to TestFlight and App Store installs; test development builds on [staging](#staging) then. A device in the other environment still registers, but never gets a notification (see [Troubleshooting](#troubleshooting)).
