@@ -92,4 +92,7 @@ To check it, run the app on a device, put it in the background and send a test n
 
 The extension logs nothing when its report succeeds. In Console.app, select the device and filter on the extension's process, named after its target (`NotificationService` in the example above): lines starting with `plingbuddy:` mean something went wrong, such as the App Group below.
 
-If the App Group can't be opened (the group isn't in a target's capabilities or provisioning profile), the extension still shows the notification but reports nothing, and logs `plingbuddy: can't open the App Group …` once per process. If the extension's `Info.plist` has no `PlingBuddyAppGroup` key, it also reports nothing, but logs nothing, so check the key yourself.
+If the App Group isn't set up in both targets, the extension still shows the notification but reports nothing. The app and the extension each check it for themselves:
+
+- A target whose group can't be opened (it isn't in the target's capabilities or provisioning profile) logs `plingbuddy: can't open the App Group …` once per process, in its own process. Filter Console.app on the app's process too, not only the extension's.
+- A target whose `Info.plist` has no `PlingBuddyAppGroup` key logs nothing, so check the key in both yourself.
