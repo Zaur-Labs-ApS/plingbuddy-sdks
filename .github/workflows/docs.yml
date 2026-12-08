@@ -180,7 +180,7 @@ jobs:
             git branch --force gh-pages origin/gh-pages
           fi
           if [ "$VERSION" = unreleased ]; then
-            mike deploy --title 'Latest (Unreleased)' unreleased
+            mike deploy --title 'Unreleased' unreleased
           elif [ "$LATEST" = true ]; then
             mike deploy --update-aliases --alias-type copy "$VERSION" latest
             mike set-default latest

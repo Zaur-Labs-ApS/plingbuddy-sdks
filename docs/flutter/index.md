@@ -32,7 +32,7 @@ flutter pub add plingbuddy:1.1.0
 
 On Android that's all: the plugin gets the Android SDK from Maven Central.
 
-On iOS, the plugin needs iOS 15, and new Flutter apps start at iOS 13. It gets the iOS SDK through Swift Package Manager when the app has Flutter's Swift Package Manager support turned on (`flutter config --enable-swift-package-manager`); set the Runner target's *Minimum Deployments* to iOS 15.0 in Xcode then. With CocoaPods, Flutter's default, set the platform to iOS 15 and add the SDK's two pods to the `Runner` target, since they aren't on the CocoaPods trunk, at the plugin's version:
+On iOS, the plugin needs iOS 15, and new Flutter apps start at iOS 13, so set the Runner target's *Minimum Deployments* to iOS 15.0 in Xcode, whichever way the app gets the SDK. It gets the iOS SDK through Swift Package Manager when the app has Flutter's Swift Package Manager support turned on (`flutter config --enable-swift-package-manager`). With CocoaPods, Flutter's default, also set the Podfile's platform to iOS 15 and add the SDK's two pods to the `Runner` target, since they aren't on the CocoaPods trunk, at the plugin's version:
 
 ```ruby title="Ruby (ios/Podfile)"
 platform :ios, '15.0'

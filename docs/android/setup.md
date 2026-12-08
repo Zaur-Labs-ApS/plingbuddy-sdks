@@ -7,7 +7,25 @@ description: "Set up the PlingBuddy Android SDK: Firebase, initialize in your Ap
 ## Firebase
 
 1. Create a Firebase project, register your Android app in it and download `google-services.json` into your app module.
-2. Apply the Google services Gradle plugin, `com.google.gms.google-services`, to the app module.
+2. Apply the Google services Gradle plugin.
+
+    In the root `build.gradle.kts`:
+
+    ```kotlin title="Kotlin"
+    plugins {
+        // ...
+        id("com.google.gms.google-services") version "4.4.4" apply false
+    }
+    ```
+
+    In the app module's `build.gradle.kts`:
+
+    ```kotlin title="Kotlin"
+    plugins {
+        // ...
+        id("com.google.gms.google-services")
+    }
+    ```
 
 Without Firebase set up, the SDK still runs, but never gets a push token.
 
@@ -16,6 +34,10 @@ Without Firebase set up, the SDK still runs, but never gets a push token.
 Start the SDK in your `Application`'s `onCreate`, so it also runs when a push starts the app's process:
 
 ```kotlin title="Kotlin"
+import android.app.Application
+import dk.zaur.plingbuddy.sdk.Configuration
+import dk.zaur.plingbuddy.sdk.PlingBuddy
+
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
@@ -53,6 +75,11 @@ PlingBuddy.initialize(this, Configuration(
 Ask when the app wants to offer notifications:
 
 ```kotlin title="Kotlin"
+import androidx.lifecycle.lifecycleScope
+import dk.zaur.plingbuddy.sdk.PlingBuddy
+import kotlinx.coroutines.launch
+
+// In an activity or fragment:
 lifecycleScope.launch {
     val allowed = PlingBuddy.askForPermission()
 }
@@ -62,6 +89,8 @@ lifecycleScope.launch {
 - Change the dialog's texts with a `SettingsPrompt`:
 
 ```kotlin title="Kotlin"
+import dk.zaur.plingbuddy.sdk.SettingsPrompt
+
 val allowed = PlingBuddy.askForPermission(SettingsPrompt(
     title = "Notifications are off",
     message = "Open Settings to turn them on.",
@@ -75,3 +104,12 @@ val allowed = PlingBuddy.askForPermission(SettingsPrompt(
 On Android 13+, the system prompt only appears for apps that target API 33 or higher. For apps that target lower, Android shows its own prompt when the app creates its first notification channel; `askForPermission` then shows the Settings dialog instead.
 
 `PlingBuddy.permissionStatus()` reads the permission without prompting: `GRANTED`, `DENIED` or `NOT_DETERMINED`. `PermissionStatus` also has `PROVISIONAL`, which only iOS uses; Android never answers it, but a `when` over the enum has to cover it. `PlingBuddy.pushToken()` answers the FCM token while notifications are allowed, and otherwise `null`; it gives up after 15 seconds without one.
+
+## Check that it works
+
+The SDK logs nothing when registering succeeds; it logs only errors, under the tag `plingbuddy` (see [Errors](errors.md)). To check that the device registered, allow notifications on it, then open your application's **Recipients** in the dashboard:
+
+- For a signed-in user, search for their external id.
+- For an anonymous user, look at the top of the list, which is sorted by when each recipient was last seen. If other devices use the application too, sign in with an external id and search for it instead.
+
+Open the recipient's device: **Last seen** is when the app last checked in. Then add it as a test device and send a test notification ([Getting started](../getting-started.md#5-add-the-sdk)).

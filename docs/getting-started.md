@@ -29,7 +29,12 @@ PlingBuddy sends notifications through Apple and Google, so it needs your app's 
     - A service account file, from the Firebase console under *Project settings → Service accounts → Generate new private key*.
     - The **Firebase project ID**, under *Project settings → General*. It's in the service account file too.
 
-An application has one connection per provider, so its Apple connection reaches one APNs environment. An application on *Production* can't reach builds run from Xcode, test devices included. Use your staging application, with a *Sandbox* connection, for development builds.
+An application has one connection per provider, so its Apple connection reaches one APNs environment, and that environment decides which iOS builds get notifications:
+
+- *Sandbox* reaches builds run from Xcode, on a device or the simulator.
+- *Production* reaches TestFlight and App Store builds.
+
+While you test with builds from Xcode, set the Apple connection to *Sandbox*: on the **Connections** page, choose **Update** on the Apple connection and change its **Environment**. Switch it back to *Production* before you release on TestFlight or the App Store. The switch applies to every iOS device of the application, so once your app is released, a *Sandbox* connection stops its notifications to TestFlight and App Store installs; test development builds on [staging](#staging) then. A device in the other environment still registers, but never gets a notification (see [Troubleshooting](#troubleshooting)).
 
 Without a connection, devices still register, but the service can't send them notifications. If Apple or Google later refuse the credentials, the connection is switched off and the dashboard shows why; update it with working credentials to turn it back on. A device whose push token Apple or Google reject stops getting notifications, and its page in the dashboard shows the error.
 
@@ -50,6 +55,10 @@ Pick your platform and follow its setup:
 Once a device has registered, it shows up in the dashboard as a recipient. To try a notification on your own phone, open its recipient in the dashboard, add the device as a **test device**, and send a test campaign.
 
 Moving from another push service? [Migrating](migrating.md) covers importing your users and devices.
+
+## Troubleshooting
+
+**A device registered, but a notification never arrives on iOS.** Registering succeeds in either APNs environment, but the service only sends to devices in the Apple connection's environment. A test campaign lists such a device under **Failed**, naming both environments; a regular campaign leaves it out without a word. Open the device in the dashboard, compare its **Environment** with the Apple connection's, and change the connection's environment as in [Add the connections](#3-add-the-connections).
 
 ## Staging
 

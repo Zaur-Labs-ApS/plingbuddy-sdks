@@ -90,4 +90,6 @@ A Notification Service Extension is a small separate program in your app that iO
 
 To check it, run the app on a device, put it in the background and send a test notification from the dashboard. It should show as before, and the device's page in the dashboard should list the notification with `received` reported.
 
+The extension logs nothing when its report succeeds. In Console.app, select the device and filter on the extension's process, named after its target (`NotificationService` in the example above): lines starting with `plingbuddy:` mean something went wrong, such as the App Group below.
+
 If the App Group can't be opened (the key is missing, or the group isn't in a target's capabilities or provisioning profile), the extension still shows the notification but reports nothing, and logs `plingbuddy: can't open the App Group …` once per process.

@@ -14,4 +14,6 @@ The listener is called on the main thread. Set it before `initialize`: errors re
 
 A `PlingBuddyError` has a `code`, a `message`, the `field` it concerns if any, and `transient`.
 
+Nothing is logged when registering succeeds. To check that a device registered, see [Check that it works](setup.md#check-that-it-works).
+
 --8<-- "docs/snippets/error-codes.md"
