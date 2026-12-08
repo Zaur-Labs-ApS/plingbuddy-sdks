@@ -845,6 +845,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#check-that-it-works" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Check that it works
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1476,6 +1487,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#check-that-it-works" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Check that it works
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1497,12 +1519,30 @@
 <h2 id="firebase">Firebase<a class="headerlink" href="#firebase" title="Permanent link">&para;</a></h2>
 <ol>
 <li>Create a Firebase project, register your Android app in it and download <code>google-services.json</code> into your app module.</li>
-<li>Apply the Google services Gradle plugin, <code>com.google.gms.google-services</code>, to the app module.</li>
+<li>
+<p>Apply the Google services Gradle plugin.</p>
+<p>In the root <code>build.gradle.kts</code>:</p>
+<div class="highlight"><span class="filename">Kotlin</span><pre><span></span><code><span class="n">plugins</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="c1">// ...</span>
+<span class="w">    </span><span class="n">id</span><span class="p">(</span><span class="s">"com.google.gms.google-services"</span><span class="p">)</span><span class="w"> </span><span class="n">version</span><span class="w"> </span><span class="s">"4.4.4"</span><span class="w"> </span><span class="n">apply</span><span class="w"> </span><span class="kc">false</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>In the app module's <code>build.gradle.kts</code>:</p>
+<div class="highlight"><span class="filename">Kotlin</span><pre><span></span><code><span class="n">plugins</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="c1">// ...</span>
+<span class="w">    </span><span class="n">id</span><span class="p">(</span><span class="s">"com.google.gms.google-services"</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+</li>
 </ol>
 <p>Without Firebase set up, the SDK still runs, but never gets a push token.</p>
 <h2 id="start-the-sdk">Start the SDK<a class="headerlink" href="#start-the-sdk" title="Permanent link">&para;</a></h2>
 <p>Start the SDK in your <code>Application</code>'s <code>onCreate</code>, so it also runs when a push starts the app's process:</p>
-<div class="highlight"><span class="filename">Kotlin</span><pre><span></span><code><span class="kd">class</span><span class="w"> </span><span class="nc">App</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">Application</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<div class="highlight"><span class="filename">Kotlin</span><pre><span></span><code><span class="k">import</span><span class="w"> </span><span class="nn">android.app.Application</span>
+<span class="k">import</span><span class="w"> </span><span class="nn">dk.zaur.plingbuddy.sdk.Configuration</span>
+<span class="k">import</span><span class="w"> </span><span class="nn">dk.zaur.plingbuddy.sdk.PlingBuddy</span>
+
+<span class="kd">class</span><span class="w"> </span><span class="nc">App</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">Application</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="kd">override</span><span class="w"> </span><span class="kd">fun</span><span class="w"> </span><span class="nf">onCreate</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
 <span class="w">        </span><span class="k">super</span><span class="p">.</span><span class="na">onCreate</span><span class="p">()</span>
 <span class="w">        </span><span class="n">PlingBuddy</span><span class="p">.</span><span class="na">initialize</span><span class="p">(</span><span class="k">this</span><span class="p">,</span><span class="w"> </span><span class="n">Configuration</span><span class="p">(</span><span class="n">applicationId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"&lt;your application id&gt;"</span><span class="p">))</span>
@@ -1560,7 +1600,12 @@
 </code></pre></div>
 <h2 id="ask-for-permission">Ask for permission<a class="headerlink" href="#ask-for-permission" title="Permanent link">&para;</a></h2>
 <p>Ask when the app wants to offer notifications:</p>
-<div class="highlight"><span class="filename">Kotlin</span><pre><span></span><code><span class="n">lifecycleScope</span><span class="p">.</span><span class="na">launch</span><span class="w"> </span><span class="p">{</span>
+<div class="highlight"><span class="filename">Kotlin</span><pre><span></span><code><span class="k">import</span><span class="w"> </span><span class="nn">androidx.lifecycle.lifecycleScope</span>
+<span class="k">import</span><span class="w"> </span><span class="nn">dk.zaur.plingbuddy.sdk.PlingBuddy</span>
+<span class="k">import</span><span class="w"> </span><span class="nn">kotlinx.coroutines.launch</span>
+
+<span class="c1">// In an activity or fragment:</span>
+<span class="n">lifecycleScope</span><span class="p">.</span><span class="na">launch</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="kd">val</span><span class="w"> </span><span class="nv">allowed</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">PlingBuddy</span><span class="p">.</span><span class="na">askForPermission</span><span class="p">()</span>
 <span class="p">}</span>
 </code></pre></div>
@@ -1568,7 +1613,9 @@
 <li>It shows the system prompt while Android still allows it, and once it doesn't (the user denied it), a dialog offering the app's notification settings. It answers whether notifications are allowed afterwards.</li>
 <li>Change the dialog's texts with a <code>SettingsPrompt</code>:</li>
 </ul>
-<div class="highlight"><span class="filename">Kotlin</span><pre><span></span><code><span class="kd">val</span><span class="w"> </span><span class="nv">allowed</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">PlingBuddy</span><span class="p">.</span><span class="na">askForPermission</span><span class="p">(</span><span class="n">SettingsPrompt</span><span class="p">(</span>
+<div class="highlight"><span class="filename">Kotlin</span><pre><span></span><code><span class="k">import</span><span class="w"> </span><span class="nn">dk.zaur.plingbuddy.sdk.SettingsPrompt</span>
+
+<span class="kd">val</span><span class="w"> </span><span class="nv">allowed</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">PlingBuddy</span><span class="p">.</span><span class="na">askForPermission</span><span class="p">(</span><span class="n">SettingsPrompt</span><span class="p">(</span>
 <span class="w">    </span><span class="n">title</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"Notifications are off"</span><span class="p">,</span>
 <span class="w">    </span><span class="n">message</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"Open Settings to turn them on."</span><span class="p">,</span>
 <span class="w">    </span><span class="n">openButton</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"Open Settings"</span><span class="p">,</span>
@@ -1580,6 +1627,13 @@
 </ul>
 <p>On Android 13+, the system prompt only appears for apps that target API 33 or higher. For apps that target lower, Android shows its own prompt when the app creates its first notification channel; <code>askForPermission</code> then shows the Settings dialog instead.</p>
 <p><code>PlingBuddy.permissionStatus()</code> reads the permission without prompting: <code>GRANTED</code>, <code>DENIED</code> or <code>NOT_DETERMINED</code>. <code>PermissionStatus</code> also has <code>PROVISIONAL</code>, which only iOS uses; Android never answers it, but a <code>when</code> over the enum has to cover it. <code>PlingBuddy.pushToken()</code> answers the FCM token while notifications are allowed, and otherwise <code>null</code>; it gives up after 15 seconds without one.</p>
+<h2 id="check-that-it-works">Check that it works<a class="headerlink" href="#check-that-it-works" title="Permanent link">&para;</a></h2>
+<p>The SDK logs nothing when registering succeeds. Under the tag <code>plingbuddy</code> it logs errors (see <a href="../errors/">Errors</a>) and a few notices, such as its state not being readable yet; read those too when something doesn't work. To check that the device registered, allow notifications on it, then open your application's <strong>Recipients</strong> in the dashboard:</p>
+<ul>
+<li>For a signed-in user, search for their external id.</li>
+<li>For an anonymous user, look at the top of the list, which is sorted by when each recipient was last seen. If other devices use the application too, sign in with an external id and search for it instead.</li>
+</ul>
+<p>Open the recipient's device: <strong>Last seen</strong> is when the app last checked in. Then add it as a test device and send a test notification (<a href="../../getting-started/#5-add-the-sdk">Getting started</a>).</p>
 
 
 

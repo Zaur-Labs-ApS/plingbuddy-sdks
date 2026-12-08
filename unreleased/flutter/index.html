@@ -1390,7 +1390,7 @@
 <div class="highlight"><span class="filename">Shell</span><pre><span></span><code>flutter<span class="w"> </span>pub<span class="w"> </span>add<span class="w"> </span>plingbuddy:1.1.0
 </code></pre></div>
 <p>On Android that's all: the plugin gets the Android SDK from Maven Central.</p>
-<p>On iOS, the plugin needs iOS 15, and new Flutter apps start at iOS 13. It gets the iOS SDK through Swift Package Manager when the app has Flutter's Swift Package Manager support turned on (<code>flutter config --enable-swift-package-manager</code>); set the Runner target's <em>Minimum Deployments</em> to iOS 15.0 in Xcode then. With CocoaPods, Flutter's default, set the platform to iOS 15 and add the SDK's two pods to the <code>Runner</code> target, since they aren't on the CocoaPods trunk, at the plugin's version:</p>
+<p>On iOS, the plugin needs iOS 15, and new Flutter apps start at iOS 13, so set the Runner target's <em>Minimum Deployments</em> to iOS 15.0 in Xcode, whichever way the app gets the SDK. It gets the iOS SDK through Swift Package Manager when the app has Flutter's Swift Package Manager support turned on (<code>flutter config --enable-swift-package-manager</code>). With CocoaPods, Flutter's default, also set the Podfile's platform to iOS 15 and add the SDK's two pods to the <code>Runner</code> target, since they aren't on the CocoaPods trunk, at the plugin's version:</p>
 <div class="highlight"><span class="filename">Ruby (ios/Podfile)</span><pre><span></span><code><span class="n">platform</span><span class="w"> </span><span class="ss">:ios</span><span class="p">,</span><span class="w"> </span><span class="s1">'15.0'</span>
 
 <span class="n">target</span><span class="w"> </span><span class="s1">'Runner'</span><span class="w"> </span><span class="k">do</span>
@@ -1402,6 +1402,22 @@
 <span class="k">end</span>
 </code></pre></div>
 <p>When you update the plugin, change both tags to its new version.</p>
+<div class="admonition warning">
+<p class="admonition-title">Flutter 3.41.7 with Xcode 27.2</p>
+<p>With CocoaPods, this combination fails to build any Flutter app for iOS, with or without the plugin. Flutter's own pod declares iOS 13.0, below what Xcode 27.2 supports, and <code>lipo -verify_arch</code> rejects the simulator build's architectures. It's a Flutter issue. Until a Flutter release fixes it, raise the pods' deployment target to iOS 15 and leave x86_64 out of their simulator builds: in the <code>post_install</code> block at the end of your Podfile, which Flutter's template adds, add the <code>target.build_configurations.each</code> loop below after <code>flutter_additional_ios_build_settings(target)</code>. Keep anything else you added to the block; a Podfile can have only one. A pod that ships no arm64 simulator slice can't be built for the simulator this way. With the loop, the template's block reads:</p>
+<div class="highlight"><span class="filename">Ruby (ios/Podfile)</span><pre><span></span><code><span class="n">post_install</span><span class="w"> </span><span class="k">do</span><span class="w"> </span><span class="o">|</span><span class="n">installer</span><span class="o">|</span>
+<span class="w">  </span><span class="n">installer</span><span class="o">.</span><span class="n">pods_project</span><span class="o">.</span><span class="n">targets</span><span class="o">.</span><span class="n">each</span><span class="w"> </span><span class="k">do</span><span class="w"> </span><span class="o">|</span><span class="n">target</span><span class="o">|</span>
+<span class="w">    </span><span class="n">flutter_additional_ios_build_settings</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
+<span class="w">    </span><span class="n">target</span><span class="o">.</span><span class="n">build_configurations</span><span class="o">.</span><span class="n">each</span><span class="w"> </span><span class="k">do</span><span class="w"> </span><span class="o">|</span><span class="n">config</span><span class="o">|</span>
+<span class="w">      </span><span class="k">if</span><span class="w"> </span><span class="n">config</span><span class="o">.</span><span class="n">build_settings</span><span class="o">[</span><span class="s1">'IPHONEOS_DEPLOYMENT_TARGET'</span><span class="o">].</span><span class="n">to_f</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mi">15</span><span class="o">.</span><span class="mi">0</span>
+<span class="w">        </span><span class="n">config</span><span class="o">.</span><span class="n">build_settings</span><span class="o">[</span><span class="s1">'IPHONEOS_DEPLOYMENT_TARGET'</span><span class="o">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'15.0'</span>
+<span class="w">      </span><span class="k">end</span>
+<span class="w">      </span><span class="n">config</span><span class="o">.</span><span class="n">build_settings</span><span class="o">[</span><span class="s1">'EXCLUDED_ARCHS[sdk=iphonesimulator*]'</span><span class="o">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'x86_64'</span>
+<span class="w">    </span><span class="k">end</span>
+<span class="w">  </span><span class="k">end</span>
+<span class="k">end</span>
+</code></pre></div>
+</div>
 <h2 id="next-steps">Next steps<a class="headerlink" href="#next-steps" title="Permanent link">&para;</a></h2>
 <ol>
 <li><a href="ios-setup/">iOS setup</a> and <a href="android-setup/">Android setup</a>: what each platform needs.</li>
