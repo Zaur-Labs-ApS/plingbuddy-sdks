@@ -27,10 +27,20 @@ final allowed = await plingBuddy.askForPermission(
 );
 ```
 
+- Once notifications are allowed, the SDK gets the push token itself. On iOS it registers for remote notifications, so don't call `registerForRemoteNotifications()` in your `AppDelegate`; the plugin forwards the APNs callbacks.
 - `permissionStatus()` reads the permission without prompting: `granted`, `provisional` (iOS), `denied` or `notDetermined`.
 - `pushToken()` answers the push token while notifications are allowed, otherwise null; it gives up after 15 seconds without one.
 - `initialize` can be called again to apply a new configuration. Each call replaces the whole configuration, so pass every setting again, `baseUrl` included: a configuration without it goes to production, which starts a new installation there and forgets the stored user and data (see [Concepts](../concepts.md#application-and-environments)).
 - `baseUrl` defaults to `PlingBuddy.productionUrl`. It must be `https`, except for a local development server (`localhost` or a private address). A configuration with a blank `applicationId` or an invalid `baseUrl` is reported as `invalid_argument` and the whole call is ignored: the SDK keeps the configuration it had, except the identity token provider, which the plugin takes from every call.
+
+## Check that it works
+
+The SDK logs nothing when registering succeeds. It logs errors (see [Errors](errors.md)) and a few notices, marked `plingbuddy` in the device log, such as its state not being readable yet; read those too when something doesn't work. To check that the device registered, allow notifications on it, then open your application's **Recipients** in the dashboard:
+
+- For a signed-in user, search for their external id.
+- For an anonymous user, look at the top of the list, which is sorted by when each recipient was last seen. If other devices use the application too, sign in with an external id and search for it instead.
+
+Open the recipient's device: **Last seen** is when the app last checked in. On iOS, its **Environment** has to match the Apple connection's, or no notification reaches it ([Getting started](../getting-started.md#3-add-the-connections)). Then add it as a test device and send a test notification.
 
 ## Staging
 

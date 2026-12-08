@@ -66,6 +66,7 @@ let allowed = await PlingBuddy.askForPermission()
 
 - It shows the system prompt while iOS still can, and once the user has denied it, an alert offering the app's notification settings. It answers whether notifications are allowed afterwards.
 - It also upgrades provisional (quiet) delivery to full authorization.
+- Once notifications are allowed, the SDK registers for remote notifications itself, so don't call `registerForRemoteNotifications()` yourself. It only needs the two callbacks forwarded, as above.
 - Change the alert's texts with a `SettingsPrompt`:
 
 ```swift title="Swift"
@@ -78,3 +79,12 @@ let allowed = await PlingBuddy.askForPermission(settingsPrompt: SettingsPrompt(
 ```
 
 `await PlingBuddy.permissionStatus()` reads the permission without prompting: `.granted`, `.provisional`, `.denied` or `.notDetermined`. `await PlingBuddy.pushToken()` answers the APNs token, as lowercase hex, while notifications are allowed, and otherwise `nil`; it gives up after 15 seconds without one. Like `askForPermission` and `deleteRecipient`, both are `async` and run on the main actor.
+
+## Check that it works
+
+The SDK logs nothing when registering succeeds. It logs errors (see [Errors](errors.md)) and a few notices starting with `plingbuddy:`, such as its state not being readable yet; read those too when something doesn't work. To check that the device registered, allow notifications on it, then open your application's **Recipients** in the dashboard:
+
+- For a signed-in user, search for their external id.
+- For an anonymous user, look at the top of the list, which is sorted by when each recipient was last seen. If other devices use the application too, sign in with an external id and search for it instead.
+
+Open the recipient's device: **Last seen** is when the app last checked in, and **Environment** has to match the Apple connection's, or no notification reaches it ([Getting started](../getting-started.md#3-add-the-connections)). Then add it as a test device and send a test notification.

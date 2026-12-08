@@ -32,7 +32,7 @@ flutter pub add plingbuddy:1.1.0
 
 On Android that's all: the plugin gets the Android SDK from Maven Central.
 
-On iOS, the plugin needs iOS 15, and new Flutter apps start at iOS 13. It gets the iOS SDK through Swift Package Manager when the app has Flutter's Swift Package Manager support turned on (`flutter config --enable-swift-package-manager`); set the Runner target's *Minimum Deployments* to iOS 15.0 in Xcode then. With CocoaPods, Flutter's default, set the platform to iOS 15 and add the SDK's two pods to the `Runner` target, since they aren't on the CocoaPods trunk, at the plugin's version:
+On iOS, the plugin needs iOS 15, and new Flutter apps start at iOS 13, so set the Runner target's *Minimum Deployments* to iOS 15.0 in Xcode, whichever way the app gets the SDK. It gets the iOS SDK through Swift Package Manager when the app has Flutter's Swift Package Manager support turned on (`flutter config --enable-swift-package-manager`). With CocoaPods, Flutter's default, also set the Podfile's platform to iOS 15 and add the SDK's two pods to the `Runner` target, since they aren't on the CocoaPods trunk, at the plugin's version:
 
 ```ruby title="Ruby (ios/Podfile)"
 platform :ios, '15.0'
@@ -47,6 +47,23 @@ end
 ```
 
 When you update the plugin, change both tags to its new version.
+
+!!! warning "Flutter 3.41.7 with Xcode 27.2"
+    With CocoaPods, this combination fails to build any Flutter app for iOS, with or without the plugin. Flutter's own pod declares iOS 13.0, below what Xcode 27.2 supports, and `lipo -verify_arch` rejects the simulator build's architectures. It's a Flutter issue. Until a Flutter release fixes it, raise the pods' deployment target to iOS 15 and leave x86_64 out of their simulator builds: in the `post_install` block at the end of your Podfile, which Flutter's template adds, add the `target.build_configurations.each` loop below after `flutter_additional_ios_build_settings(target)`. Keep anything else you added to the block; a Podfile can have only one. A pod that ships no arm64 simulator slice can't be built for the simulator this way. With the loop, the template's block reads:
+
+    ```ruby title="Ruby (ios/Podfile)"
+    post_install do |installer|
+      installer.pods_project.targets.each do |target|
+        flutter_additional_ios_build_settings(target)
+        target.build_configurations.each do |config|
+          if config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 15.0
+            config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+          end
+          config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'x86_64'
+        end
+      end
+    end
+    ```
 
 ## Next steps
 
